@@ -296,10 +296,18 @@ export class IslandGame {
   restart() { this.resetMatch(); this.startCountdown(); }
   // ---------- 選技能（暫停） ----------
   startChoose() {
-    this.choose = { left: CHOOSE_TIME, cursor: { A: 1, B: 1 }, picks: { A: null, B: null }, age: 0 };
+    this.choose = { left: CHOOSE_TIME, cursor: { A: 1, B: 1 }, picks: { A: null, B: null }, manual: {}, age: 0 };
     this.phase = 'choose';
     for (const s of ['A', 'B']) { const p = this.players[s]; p.hitReq = p.jumpReq = false; }
-    this.pushEvent('choose', '選一個技能！左右傾斜選、向前短推確定（30 秒沒選會自動選）', null);
+    this.pushEvent('choose', '選一個技能！在手機螢幕上點選並按「確定」（30 秒沒選會自動選）', null);
+  }
+  // 手機螢幕上的選擇：{ cursor: 0..2 } 點卡片、{ confirm: true } 按確定
+  choosePick(side, msg) {
+    const ch = this.choose, p = this.players[side];
+    if (this.phase !== 'choose' || !ch || !p || !p.connected || p.bot || ch.picks[side]) return;
+    const c = Number(msg.cursor);
+    if (Number.isInteger(c) && c >= 0 && c < ABILITY_KEYS.length) { ch.cursor[side] = c; ch.manual[side] = true; }
+    if (msg.confirm === true) ch.picks[side] = ABILITY_KEYS[ch.cursor[side]];
   }
   updateChoose(dt) {
     const ch = this.choose; ch.left -= dt; ch.age += dt;
@@ -310,8 +318,10 @@ export class IslandGame {
       if (ch.picks[s]) { p.hitReq = p.jumpReq = false; continue; }
       if (p.bot) { ch.cursor[s] = Math.max(0, ABILITY_KEYS.indexOf((p.persona || PERSONAS[0]).pad)); if (ch.age > 1.5) ch.picks[s] = ABILITY_KEYS[ch.cursor[s]]; }
       else {
-        ch.cursor[s] = p.input.x < -0.35 ? 0 : p.input.x > 0.35 ? 2 : 1;
-        if (p.hitReq && ch.age > 0.6) ch.picks[s] = ABILITY_KEYS[ch.cursor[s]];
+        // 手機玩家：傾斜只移動游標（點過卡片後以點的為準），要在手機螢幕上按「確定」才算數，手勢不會誤選
+        // 鍵盤玩家沒有手機螢幕：左右鍵選、敲擊鍵確定
+        if (!ch.manual[s]) ch.cursor[s] = p.input.x < -0.35 ? 0 : p.input.x > 0.35 ? 2 : 1;
+        if (p.kb && p.hitReq && ch.age > 0.6) ch.picks[s] = ABILITY_KEYS[ch.cursor[s]];
         else if (ch.left <= 0) { ch.picks[s] = ABILITY_KEYS[Math.floor(this.rng() * ABILITY_KEYS.length)]; ch.auto = true; }
       }
       p.hitReq = p.jumpReq = false;

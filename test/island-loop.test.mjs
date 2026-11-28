@@ -175,6 +175,15 @@ function runAbilities() {
   assert.equal(g.phase, 'play');
   assert.equal(g.players.A.ability, 'boots'); assert.equal(g.players.B.ability, 'heart');
   assert.equal(g.players.B.maxHp, PLAYER_MAX_HP + 2);
+  // 手機玩家：前推手勢不會選定，要在手機螢幕上點卡片並按確定
+  const gp = new IslandGame({ specials: false, mobs: false, phases: false, terrain: false });
+  gp.setConnected('A', true, '手機', false); gp.action('A', 'hit'); step(gp, 3.3);
+  gp.startChoose(); step(gp, 1); gp.setMove('A', 1, 0); gp.action('A', 'hit'); step(gp, 0.5);
+  assert.equal(gp.phase, 'choose', '手勢敲擊不該選定'); assert.equal(gp.choose.cursor.A, 2, '傾斜只移動游標');
+  gp.choosePick('A', { cursor: 0 }); step(gp, 0.2);
+  assert.equal(gp.phase, 'choose'); assert.equal(gp.choose.cursor.A, 0, '點過卡片後以點的為準');
+  gp.choosePick('A', { confirm: true }); step(gp, 0.1);
+  assert.equal(gp.phase, 'play'); assert.equal(gp.players.A.ability, 'boots');
   // 30 秒沒選：自動選一個
   const g2 = new IslandGame({ specials: false, mobs: false, phases: false, terrain: false, seed: 3 });
   g2.setConnected('A', true, 'kb', true); g2.action('A', 'hit'); step(g2, 3.3);

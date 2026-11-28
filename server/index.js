@@ -251,6 +251,9 @@ function handleIslandMessage(ws, room, msg) {
     case 'act':    // { kind:'jump'|'hit' }
       if (isCtrl && (msg.kind === 'jump' || msg.kind === 'hit')) { room.lastActivity = Date.now(); game.action(ws.meta.side, msg.kind); }
       return true;
+    case 'choose': // 手機螢幕選技能 { cursor?, confirm? }
+      if (isCtrl) { room.lastActivity = Date.now(); game.choosePick(ws.meta.side, msg); }
+      return true;
     case 'kb': {   // 顯示端鍵盤除錯玩家 { side, on }：只能占用沒有手機的位置
       const side = msg.side === 'A' || msg.side === 'B' ? msg.side : null;
       if (!isDisplay || !side || room.controllers[side]) return true;

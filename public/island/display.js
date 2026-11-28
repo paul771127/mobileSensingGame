@@ -411,12 +411,27 @@ function burstTexture() {
 }
 const burstTex = burstTexture();
 function spawnSwoosh(p, color, big) {
-  // 玩家面前的扇形弧光：不管有沒有打中都看得到自己揮了
-  const R = big ? 2.6 : 1.6;
-  const geo = new THREE.RingGeometry(R * 0.45, R, 24, 1, -1.15, 2.3);
-  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).lerp(WHITE, 0.55), transparent: true, opacity: 1, side: THREE.DoubleSide, depthWrite: false, depthTest: false }));
-  m.rotation.order = 'YXZ'; m.rotation.x = -Math.PI / 2; m.rotation.y = p.facing - Math.PI / 2; m.position.set(p.x, p.y + 0.55, p.z); m.renderOrder = 8;
-  addFx(m, 0.28, (q) => { m.scale.setScalar(0.55 + q * 0.6); m.material.opacity = Math.min(1, 1.6 * (1 - q)); m.rotation.y = p.facing - Math.PI / 2 + (q - 0.5) * 0.9; });
+  // 玩家面前的大弧光（外圈玩家色、內圈白）：不管有沒有打中都看得到自己揮了
+  const R = big ? 3.3 : 2.3;
+  for (const [r0, r1, col, op, lift] of [[0.35, 1, new THREE.Color(color).lerp(WHITE, 0.25), 0.95, 0.5], [0.55, 0.85, WHITE, 1, 0.56]]) {
+    const m = new THREE.Mesh(new THREE.RingGeometry(R * r0, R * r1, 28, 1, -1.3, 2.6), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
+    m.rotation.order = 'YXZ'; m.rotation.x = -Math.PI / 2; m.position.set(p.x, Math.max(0, p.y) + lift, p.z); m.renderOrder = 8;
+    addFx(m, 0.42, (q) => { m.scale.setScalar(0.7 + Math.min(1, q * 3) * 0.35); m.material.opacity = op * Math.min(1, 2.2 * (1 - q)); m.rotation.y = p.facing - Math.PI / 2 + (Math.min(1, q * 2.2) - 0.5) * 1.6; });
+  }
+  // 槌子落點：每一下都有砸地的爆點、震波圈和火花
+  const fx = p.x + Math.sin(p.facing) * (big ? 1.9 : 1.3), fz = p.z + Math.cos(p.facing) * (big ? 1.9 : 1.3);
+  setTimeout(() => { spawnImpact(fx, Math.max(0, p.y) + 0.25, fz, color, '', big ? 1.0 : 0.75); spawnDust(fx, Math.max(0, p.y), fz, 1.8); shakeAmt = Math.max(shakeAmt, 0.16); sfx('thud'); }, 110);
+  sfx('swing');
+}
+// 簡單音效（WebAudio 合成）：電腦螢幕頁面有過任何按鍵 / 點擊後才會出聲
+let audioCtx = null;
+addEventListener('pointerdown', () => { audioCtx = audioCtx || new AudioContext(); audioCtx.resume(); });
+addEventListener('keydown', () => { audioCtx = audioCtx || new AudioContext(); audioCtx.resume(); });
+function sfx(kind) {
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.connect(g); g.connect(audioCtx.destination);
+  const [f0, f1, dur, vol, type] = { swing: [520, 160, 0.14, 0.12, 'sawtooth'], thud: [150, 50, 0.16, 0.3, 'sine'], hit: [880, 220, 0.2, 0.3, 'square'], hurt: [240, 90, 0.25, 0.25, 'sawtooth'] }[kind];
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.start(t); o.stop(t + dur);
 }
 function spawnImpact(x, y, z, color, text, size = 1) {
   const star = new THREE.Sprite(new THREE.SpriteMaterial({ map: burstTex, color: 0xffffff, transparent: true, depthTest: false })); star.position.set(x, y, z); star.renderOrder = 12;
@@ -448,6 +463,7 @@ function onPlayerHit(side, p, s) {
   const color = COLORS[side];
   spawnSwoosh(p, color, p.ability === 'hammer');
   const b = s.boss;
+  if (p.hit === 'core' || p.hit === 'brick' || p.hit === 'bell' || p.hit === 'mob') sfx('hit');
   if (p.hit === 'core') { spawnImpact(b.x + b.core.x, b.y + b.core.y, b.z + b.core.z, 0xff3fd0, '-1', 1.3); shakeAmt = 0.55; bossFlash = 1; bossJolt = 1; popHearts(); }
   else if (p.hit === 'brick') { spawnImpact(b.x + b.mouthOff.x, b.y + b.mouthOff.y, b.z + b.mouthOff.z, 0xffd23f, '鏘！', 1.1); shakeAmt = 0.4; bossFlash = 0.8; bossJolt = 0.8; }
   else if (p.hit === 'build') { const bd = (s.builds || []).find((x) => Math.abs(cellX(x[0]) - p.hx) < 0.1 && Math.abs(cellZ(x[1]) - p.hz) < 0.1); spawnImpact(p.hx, 0.3, p.hz, 0x8fe07a, bd ? `鋪磚 ${bd[2]}/${bd[3]}` : '鋪好了！', 0.7); }
@@ -598,7 +614,7 @@ function hintFor(s) {
   if (s.phase === 'countdown') return '準備！傾斜走位、手腕短抬跳躍、向前短推敲擊';
   if (s.phase === 'win') return '島保住了！向前短推或 Enter 再來一局';
   if (s.phase === 'lose') return '再試一次：向前短推或 Enter 重開';
-  if (s.phase === 'choose') return '遊戲暫停中：左右傾斜（鍵盤 A/D、←/→）選技能，向前短推（E / 右 Shift）確定';
+  if (s.phase === 'choose') return '遊戲暫停中：在手機螢幕上點選技能並按「確定」（鍵盤：A/D、←/→ 選，E / 右 Shift 確定）';
   const b = s.boss;
   const springPlat = s.plats.find((p) => p[2] === 1);
   const springInZone = springPlat && s.bridge.some(([c, r]) => c === springPlat[0] && r === springPlat[1]);
@@ -655,7 +671,7 @@ function frame(now) {
     v.model.rotation.y = lerpAngle(v.model.rotation.y, p.facing, k);
     if (v.hpKey !== `${p.hp}/${p.maxHp}`) { if (v.hpSprite) v.root.remove(v.hpSprite); v.hpSprite = heartSprite(p.hp, p.maxHp); v.root.add(v.hpSprite); v.hpKey = `${p.hp}/${p.maxHp}`; }
     if (p.hitAge < v.lastHitAge - 0.05) onPlayerHit(side, p, s);
-    if (p.hurtAge < (v.lastHurtAge ?? 99) - 0.05) { spawnImpact(p.x, Math.max(0, p.y) + 0.7, p.z, 0xff5c7c, '-1 ♥', 0.9); shakeAmt = Math.max(shakeAmt, 0.45); }
+    if (p.hurtAge < (v.lastHurtAge ?? 99) - 0.05) { spawnImpact(p.x, Math.max(0, p.y) + 0.7, p.z, 0xff5c7c, '-1 ♥', 0.9); shakeAmt = Math.max(shakeAmt, 0.45); sfx('hurt'); }
     v.lastHurtAge = p.hurtAge;
     v.lastHitAge = p.hitAge;
     // 跳躍：起跳拉長、落地壓扁、腳下揚塵，影子隨高度縮小
@@ -664,10 +680,11 @@ function frame(now) {
     v.airT = p.grounded ? 0 : v.airT + dt; v.wasGrounded = p.grounded;
     v.squash *= Math.exp(-dt * 9);
     // 敲擊時整個人往前撲一下
-    const lunge = p.hitAge < 0.1 ? -0.12 : p.hitAge < 0.3 ? 0.38 * Math.sin((p.hitAge - 0.1) / 0.2 * Math.PI) : 0;
+    const lunge = p.hitAge < 0.1 ? -0.2 : p.hitAge < 0.32 ? 0.6 * Math.sin((p.hitAge - 0.1) / 0.22 * Math.PI) : 0;
+    const pop = p.hitAge < 0.3 ? 1 + 0.28 * Math.sin(p.hitAge / 0.3 * Math.PI) : 1;
     v.model.position.set(Math.sin(p.facing) * lunge, 0, Math.cos(p.facing) * lunge);
     const sy = 1 - v.squash * 0.28 + (p.grounded ? 0 : 0.08), sxz = 1 + v.squash * 0.22;
-    v.model.scale.set(sxz, sy, sxz);
+    v.model.scale.set(sxz * pop, sy * pop, sxz * pop);
     v.model.rotation.z = p.knocked || p.launched ? T * 14 : 0; v.model.visible = !(p.hurtAge < 1.0 && !p.knocked && Math.sin(T * 40) > 0.3); // 被打飛翻滾、之後閃爍無敵
     v.model.rotation.x = p.hitAge < 0.3 ? 0.35 * Math.sin(p.hitAge / 0.3 * Math.PI) : (p.grounded ? 0 : -0.15);
     const speed = Math.hypot(p.vx, p.vz);
@@ -690,7 +707,7 @@ function frame(now) {
       else if (h < 0.3) target = lerp(-2.9, 1.3, (h - 0.1) / 0.2);
       else if (h < 0.55) target = lerp(1.3, target, (h - 0.3) / 0.25);
       armR.rotation.x = lerp(armR.rotation.x, target, h < 0.55 ? 0.75 : k);
-      armR.scale.setScalar(h < 0.4 ? 1 + 0.9 * Math.sin(h / 0.4 * Math.PI) : 1); // 揮擊瞬間槌子放大
+      armR.scale.setScalar(h < 0.4 ? 1 + 1.4 * Math.sin(h / 0.4 * Math.PI) : 1); // 揮擊瞬間槌子放大
     }
     v.marker.position.y = 2.25 + Math.sin(T * 4 + (side === 'A' ? 0 : 1)) * 0.08;
     v.marker.rotation.y = T * 2;

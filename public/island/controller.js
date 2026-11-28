@@ -51,7 +51,25 @@ function onMessage(msg) {
   }
 }
 
+// 選技能：遊戲暫停時在手機螢幕上點卡片、按確定（手勢不會誤選）
+const ICON = { boots: '🥾', hammer: '🔨', heart: '❤️' };
+let chCursor = 1;
+function renderChoose(s) {
+  const ch = s.phase === 'choose' ? s.choose : null, box = $('chooseBox');
+  box.style.display = ch && mySide ? 'flex' : 'none';
+  if (!ch || !mySide) return;
+  const picked = ch.picks[mySide]; chCursor = ch.cursor[mySide];
+  $('chLeft').textContent = `${ch.left}s`;
+  $('chMsg').textContent = picked ? `已選「${s.abilities[picked].name}」，等搭檔選完…` : '點一張卡（或左右傾斜），再按「確定」';
+  $('chCards').innerHTML = ch.keys.map((k, i) => `<button class="chCard ${i === chCursor ? 'on' : ''}" data-i="${i}" ${picked ? 'disabled' : ''}>${ICON[k]} <b>${s.abilities[k].name}</b><small>${s.abilities[k].desc}</small></button>`).join('');
+  $('chOk').style.display = picked ? 'none' : '';
+  $('chOk').textContent = `✓ 確定選「${s.abilities[ch.keys[chCursor]].name}」`;
+}
+$('chCards').addEventListener('click', (e) => { const b = e.target.closest('.chCard'); if (b) ws.send({ type: 'choose', cursor: Number(b.dataset.i) }); });
+$('chOk').onclick = () => ws.send({ type: 'choose', cursor: chCursor, confirm: true });
+
 function renderState(s) {
+  renderChoose(s);
   if (!mySide || gestFlashing) return;
   const me = s.players?.[mySide];
   let sub = '';
@@ -302,7 +320,7 @@ for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEve
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 let lastTouchEnd = 0;
-document.addEventListener('touchend', (e) => { const now = Date.now(); if (now - lastTouchEnd < 350 && !e.target.closest?.('input, textarea, select')) { e.preventDefault(); e.target.closest?.('button')?.click(); } lastTouchEnd = now; } // 擋掉連點放大，但按鈕照樣算一次點擊, { passive: false });
+document.addEventListener('touchend', (e) => { const now = Date.now(); if (now - lastTouchEnd < 350 && !e.target.closest?.('input, textarea, select')) { e.preventDefault(); e.target.closest?.('button')?.click(); } lastTouchEnd = now; }, { passive: false }); // 擋掉連點放大，但按鈕照樣算一次點擊
 function resetZoom() {
   const vv = window.visualViewport; if (!vv || vv.scale <= 1.02) return;
   const meta = document.querySelector('meta[name=viewport]'); if (!meta) return;

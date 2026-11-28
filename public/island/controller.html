@@ -90,6 +90,21 @@
   </div>
 </section>
 
+<div id="chooseBox" style="display:none">
+  <h2>選一個技能 <span id="chLeft"></span></h2>
+  <p class="muted" id="chMsg">點一張卡，再按「確定」</p>
+  <div id="chCards"></div>
+  <button id="chOk" class="btn">✓ 確定選這個</button>
+</div>
+<style>
+  #chooseBox { position: fixed; inset: 0; z-index: 50; background: rgba(8,14,34,.96); flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 18px; text-align: center; }
+  #chooseBox h2 { margin: 0; } #chLeft { color: #ffd23f; }
+  #chCards { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 360px; }
+  .chCard { padding: 14px 16px; border-radius: 16px; border: 3px solid rgba(255,255,255,.15); background: rgba(22,32,66,.95); color: #fff; font-size: 18px; text-align: left; }
+  .chCard b { font-size: 20px; } .chCard small { display: block; opacity: .8; margin-top: 3px; }
+  .chCard.on { border-color: #ffd23f; background: rgba(60,70,30,.95); }
+  #chOk { width: 100%; max-width: 360px; font-size: 20px; padding: 16px; }
+</style>
 <script type="module" src="/island/controller.js"></script>
 </body>
 </html>
