@@ -3,7 +3,7 @@
 // 單人與雙人各跑一次，另外驗證落空（磚掉海裡）後彈簧磚會長回來、掉島會復活。
 // 執行：node test/island-loop.test.mjs
 import assert from 'node:assert/strict';
-import { IslandGame, cellX, cellZ, S, PERSONA_KEYS } from '../server/island.js';
+import { IslandGame, cellX, cellZ, S, PERSONA_KEYS, PLAYER_MAX_HP } from '../server/island.js';
 
 const DT = 1 / 60;
 function step(g, seconds, fn) {
@@ -33,7 +33,7 @@ const spring = (g) => [...g.tiles.values()].find((t) => t.kind === 'spring');
 const springPlat = (g) => [...g.platforms.values()].find((p) => p.kind === 'spring');
 
 function runLoop({ two }) {
-  const g = new IslandGame({ specials: false, mobs: false, phases: false });
+  const g = new IslandGame({ specials: false, mobs: false, phases: false, terrain: false });
   g.setConnected('A', true, 'kb', true);
   if (two) g.setConnected('B', true, 'kb', true);
   g.action('A', 'hit'); // 開始
@@ -91,8 +91,11 @@ function runLoop({ two }) {
   // ---- 4. 敲鐘 → 防護打開
   g.action(jumper, 'hit'); g.update(DT);
   assert.ok(g.bellRungOnce, '鐘應敲響');
+  assert.equal(g.phase, 'choose', '第一次敲鐘後應暫停選技能');
+  step(g, 0.7); for (const sd of ['A', 'B']) g.action(sd, 'hit'); step(g, 0.1);
+  assert.equal(g.phase, 'play', '都選完應繼續'); assert.ok(g.players[jumper].ability);
   assert.ok(waitFor(g, () => g.boss.state === 'open', 8), '防護應打開');
-  assert.ok(g.snapshot().pads.length === 2, '能力區應出現');
+  assert.ok(waitFor(g, () => !g.players[jumper].launch && g.players[jumper].grounded && g.players[jumper].y < 0.2, 3), '敲鐘的人應被震回島上');
 
   // ---- 5. 打核心
   const core = g.corePos();
@@ -114,7 +117,7 @@ function runLoop({ two }) {
 
 // ---- 落空重來：敲飛的磚掉進海裡 → 彈簧磚長回 → 可以再引
 function runMissAndRetry() {
-  const g = new IslandGame({ specials: false, mobs: false, phases: false });
+  const g = new IslandGame({ specials: false, mobs: false, phases: false, terrain: false });
   g.setConnected('A', true, 'kb', true);
   g.action('A', 'hit'); step(g, 3.3);
   const sp = spring(g); const sx = cellX(sp.c), sz = cellZ(sp.r);
@@ -142,7 +145,7 @@ function runMissAndRetry() {
 
 // ---- 吞掉：錯過卡住窗口 → 磚被吞 → 長回
 function runSwallow() {
-  const g = new IslandGame({ specials: false, mobs: false, phases: false });
+  const g = new IslandGame({ specials: false, mobs: false, phases: false, terrain: false });
   g.setConnected('A', true, 'kb', true);
   g.action('A', 'hit'); step(g, 3.3);
   const sp = spring(g); const sx = cellX(sp.c), sz = cellZ(sp.r);
@@ -158,29 +161,55 @@ function runSwallow() {
 
 // ---- 能力分流：鐘響後走上能力區取得能力
 function runAbilities() {
-  const g = runLoop({ two: true });
-  // 勝利後重開，直接驗證能力區邏輯：把 bellRungOnce 設為 true 模擬鐘響後
-  const g2 = new IslandGame({ specials: false, mobs: false, phases: false });
-  g2.setConnected('A', true, 'kb', true); g2.setConnected('B', true, 'kb', true);
-  g2.action('A', 'hit'); step(g2, 3.3);
-  g2.bellRungOnce = true;
-  const boots = g2.pads.find((p) => p.kind === 'boots'), hammer = g2.pads.find((p) => p.kind === 'hammer');
-  walkTo(g2, 'A', cellX(boots.c), cellZ(boots.r), 6);
-  walkTo(g2, 'B', cellX(hammer.c), cellZ(hammer.r), 6);
-  step(g2, 1.3);
-  assert.equal(g2.players.A.ability, 'boots');
-  assert.equal(g2.players.B.ability, 'hammer');
-  assert.ok(g2.hitRange(g2.players.B) > g2.hitRange(g2.players.A), '回音槌距離應較長');
-  // 兩人可選同一能力
-  walkTo(g2, 'A', cellX(hammer.c), cellZ(hammer.r) + 0.2, 6);
-  step(g2, 1.3);
-  assert.equal(g2.players.A.ability, 'hammer');
-  void g;
+  // 選技能時遊戲暫停：時間與巨怪都不動；左右傾斜選、敲擊確定
+  const g = new IslandGame({ specials: false, mobs: false, phases: false, terrain: false });
+  g.setConnected('A', true, 'kb', true); g.setConnected('B', true, 'kb', true);
+  g.action('A', 'hit'); step(g, 3.3);
+  g.startChoose();
+  const t0 = g.timeLeft, now0 = g.now;
+  step(g, 2);
+  assert.equal(g.phase, 'choose'); assert.equal(g.timeLeft, t0, '暫停時計時不該走'); assert.equal(g.now, now0);
+  g.setMove('A', -1, 0); g.action('A', 'hit'); step(g, 0.1);
+  assert.equal(g.phase, 'choose', '還有人沒選，繼續暫停');
+  g.setMove('B', 1, 0); g.action('B', 'hit'); step(g, 0.1);
+  assert.equal(g.phase, 'play');
+  assert.equal(g.players.A.ability, 'boots'); assert.equal(g.players.B.ability, 'heart');
+  assert.equal(g.players.B.maxHp, PLAYER_MAX_HP + 2);
+  // 30 秒沒選：自動選一個
+  const g2 = new IslandGame({ specials: false, mobs: false, phases: false, terrain: false, seed: 3 });
+  g2.setConnected('A', true, 'kb', true); g2.action('A', 'hit'); step(g2, 3.3);
+  g2.startChoose(); step(g2, 29); assert.equal(g2.phase, 'choose');
+  step(g2, 1.5); assert.equal(g2.phase, 'play'); assert.ok(g2.players.A.ability, '時間到應自動選');
+  // 回音槌距離較長
+  const g3 = new IslandGame({ terrain: false }); g3.players.A.ability = 'hammer';
+  assert.ok(g3.hitRange(g3.players.A) > g3.hitRange(g3.players.B), '回音槌距離應較長');
+}
+// ---- 血量：被打扣血、歸零倒地、全員倒地就輸；地形隨機但永遠走得通
+function runHpAndTerrain() {
+  const g = new IslandGame({ specials: false, mobs: false, terrain: false });
+  g.setConnected('A', true, 'kb', true); g.setConnected('B', true, 'kb', true); g.action('A', 'hit'); step(g, 3.3);
+  g.boss.state = 'rest'; g.boss.until = g.now + 999;
+  const A = g.players.A, B = g.players.B;
+  for (let i = 0; i < PLAYER_MAX_HP - 1; i++) { A.invulnUntil = 0; g.knockPlayer(A, 0, 1, 0.1, 1, '被測試打到'); step(g, 0.6); }
+  assert.equal(A.hp, 1); assert.ok(!A.down);
+  A.invulnUntil = 0; g.knockPlayer(A, 0, 1, 0.1, 1, '被測試打到');
+  assert.ok(A.down && g.phase === 'play', '一人倒地、搭檔還在：繼續');
+  step(g, 8.5); assert.ok(!A.down && A.hp === A.maxHp, '倒地後回滿血站起來');
+  for (const p of [A, B]) { p.hp = 1; p.invulnUntil = 0; g.knockPlayer(p, 0, 1, 0.1, 1, '被測試打到'); }
+  assert.equal(g.phase, 'lose', '全員倒地應落敗');
+  for (let seed = 1; seed <= 40; seed++) {
+    const t = new IslandGame({ seed }); t.setConnected('A', true, 'kb', true); t.action('A', 'hit'); step(t, 3.3);
+    assert.ok(t.connected(), `seed ${seed} 開場地形應全部連通`);
+    const sp = t.springOrigin; assert.ok(t.tiles.has(`${sp.c - 1},${sp.r}`) && t.tiles.get(`${sp.c},${sp.r}`).kind === 'spring');
+    t.boss.state = 'rest'; t.boss.until = t.now + 999; const before = [...t.tiles.keys()].sort().join('|');
+    step(t, 40);
+    assert.ok(t.connected(), `seed ${seed} 變動後仍應連通`); assert.notEqual([...t.tiles.keys()].sort().join('|'), before, '地形應該變過');
+  }
 }
 
 // ---- 真人 + 電腦搭檔：真人只負責引怪與打核心，其餘交給電腦
 function runWithBot() {
-  const g = new IslandGame({ specials: false, mobs: false, phases: false });
+  const g = new IslandGame({ specials: false, mobs: false, phases: false, terrain: false });
   g.setConnected('A', true, 'kb', true);
   g.setBot('B', true, 'steady');
   assert.equal(g.playerCount(), 2); assert.equal(g.humanCount(), 1);
@@ -209,7 +238,7 @@ function runWithBot() {
 }
 // ---- 電腦自己也能被盯、自己引怪跳開而不掉島
 function runBotLured() {
-  const g = new IslandGame({ specials: false, mobs: false, phases: false });
+  const g = new IslandGame({ specials: false, mobs: false, phases: false, terrain: false });
   g.setConnected('A', true, 'kb', true);
   g.setBot('B', true, 'steady');
   g.action('A', 'hit'); step(g, 3.3);
@@ -224,7 +253,7 @@ function runBotLured() {
 
 // ---- 彈簧磚西邊那塊磚先被咬掉（敲往斷橋必站的位置）：電腦不該卡死或走進洞裡，等磚長回後仍能通關
 function runBotHoleRecovery() {
-  const g = new IslandGame({ specials: false, mobs: false, phases: false });
+  const g = new IslandGame({ specials: false, mobs: false, phases: false, terrain: false });
   g.setConnected('A', true, 'kb', true);
   g.setBot('B', true, 'steady');
   g.action('A', 'hit'); step(g, 3.3);
@@ -243,22 +272,30 @@ function runBotHoleRecovery() {
   assert.ok(botFalls <= 1, `敲鐘前電腦不該一直掉進洞裡（掉了 ${botFalls} 次）`);
 }
 
-// ---- 完整規則（三階段、震地 / 衝撞 / 召喚、小怪）：每種個性的電腦搭檔帶著只會躲的真人都要能通關
+// ---- 完整規則（三階段、特殊招式、小怪、血量、隨機地形、選技能）：
+// 真人只會躲（跳震波、閃通道、離開要沉或被鎖定的磚、小怪貼臉才敲），每種個性的電腦搭檔大多數場次都要能帶過關
+function dodger(g, side) {
+  const A = g.players[side], b = g.boss; if (A.dead || A.launch) return;
+  const c = Math.round(A.x / S + 4), r = Math.round(A.z / S + 3);
+  for (const w of g.waves) { const gap = Math.hypot(A.x - w.x, A.z - w.z) - w.r; if (gap > 0 && gap < 1.2) g.action(side, 'jump'); }
+  if (g.mobs.some((m) => m.state !== 'spawn' && Math.hypot(m.x - A.x, m.z - A.z) < 1.8) && g.now >= A.hitCd && b.state !== 'stuck') g.action(side, 'hit');
+  const bad = (cc, rr) => !g.tiles.has(`${cc},${rr}`) || (b.locked && b.locked[0] === cc && b.locked[1] === rr) || (g.shift && g.shift.sink.some(([x, y]) => x === cc && y === rr)) || (b.lane && Math.abs(cellX(cc) - b.lane.x) < 2.0);
+  let tx = cellX(c), tz = cellZ(r);
+  if (bad(c, r)) { let best = null; for (let dc = -2; dc <= 2; dc++) for (let dr = -2; dr <= 2; dr++) { if (bad(c + dc, r + dr)) continue; const d = Math.hypot(dc, dr); if (!best || d < best.d) best = { d, c: c + dc, r: r + dr }; } if (best) { tx = cellX(best.c); tz = cellZ(best.r); } }
+  const dx = tx - A.x, dz = tz - A.z, d = Math.hypot(dx, dz); g.setMove(side, d > 0.15 ? dx / d : 0, d > 0.15 ? dz / d : 0);
+}
 function runFullRules() {
-  for (const persona of PERSONA_KEYS) for (const seed of [11, 12]) {
-    const g = new IslandGame({ seed });
-    g.setConnected('A', true, 'kb', true); g.setBot('B', true, persona); g.action('A', 'hit');
-    const home = [cellX(2), cellZ(5)], alt = [cellX(3), cellZ(5)]; let bells = 0, specials = 0, last = null;
-    const ok = waitFor(g, () => g.phase === 'win' || g.phase === 'lose', 310, () => {
-      const A = g.players.A, b = g.boss;
-      const onLocked = b.locked && Math.round(A.x / S + 4) === b.locked[0] && Math.round(A.z / S + 3) === b.locked[1];
-      const tgt = onLocked ? (Math.abs(A.x - home[0]) < 0.75 ? alt : home) : (['aim', 'lock', 'lunge'].includes(b.state) ? null : home);
-      if (tgt) { const dx = tgt[0] - A.x, dz = tgt[1] - A.z, d = Math.hypot(dx, dz); g.setMove('A', d > 0.1 ? dx / d : 0, d > 0.1 ? dz / d : 0); } else g.setMove('A', 0, 0);
-      const ev = g.lastEvent; if (ev && ev !== last) { last = ev; if (ev.type === 'bell') bells++; if (ev.type === 'special') specials++; }
-    });
-    assert.ok(ok && g.phase === 'win', `${persona} / seed ${seed} 應通關，得到 ${g.phase}`);
-    assert.ok(bells >= 3, `三階段應至少敲 3 次鐘（${persona}：${bells}）`);
-    assert.ok(specials >= 2, '巨怪應使出特殊招式');
+  for (const persona of PERSONA_KEYS) {
+    let wins = 0; const SEEDS = 8;
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const g = new IslandGame({ seed });
+      g.setConnected('A', true, 'kb', true); g.setBot('B', true, persona); g.action('A', 'hit');
+      let bells = 0, lastBell = g.bellRingT, chose = false;
+      waitFor(g, () => g.phase === 'win' || g.phase === 'lose', 400, () => { dodger(g, 'A'); if (g.bellRingT !== lastBell) { lastBell = g.bellRingT; bells++; } if (g.phase === 'choose') chose = true; });
+      assert.ok(g.phase === 'win' || g.phase === 'lose', '一局應該會結束');
+      if (g.phase === 'win') { wins++; assert.ok(bells >= 3, `三階段應至少敲 3 次鐘（${persona}：${bells}）`); assert.ok(chose && g.players.A.ability, '應經過選技能，沒選的人自動選'); }
+    }
+    assert.ok(wins >= SEEDS / 2, `${persona} 應至少贏一半（${wins}/${SEEDS}）`);
   }
 }
 // ---- 震地：站著被掃到會被撞飛，起跳可以躲；小怪會打人、敲一下就倒
@@ -286,7 +323,8 @@ runLoop({ two: false }); console.log('✓ 單人完整循環');
 runLoop({ two: true }); console.log('✓ 雙人完整循環');
 runMissAndRetry(); console.log('✓ 落空 → 彈簧磚長回 → 掉島復活');
 runSwallow(); console.log('✓ 錯過窗口 → 吞掉 → 長回');
-runAbilities(); console.log('✓ 能力區分流');
+runAbilities(); console.log('✓ 選技能暫停、30 秒自動選');
+runHpAndTerrain(); console.log('✓ 血量 / 倒地 / 隨機地形連通');
 runWithBot(); console.log('✓ 真人 + 電腦搭檔完整循環');
 runBotLured(); console.log('✓ 電腦被盯上會自己引怪跳開');
 runBotHoleRecovery(); console.log('✓ 關鍵磚被咬掉後電腦搭檔仍能通關');

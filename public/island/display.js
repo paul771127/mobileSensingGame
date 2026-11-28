@@ -511,6 +511,24 @@ function syncHazards(s, dt, T) {
   if (lane) { const z0 = cellZ(-1.2), z1 = cellZ(gridInfo.rows - 0.3); laneMesh.position.set(lane.x, 0.07, (z0 + z1) / 2); laneMesh.scale.set(lane.w * 2, z1 - z0, 1); laneMesh.material.opacity = s.boss.state === 'charge' ? 0.6 : 0.25 + Math.abs(Math.sin(T * 9)) * 0.3; }
 }
 
+// ---------- 地形變動預告：要沉的磚閃橘光發抖、要浮起的格子閃藍框 ----------
+const shiftMarks = []; let shaking = new Set();
+function syncShift(s, T) {
+  const sh = s.shift, items = sh ? [...sh.sink.map((c) => [c, 0]), ...sh.rise.map((c) => [c, 1])] : [];
+  while (shiftMarks.length < items.length) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 1.36), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.renderOrder = 3; world.add(m); shiftMarks.push(m); }
+  const now = new Set();
+  shiftMarks.forEach((m, i) => {
+    const it = items[i]; m.visible = !!it; if (!it) return;
+    const [[c, r], rise] = it, urgency = 1 - Math.min(1, sh.in / 3);
+    m.position.set(cellX(c), rise ? -0.3 : 0.05, cellZ(r)); m.material.color.set(rise ? 0x4fd8ff : 0xff8a1f);
+    m.material.opacity = (rise ? 0.25 : 0.35) + Math.abs(Math.sin(T * (6 + urgency * 14))) * 0.45;
+    if (!rise) { const k = `${c},${r}`, tm = tileMeshes.get(k); if (tm) { now.add(k); tm.position.y = -urgency * 0.25 + Math.sin(T * 50 + c) * 0.03; tm.position.x = cellX(c) + Math.sin(T * 43 + r) * 0.03; } }
+  });
+  for (const k of shaking) if (!now.has(k)) { const tm = tileMeshes.get(k); if (tm) { const [c] = k.split(',').map(Number); tm.position.y = 0; tm.position.x = cellX(c); } }
+  shaking = now;
+}
+function heartSprite(hp, max) { const sp = textSprite('♥'.repeat(Math.max(0, hp)) + '♡'.repeat(Math.max(0, max - hp)), '#ff5c7c', 'rgba(10,16,38,.55)', 0.8); sp.position.y = 1.62; return sp; }
+
 let lastEventT = -1, bannerUntil = 0;
 let built = false;
 function onState(s) {
@@ -551,10 +569,21 @@ function updateHud(s) {
   for (const side of ['A', 'B']) {
     const p = s.players[side];
     const ab = p.ability ? `<span class="tag ${p.ability}">${s.abilities[p.ability].name}</span>` : '';
-    let st = !p.connected ? '未加入' : p.bot && p.dead ? `電腦（${p.persona || ''}）· 掉下島… ${p.respawnIn.toFixed(1)}s` : p.dead ? `掉下島… ${p.respawnIn.toFixed(1)}s` : p.pad && p.padT ? `選擇中 ${Math.round(p.padT * 100)}%` : p.onTower ? '在鐘樓上' : s.marks.target === side && s.phase === 'play' ? '被盯上！' : (p.bot ? `電腦搭檔・${p.persona || ''}` : p.kb ? '鍵盤' : '手機');
-    cards.push(`<div class="pcard pill ${side} ${p.connected ? '' : 'off'}"><div class="dot"></div><div><b>${side === 'A' ? '1P' : '2P'} ${LABEL[side]}${p.name && !p.kb && !p.bot ? ' · ' + esc(p.name) : ''}</b>${ab}<div class="st">${st}</div></div></div>`);
+    const hearts = p.connected ? `<div class="php">${'<i></i>'.repeat(Math.max(0, p.hp))}${'<i class="off"></i>'.repeat(Math.max(0, p.maxHp - p.hp))}</div>` : '';
+    let st = !p.connected ? '未加入' : p.down ? `倒地… ${p.respawnIn.toFixed(1)}s 後回來` : p.bot && p.dead ? `電腦（${p.persona || ''}）· 掉下島… ${p.respawnIn.toFixed(1)}s` : p.dead ? `掉下島… ${p.respawnIn.toFixed(1)}s` : p.pad && p.padT ? `選擇中 ${Math.round(p.padT * 100)}%` : p.onTower ? '在鐘樓上' : s.marks.target === side && s.phase === 'play' ? '被盯上！' : (p.bot ? `電腦搭檔・${p.persona || ''}` : p.kb ? '鍵盤' : '手機');
+    cards.push(`<div class="pcard pill ${side} ${p.connected ? '' : 'off'}"><div class="dot"></div><div><b>${side === 'A' ? '1P' : '2P'} ${LABEL[side]}${p.name && !p.kb && !p.bot ? ' · ' + esc(p.name) : ''}</b>${ab}${hearts}<div class="st">${st}</div></div></div>`);
   }
   $('players').innerHTML = cards.join('');
+  const ch = s.choose, box = $('choose');
+  box.classList.toggle('hidden', !ch);
+  if (ch) {
+    const ICON = { boots: '🥾', hammer: '🔨', heart: '❤️' };
+    $('chooseLeft').textContent = ch.left;
+    $('chooseCards').innerHTML = ch.keys.map((k, i) => {
+      const who = ['A', 'B'].filter((sd) => s.players[sd].connected && ch.cursor[sd] === i).map((sd) => `<span class="cur ${sd} ${ch.picks[sd] ? 'picked' : ''}">${sd === 'A' ? '1P' : '2P'}${ch.picks[sd] ? ' ✓' : ''}</span>`).join('');
+      return `<div class="ccard ${who ? 'on' : ''}"><div class="ico">${ICON[k]}</div><b>${s.abilities[k].name}</b><div class="d">${s.abilities[k].desc}</div><div class="who">${who}</div></div>`;
+    }).join('');
+  }
   const n = s.mode;
   $('joinLine').textContent = n === 0 ? '等待手機加入…（或按 1 / 2 用鍵盤試玩）' : s.bots ? '電腦搭檔就位：向前短推開始！' : n === 1 ? '1 位玩家已加入：向前短推開始單人模式、等第二位加入，或按 B 加電腦搭檔' : '2 位玩家都到了：任一人向前短推開始！';
   // 底部提示
@@ -565,6 +594,7 @@ function hintFor(s) {
   if (s.phase === 'countdown') return '準備！傾斜走位、手腕短抬跳躍、向前短推敲擊';
   if (s.phase === 'win') return '島保住了！向前短推或 Enter 再來一局';
   if (s.phase === 'lose') return '再試一次：向前短推或 Enter 重開';
+  if (s.phase === 'choose') return '遊戲暫停中：左右傾斜（鍵盤 A/D、←/→）選技能，向前短推（E / 右 Shift）確定';
   const b = s.boss;
   const springPlat = s.plats.find((p) => p[2] === 1);
   const springInZone = springPlat && s.bridge.some(([c, r]) => c === springPlat[0] && r === springPlat[1]);
@@ -572,6 +602,7 @@ function hintFor(s) {
   if (b.state === 'windup' && b.special === 'stomp') return '<b style="color:#ff6b6b">巨怪要震地！</b>紅色波紋掃到腳邊的瞬間跳起來（手腕短抬）';
   if ((b.state === 'windup' || b.state === 'charge') && b.special === 'charge') return '<b style="color:#ff6b6b">巨怪要直線衝撞！</b>離開紅色通道，往左右閃';
   if (b.state === 'windup' && b.special === 'summon') return '巨怪吐出小怪：靠近牠們向前短推敲掉，別被拍下島';
+  if (s.shift && s.shift.in < 3.2 && b.state !== 'stuck') return `<b style="color:#ffb347">地形要變了（${s.shift.in.toFixed(1)}s）</b>：閃橘光的磚會沉下去，藍框的位置會浮出新磚`;
   if ((s.waves || []).length) return '<b style="color:#ff6b6b">震波來了！</b>掃到腳邊時跳起來';
   if (b.state === 'open') return `<span class="zone-ok">防護打開 ${b.openRemain.toFixed(1)} 秒</span>：靠近巨怪嘴前的粉紅核心，向前短推敲它！`;
   if (b.state === 'stuck') {
@@ -617,8 +648,9 @@ function frame(now) {
     if (v.pos.distanceTo(tmpV) > 3) v.pos.copy(tmpV); else v.pos.lerp(tmpV, k);
     v.root.position.copy(v.pos);
     v.model.rotation.y = lerpAngle(v.model.rotation.y, p.facing, k);
+    if (v.hpKey !== `${p.hp}/${p.maxHp}`) { if (v.hpSprite) v.root.remove(v.hpSprite); v.hpSprite = heartSprite(p.hp, p.maxHp); v.root.add(v.hpSprite); v.hpKey = `${p.hp}/${p.maxHp}`; }
     if (p.hitAge < v.lastHitAge - 0.05) onPlayerHit(side, p, s);
-    if (p.hurtAge < (v.lastHurtAge ?? 99) - 0.05) { spawnImpact(p.x, p.y + 0.7, p.z, 0xffffff, '哎！', 0.9); shakeAmt = Math.max(shakeAmt, 0.45); }
+    if (p.hurtAge < (v.lastHurtAge ?? 99) - 0.05) { spawnImpact(p.x, Math.max(0, p.y) + 0.7, p.z, 0xff5c7c, '-1 ♥', 0.9); shakeAmt = Math.max(shakeAmt, 0.45); }
     v.lastHurtAge = p.hurtAge;
     v.lastHitAge = p.hitAge;
     // 跳躍：起跳拉長、落地壓扁、腳下揚塵，影子隨高度縮小
@@ -631,7 +663,7 @@ function frame(now) {
     v.model.position.set(Math.sin(p.facing) * lunge, 0, Math.cos(p.facing) * lunge);
     const sy = 1 - v.squash * 0.28 + (p.grounded ? 0 : 0.08), sxz = 1 + v.squash * 0.22;
     v.model.scale.set(sxz, sy, sxz);
-    v.model.rotation.z = p.knocked ? T * 14 : 0; v.model.visible = !(p.hurtAge < 1.0 && !p.knocked && Math.sin(T * 40) > 0.3); // 被打飛翻滾、之後閃爍無敵
+    v.model.rotation.z = p.knocked || p.launched ? T * 14 : 0; v.model.visible = !(p.hurtAge < 1.0 && !p.knocked && Math.sin(T * 40) > 0.3); // 被打飛翻滾、之後閃爍無敵
     v.model.rotation.x = p.hitAge < 0.3 ? 0.35 * Math.sin(p.hitAge / 0.3 * Math.PI) : (p.grounded ? 0 : -0.15);
     const speed = Math.hypot(p.vx, p.vz);
     v.phase += dt * (6 + speed * 2.2);
@@ -766,6 +798,7 @@ function frame(now) {
   // 鐘
   if (bellPivot) { bellSwing = Math.max(0, bellSwing - dt * 0.35); bellPivot.rotation.z = Math.sin(T * 12) * 0.5 * bellSwing; }
 
+  syncShift(s, T);
   syncHazards(s, dt, T);
   updateFx(dt);
   renderer.render(scene, camera);

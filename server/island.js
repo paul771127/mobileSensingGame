@@ -53,11 +53,17 @@ const MOUTH_OFFSET = { x: 0, y: 1.0, z: 1.3 };  // 嘴裡磚的位置（相對 B
 const ABILITIES = {
   boots: { name: '黏土靴', desc: '落地時固定相鄰的鬆動平台' },
   hammer: { name: '回音槌', desc: '敲擊距離變長' },
+  heart: { name: '厚心甲', desc: '血量上限 +2 並回滿' },
 };
+const ABILITY_KEYS = ['boots', 'hammer', 'heart'];
+export const PLAYER_MAX_HP = 5;
+const CHOOSE_TIME = 30;       // 選技能時遊戲暫停；30 秒沒選就自動選一個
+const DOWN_TIME = 8;          // 血量歸零倒地秒數
+const SHIFT_EVERY = 22, SHIFT_WARN = 3; // 地形每隔一陣子隨機變動：先閃爍預告，再沉下 / 浮起
 
 // 電腦搭檔個性：上場時隨機抽一種，反應、敢不敢搶鐘、追不追小怪、選哪個能力都不同
 const PERSONAS = [
-  { key: 'steady', name: '穩健', react: 0.6, jump: 0.9, hunt: 3.0, bellYield: 1.0, pad: 'hammer', sloppy: false, dodge: 0.9 },
+  { key: 'steady', name: '穩健', react: 0.6, jump: 0.9, hunt: 3.0, bellYield: 1.0, pad: 'heart', sloppy: false, dodge: 0.9 },
   { key: 'hasty', name: '急性子', react: 0.15, jump: 0.6, hunt: 2.2, bellYield: -3, pad: 'hammer', sloppy: true, dodge: 0.6 },
   { key: 'hunter', name: '獵人', react: 0.45, jump: 0.8, hunt: 99, bellYield: 2.5, pad: 'hammer', sloppy: false, dodge: 0.8 },
   { key: 'careful', name: '謹慎', react: 0.9, jump: 1.0, hunt: 1.8, bellYield: 4, pad: 'boots', sloppy: false, dodge: 1.0 },
@@ -73,7 +79,7 @@ export const PERSONA_KEYS = PERSONAS.map((x) => x.key);
 export class IslandGame {
   // opts.specials：巨怪的震地 / 衝撞 / 召喚；opts.mobs：小怪；opts.seed：固定亂數（測試用）
   constructor(opts = {}) {
-    this.opts = { specials: true, mobs: true, phases: true, seed: null, ...opts };
+    this.opts = { specials: true, mobs: true, phases: true, terrain: true, seed: null, ...opts };
     this.maxHp = this.opts.phases ? BOSS_MAX_HP : 5;
     this.rng = this.opts.seed != null ? mulberry32(this.opts.seed) : Math.random;
     this.resetMatch();
@@ -108,6 +114,7 @@ export class IslandGame {
     this.flight = null;
     this.regrow = [];
     this.platforms = new Map();   // key -> { c, r, kind, top, loose, until }
+    this.shift = null; this.nextShiftAt = 0; this.choose = null;
   }
 
   buildMap() {
@@ -124,6 +131,52 @@ export class IslandGame {
         if (ch === '2') this.pads.push({ kind: 'hammer', c, r });
       } else if (ch === 'B') this.bridge.push([c, r]);
     }
+    // 必留的磚：彈簧磚、它西邊的敲擊位、出生點、通往巨怪核心的中線
+    const sp = this.springOrigin;
+    this.keep = new Set([key(sp.c, sp.r), key(sp.c - 1, sp.r), key(this.spawn.c, this.spawn.r), key(CX, 0), key(CX, 1), key(CX, 2)]);
+    // 可長出地磚的範圍：原本的島，加上貼著島的一圈海（不含斷橋與鐘樓那一側）
+    this.landCells = new Set();
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c <= 8; c++) {
+      const base = (cc, rr) => inGrid(cc, rr) && '#o12S'.includes(MAP[rr][cc]);
+      if (base(c, r) || base(c + 1, r) || base(c - 1, r) || base(c, r + 1) || base(c, r - 1)) this.landCells.add(key(c, r));
+    }
+    if (this.opts?.terrain) { // 每局開場的島形都不一樣
+      for (const k of [...this.landCells]) {
+        const [c, r] = k.split(',').map(Number);
+        if (this.keep.has(k)) continue;
+        if (this.tiles.has(k)) { if (this.rng() < 0.14) { const t = this.tiles.get(k); this.tiles.delete(k); if (!this.connected()) this.tiles.set(k, t); } }
+        else if (this.rng() < 0.3) this.tiles.set(k, { c, r, kind: 'ground' });
+      }
+      this.pruneIslands();
+    }
+  }
+  // 所有地磚是否都走得到（從出生點 4 向連通）
+  connected() { return this.reachable().size === this.tiles.size; }
+  pruneIslands() { const ok = this.reachable(); for (const k of [...this.tiles.keys()]) if (!ok.has(k)) this.tiles.delete(k); }
+  reachable() {
+    const start = key(this.spawn.c, this.spawn.r); if (!this.tiles.has(start)) return new Set();
+    const seen = new Set([start]), q = [[this.spawn.c, this.spawn.r]];
+    while (q.length) { const [c, r] = q.pop(); for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = key(c + dc, r + dr); if (this.tiles.has(k) && !seen.has(k)) { seen.add(k); q.push([c + dc, r + dr]); } } }
+    return seen;
+  }
+  // 地形變動：挑幾塊磚預告沉下、幾格預告浮起
+  updateTerrain() {
+    if (!this.opts.terrain) return;
+    if (!this.nextShiftAt) this.nextShiftAt = this.now + SHIFT_EVERY * 0.6;
+    if (this.shift && this.now >= this.shift.at) {
+      for (const [c, r] of this.shift.sink) { const k = key(c, r), t = this.tiles.get(k); if (!t || t.kind === 'spring' || (this.boss.locked && this.boss.locked[0] === c && this.boss.locked[1] === r)) continue; this.tiles.delete(k); if (!this.connected()) this.tiles.set(k, t); }
+      for (const [c, r] of this.shift.rise) { const k = key(c, r); const adj = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dc, dr]) => this.tiles.has(key(c + dc, r + dr))); if (adj && !this.tiles.has(k) && !this.regrow.some((g) => g.c === c && g.r === r)) this.tiles.set(k, { c, r, kind: 'ground' }); }
+      this.shift = null; this.nextShiftAt = this.now + SHIFT_EVERY * (0.8 + this.rng() * 0.4);
+      this.pushEvent('shifted', '地形變了！', null, true);
+    }
+    if (!this.shift && this.now >= this.nextShiftAt && this.boss.state !== 'open') this.startShift();
+  }
+  startShift(count = 3 + Math.floor(this.rng() * 3)) {
+    const pick = (arr, n) => { const a = [...arr]; const out = []; while (a.length && out.length < n) out.push(a.splice(Math.floor(this.rng() * a.length), 1)[0]); return out; };
+    const sinkable = [...this.tiles.values()].filter((t) => t.kind !== 'spring' && !this.keep.has(key(t.c, t.r)) && !this.platforms.has(key(t.c, t.r))).map((t) => [t.c, t.r]);
+    const risable = [...this.landCells].filter((k) => !this.tiles.has(k)).map((k) => k.split(',').map(Number));
+    this.shift = { at: this.now + SHIFT_WARN, sink: pick(sinkable, count), rise: pick(risable, count + 1) };
+    this.pushEvent('shift', '地形要變了！閃橘光的磚會沉下去，快離開', null);
   }
 
   newPlayer(side) {
@@ -133,7 +186,7 @@ export class IslandGame {
       x: cellX(this.spawn.c) + (side === 'A' ? -0.4 : 0.4), y: 0, z: cellZ(this.spawn.r), prevY: 0,
       vx: 0, vy: 0, vz: 0, facing: Math.PI, grounded: true, airborne: false,
       dead: false, respawnAt: 0, input: { x: 0, y: 0 }, jumpReq: false, hitReq: false,
-      hitAt: -9, hitCd: 0, kbUntil: 0, invulnUntil: 0, hurtAt: -9, persona: null, ability: null, padKind: null, padT: 0, onTower: false, lastSupportKey: null,
+      hitAt: -9, hitCd: 0, kbUntil: 0, invulnUntil: 0, hurtAt: -9, persona: null, ability: null, hp: PLAYER_MAX_HP, maxHp: PLAYER_MAX_HP, down: false, launch: null, padKind: null, padT: 0, onTower: false, lastSupportKey: null,
     };
   }
 
@@ -184,6 +237,7 @@ export class IslandGame {
 
   // ---------- 主迴圈 ----------
   update(dt) {
+    if (this.phase === 'choose') return this.updateChoose(dt); // 選技能：整個遊戲暫停（時間不走）
     this.now += dt;
     const n = this.humanCount(); // 敲磚與弱點窗口長度以真人數為準，電腦搭檔不縮短窗口
     if (this.phase === 'lobby') {
@@ -207,6 +261,7 @@ export class IslandGame {
     this.timeLeft -= dt;
     if (this.timeLeft <= 0) { this.timeLeft = 0; return this.finish('lose'); }
     this.updateRegrow();
+    this.updateTerrain();
     this.updatePlatforms();
     this.updateBoss(dt, n);
     this.updateHazards(dt);
@@ -219,9 +274,42 @@ export class IslandGame {
   startCountdown() { this.phase = 'countdown'; this.countdownAt = this.now + 3; this.pushEvent('countdown', this.botCount() ? '你和電腦搭檔，準備！' : this.playerCount() >= 2 ? '雙人合作模式，準備！' : '單人模式，準備！'); }
   startPlay() { this.phase = 'play'; this.phaseAt = this.now; this.timeLeft = ROUND_TIME; this.boss.state = 'rest'; this.boss.until = this.now + 2; this.pushEvent('start', '開始！引巨怪咬下金色彈簧磚'); }
   restart() { this.resetMatch(); this.startCountdown(); }
-  finish(result) {
+  // ---------- 選技能（暫停） ----------
+  startChoose() {
+    this.choose = { left: CHOOSE_TIME, cursor: { A: 1, B: 1 }, picks: { A: null, B: null }, age: 0 };
+    this.phase = 'choose';
+    for (const s of ['A', 'B']) { const p = this.players[s]; p.hitReq = p.jumpReq = false; }
+    this.pushEvent('choose', '選一個技能！左右傾斜選、向前短推確定（30 秒沒選會自動選）', null);
+  }
+  updateChoose(dt) {
+    const ch = this.choose; ch.left -= dt; ch.age += dt;
+    let pending = 0;
+    for (const s of ['A', 'B']) {
+      const p = this.players[s];
+      if (!p.connected) continue;
+      if (ch.picks[s]) { p.hitReq = p.jumpReq = false; continue; }
+      if (p.bot) { ch.cursor[s] = Math.max(0, ABILITY_KEYS.indexOf((p.persona || PERSONAS[0]).pad)); if (ch.age > 1.5) ch.picks[s] = ABILITY_KEYS[ch.cursor[s]]; }
+      else {
+        ch.cursor[s] = p.input.x < -0.35 ? 0 : p.input.x > 0.35 ? 2 : 1;
+        if (p.hitReq && ch.age > 0.6) ch.picks[s] = ABILITY_KEYS[ch.cursor[s]];
+        else if (ch.left <= 0) { ch.picks[s] = ABILITY_KEYS[Math.floor(this.rng() * ABILITY_KEYS.length)]; ch.auto = true; }
+      }
+      p.hitReq = p.jumpReq = false;
+      if (!ch.picks[s]) pending++;
+    }
+    if (pending) return;
+    const got = [];
+    for (const s of ['A', 'B']) {
+      const p = this.players[s]; if (!p.connected || !ch.picks[s]) continue;
+      p.ability = ch.picks[s]; got.push(`${this.label(s)}：${ABILITIES[p.ability].name}`);
+      if (p.ability === 'heart') { p.maxHp = PLAYER_MAX_HP + 2; if (!p.down) p.hp = p.maxHp; } // 倒地中的人站起來時才回滿
+    }
+    this.choose = null; this.phase = 'play';
+    this.pushEvent('ability', `${got.join('、')}${ch.auto ? '（時間到自動選）' : ''} ── 繼續！`, null);
+  }
+  finish(result, why) {
     this.phase = result; this.phaseAt = this.now;
-    this.pushEvent(result, result === 'win' ? '核心粉碎！島保住了！' : '時間到……島被啃光了', null);
+    this.pushEvent(result, result === 'win' ? '核心粉碎！島保住了！' : (why || '時間到……島被啃光了'), null);
   }
 
   // ---------- 支撐面 ----------
@@ -264,7 +352,18 @@ export class IslandGame {
       if (!p.connected) continue;
       if (p.dead) {
         p.jumpReq = p.hitReq = false;
-        if (this.now >= p.respawnAt) { p.dead = false; this.placeAtSafeTile(p); this.pushEvent('respawn', `${this.label(s)} 在安全磚復活`, s); }
+        if (this.now >= p.respawnAt) {
+          p.dead = false; this.placeAtSafeTile(p); p.invulnUntil = this.now + 1.5;
+          if (p.down) { p.down = false; p.hp = p.maxHp; this.pushEvent('respawn', `${this.label(s)} 重新站起來了（血量回滿）`, s); }
+          else this.pushEvent('respawn', `${this.label(s)} 在安全磚復活`, s);
+        }
+        continue;
+      }
+      if (p.launch) { // 鐘聲把敲鐘的人震回島上：一段不受控的拋物線
+        const L = p.launch, q = clamp((this.now - L.t0) / L.dur, 0, 1);
+        p.x = L.fx + (L.tx - L.fx) * q; p.z = L.fz + (L.tz - L.fz) * q; p.y = L.fy * (1 - q) + Math.sin(q * Math.PI) * 4.5;
+        p.grounded = false; p.onTower = false; p.jumpReq = p.hitReq = false; p.facing = Math.atan2(L.tx - L.fx, L.tz - L.fz);
+        if (q >= 1) { p.launch = null; const t = this.nearestTile(p.x, p.z, true); if (t) { p.x = cellX(t.c); p.z = cellZ(t.r); } p.y = 0; p.vx = p.vy = p.vz = 0; p.grounded = true; p.airborne = false; p.invulnUntil = this.now + 0.8; }
         continue;
       }
       // 水平
@@ -307,8 +406,6 @@ export class IslandGame {
       if (p.y < DEATH_Y && !lobby) this.kill(p);
       else if (p.y < DEATH_Y) { this.placeAtSafeTile(p); }
 
-      // 能力區
-      if (!lobby) this.updatePad(p, dt);
 
       // 敲擊
       if (p.hitReq) {
@@ -338,7 +435,16 @@ export class IslandGame {
   }
   kill(p) {
     p.dead = true; p.respawnAt = this.now + 1.5; p.vx = p.vz = 0; p.input = { x: 0, y: 0 };
-    this.pushEvent('fall', `${this.label(p.side)} 掉下島了，1.5 秒後在安全磚復活`, p.side);
+    p.hp -= 1; p.hurtAt = this.now;
+    if (p.hp <= 0) return this.goDown(p, '掉下島');
+    this.pushEvent('fall', `${this.label(p.side)} 掉下島了（-1 血），1.5 秒後在安全磚復活`, p.side);
+  }
+  // 血量歸零：倒地一陣子後回滿血站起來；所有人同時倒地就輸了
+  goDown(p, why) {
+    p.hp = 0; p.down = true; p.dead = true; p.respawnAt = this.now + DOWN_TIME; p.vx = p.vz = 0; p.input = { x: 0, y: 0 }; p.launch = null;
+    const alive = ['A', 'B'].some((s) => this.players[s].connected && !this.players[s].down);
+    if (!alive) { this.finish('lose', '修島員全倒了……'); return; }
+    this.pushEvent('down', `${this.label(p.side)} ${why}倒地了！${DOWN_TIME} 秒後回來，搭檔撐住`, p.side);
   }
   updatePad(p, dt) {
     if (!this.bellRungOnce || !p.grounded) { p.padT = 0; p.padKind = null; return; }
@@ -373,6 +479,8 @@ export class IslandGame {
       else if (this.opts.phases && b.hp % BOSS_SEG === 0) { // 打掉一段：防護提前合上、怒吼震波、進下一階段
         b.state = 'recoil'; b.until = this.now + 1.8; b.shieldOpenUntil = this.now; b.lastMove = 'special'; b.special = null;
         this.waves.push({ x: b.x, z: b.z + 1.0, r: 0.6, t0: this.now + 0.35, speed: 7.5, hit: {}, roll: {} });
+        for (const sd of ['A', 'B']) { const q = this.players[sd]; if (q.connected && !q.down) q.hp = Math.min(q.maxHp, q.hp + 1); } // 打掉一段：全員回 1 血
+        if (this.opts.terrain && !this.shift) this.startShift(5);
         this.pushEvent('phase', `巨怪暴怒，進入第 ${this.bossPhase()} 階段！防護合上了，再引牠咬一次彈簧磚`, null);
       }
       return;
@@ -443,7 +551,14 @@ export class IslandGame {
     // 鐘聲把彈簧平台震鬆：每一階段都要重新引怪、敲一塊新的過來
     for (const pl of this.platforms.values()) if (pl.kind === 'spring') { pl.loose = true; pl.until = Math.min(pl.until, this.now + 1.5); }
     if (b.state !== 'stuck' && b.state !== 'lunge') this.openShield();
-    this.pushEvent('bell', `${this.label(p.side)} 敲響了鐘！巨怪防護打開 ${dur} 秒，打核心！${first ? ' 能力區出現了' : ''}`, p.side);
+    this.pushEvent('bell', `${this.label(p.side)} 敲響了鐘！巨怪防護打開 ${dur} 秒，打核心！`, p.side);
+    // 鐘聲把塔上的人震回島上（不用跳海回去）
+    for (const sd of ['A', 'B']) {
+      const q = this.players[sd]; if (!q.connected || q.dead || !q.onTower) continue;
+      const t = this.nearestTile(cellX(CX + 2), cellZ(1), true) || this.nearestTile(0, 0);
+      if (t) q.launch = { t0: this.now, dur: 1.1, fx: q.x, fy: q.y, fz: q.z, tx: cellX(t.c), tz: cellZ(t.r) };
+    }
+    if (first) this.startChoose();
   }
   openShield() {
     const b = this.boss;
@@ -465,7 +580,7 @@ export class IslandGame {
     const k = key(f.c, f.r);
     const old = this.platforms.get(k);
     if (old) this.scheduleRegrow(old.origin, old.kind); // 疊上去的舊平台視為被撞掉
-    this.platforms.set(k, { c: f.c, r: f.r, kind: f.kind, top: f.to.y, loose: true, until: this.now + PLATFORM_LIFE, origin: f.origin });
+    this.platforms.set(k, { c: f.c, r: f.r, kind: f.kind, top: f.to.y, loose: true, until: this.now + PLATFORM_LIFE, origin: f.origin, born: this.now });
     const inZone = this.bridge.some(([bc, br]) => bc === f.c && br === f.r);
     if (f.kind === 'spring') this.pushEvent('landed', inZone ? '彈簧磚落在斷橋旁！踩上去彈到鐘樓' : '彈簧磚落地成平台（不在斷橋旁，仍可用）', f.by);
     else this.pushEvent('landed', '地磚落地，成為新的平台', f.by, true);
@@ -653,11 +768,13 @@ export class IslandGame {
     } else { b.until = this.now + 0.8; this.pushEvent('special', '巨怪吐出小怪！靠近敲掉牠們', null); }
   }
   knockPlayer(p, dx, dz, power, up, why) {
-    if (p.dead || this.now < p.invulnUntil) return false;
+    if (p.dead || p.launch || this.now < p.invulnUntil || this.phase !== 'play') return false;
     const d = Math.hypot(dx, dz) || 1;
     p.vx = dx / d * power; p.vz = dz / d * power; p.vy = up; p.y += 0.05; p.grounded = false; p.airborne = true; p.bounced = false;
     p.kbUntil = this.now + 0.45; p.invulnUntil = this.now + 1.0; p.hurtAt = this.now; p.padT = 0;
-    this.pushEvent('hurt', `${this.label(p.side)} ${why}！`, p.side, true);
+    p.hp -= 1;
+    if (p.hp <= 0) { this.goDown(p, why.replace(/^被/, '被')); return true; }
+    this.pushEvent('hurt', `${this.label(p.side)} ${why}！（-1 血）`, p.side, true);
     return true;
   }
   // 震波：從巨怪腳下往外擴，掃到站在地上的人就撞飛；跳起來可以躲
@@ -797,6 +914,12 @@ export class IslandGame {
     const busyBrick = b.state === 'stuck' && b.held && this.inReach(p, this.mouthPos(), 2.2);
     const busyCore = b.state === 'open' && this.inReach(p, this.corePos(), 1.8);
     if (nearMob && nearD <= this.hitRange(p) && !busyBrick && !busyCore && !p.onTower && this.now >= p.hitCd) p.hitReq = true;
+    // 腳下的磚預告要沉：先走到不會沉的鄰磚
+    if (this.shift && this.shift.sink.some(([c, r]) => c === pc && r === pr) && !p.onTower) {
+      const sinking = (c, r) => this.shift.sink.some(([a, b2]) => a === c && b2 === r);
+      const opts = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([dc, dr]) => [pc + dc, pr + dr]).filter(([c, r]) => this.tiles.has(key(c, r)) && !sinking(c, r) && !(b.locked && b.locked[0] === c && b.locked[1] === r));
+      if (opts.length) { this.botMoveTo(p, cellX(opts[0][0]), cellZ(opts[0][1]), true); return; }
+    }
     // 腳下的磚被鎖定：往遠離巨怪的方向跳到鄰磚
     if (b.locked && (b.state === 'lock' || b.state === 'lunge') && b.locked[0] === pc && b.locked[1] === pr) {
       const esc = this.botEscapeCell(pc, pr);
@@ -840,7 +963,9 @@ export class IslandGame {
       if (p.onTower) { if (this.inReach(p, bell, 2.5)) { stop(); if (this.now >= p.hitCd) p.hitReq = true; } else this.botMoveTo(p, TOWER.x + BELL_OFFSET.x * 0.4, TOWER.z + BELL_OFFSET.z * 0.4, true); return; }
       const px = cellX(springPlat.c), pz = cellZ(springPlat.r);
       const myD = Math.hypot(p.x - px, p.z - pz), hD = human ? Math.hypot(human.x - px, human.z - pz) : Infinity;
-      const iGo = !human || (!human.onTower && hD > myD + per.bellYield);
+      // 會讓真人先去敲鐘，但等超過幾秒沒人動就自己上
+      const waited = this.now - (springPlat.born ?? 0) > 2 + Math.max(0, per.bellYield);
+      const iGo = !human || human.dead || (!human.onTower && (hD > myD + per.bellYield || waited));
       if (iGo) { this.botMoveTo(p, px, pz, true); return; }
       this.botMoveTo(p, coreFront.x, coreFront.z, true); return;
     }
@@ -857,11 +982,6 @@ export class IslandGame {
     // 有空就去追小怪（追多遠看個性；獵人滿場追）
     if (nearMob && nearD < per.hunt && nearMob.type !== 'ranged' || (nearMob && per.key === 'hunter' && nearD < 12)) {
       if (this.mobGround(nearMob.x, nearMob.z) != null || nearD < 2.6) { this.botMoveTo(p, nearMob.x, nearMob.z, false); return; }
-    }
-    // 鐘響後沒能力：去拿個性偏好的能力
-    if (this.bellRungOnce && !p.ability) {
-      const pad = this.pads.find((x) => x.kind === per.pad);
-      if (pad) { this.botMoveTo(p, cellX(pad.c), cellZ(pad.r), true); return; }
     }
     // 閒置：站在彈簧磚南邊一格（不擋路、也不會被連帶咬到）
     if (springTile) { this.botMoveTo(p, cellX(springTile.c), cellZ(springTile.r) + S, true); return; }
@@ -994,7 +1114,7 @@ export class IslandGame {
         connected: p.connected, name: p.name, kb: p.kb, bot: p.bot,
         x: r3(p.x), y: r3(p.y), z: r3(p.z), vx: r3(p.vx), vz: r3(p.vz), vy: r3(p.vy), facing: r3(p.facing),
         grounded: p.grounded, dead: p.dead, respawnIn: p.dead ? Math.max(0, p.respawnAt - this.now) : 0,
-        ability: p.ability, hitAge: r3(this.now - p.hitAt), hit: p.hitKind || 'miss', hx: r3(p.hitX || 0), hy: r3(p.hitY || 0), hz: r3(p.hitZ || 0), hurtAge: r3(this.now - p.hurtAt), knocked: this.now < p.kbUntil, persona: p.bot && p.persona ? p.persona.name : null, onTower: p.onTower, pad: p.padKind, padT: p.padT ? r3(p.padT / PAD_TIME) : 0,
+        ability: p.ability, hp: p.hp, maxHp: p.maxHp, down: p.down, launched: !!p.launch, hitAge: r3(this.now - p.hitAt), hit: p.hitKind || 'miss', hx: r3(p.hitX || 0), hy: r3(p.hitY || 0), hz: r3(p.hitZ || 0), hurtAge: r3(this.now - p.hurtAt), knocked: this.now < p.kbUntil, persona: p.bot && p.persona ? p.persona.name : null, onTower: p.onTower, pad: p.padKind, padT: p.padT ? r3(p.padT / PAD_TIME) : 0,
       };
     }
     let flight = null;
@@ -1017,7 +1137,9 @@ export class IslandGame {
       orbs: this.orbs.map((o) => ({ id: o.id, x: r3(o.x), y: o.y, z: r3(o.z) })),
       waves: this.waves.map((w) => ({ x: w.x, z: w.z, r: r3(w.r) })),
       bridge: this.bridge, tower: { x: TOWER.x, z: TOWER.z, c: TOWER.c, r: TOWER.r, top: TOWER.top, radius: TOWER.radius, bellY: TOWER.top + 0.8, bellX: BELL_OFFSET.x, bellZ: BELL_OFFSET.z },
-      pads: this.bellRungOnce ? this.pads : [], padsVisible: this.bellRungOnce,
+      pads: [], padsVisible: false,
+      shift: this.shift ? { in: r3(Math.max(0, this.shift.at - this.now)), sink: this.shift.sink, rise: this.shift.rise } : null,
+      choose: this.choose ? { left: Math.max(0, Math.ceil(this.choose.left)), cursor: this.choose.cursor, picks: this.choose.picks, keys: ABILITY_KEYS } : null,
       bell: { age: r3(this.now - this.bellRingT) },
       players, lastEvent: this.lastEvent,
       abilities: ABILITIES,
