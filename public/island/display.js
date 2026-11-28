@@ -450,6 +450,7 @@ function onPlayerHit(side, p, s) {
   const b = s.boss;
   if (p.hit === 'core') { spawnImpact(b.x + b.core.x, b.y + b.core.y, b.z + b.core.z, 0xff3fd0, '-1', 1.3); shakeAmt = 0.55; bossFlash = 1; bossJolt = 1; popHearts(); }
   else if (p.hit === 'brick') { spawnImpact(b.x + b.mouthOff.x, b.y + b.mouthOff.y, b.z + b.mouthOff.z, 0xffd23f, '鏘！', 1.1); shakeAmt = 0.4; bossFlash = 0.8; bossJolt = 0.8; }
+  else if (p.hit === 'build') { const bd = (s.builds || []).find((x) => Math.abs(cellX(x[0]) - p.hx) < 0.1 && Math.abs(cellZ(x[1]) - p.hz) < 0.1); spawnImpact(p.hx, 0.3, p.hz, 0x8fe07a, bd ? `鋪磚 ${bd[2]}/${bd[3]}` : '鋪好了！', 0.7); }
   else if (p.hit === 'mob') { spawnImpact(p.hx, p.hy, p.hz, 0xff7a3a, '砰！', 1.0); shakeAmt = 0.3; }
   else if (p.hit === 'orb') { spawnImpact(p.hx, p.hy, p.hz, 0xff5ad0, '', 0.7); }
   else if (p.hit === 'bell') { spawnImpact(s.tower.x + (s.tower.bellX || 0), s.tower.bellY + 0.3, s.tower.z + (s.tower.bellZ || 0), 0xffe07a, '噹！', 1.2); shakeAmt = 0.35; }
@@ -514,14 +515,17 @@ function syncHazards(s, dt, T) {
 // ---------- 地形變動預告：要沉的磚閃橘光發抖、要浮起的格子閃藍框 ----------
 const shiftMarks = []; let shaking = new Set();
 function syncShift(s, T) {
-  const sh = s.shift, items = sh ? [...sh.sink.map((c) => [c, 0]), ...sh.rise.map((c) => [c, 1])] : [];
+  const sh = s.shift, items = sh ? [...sh.sink.map((c) => [c, 0, sh.in, 3]), ...sh.rise.map((c) => [c, 1, sh.in, 3])] : [];
+  for (const [c, r, left] of s.cracks || []) items.push([[c, r], 2, left, 0.8]); // 小怪打裂的磚：紅色急閃
+  for (const [c, r, n, need] of s.builds || []) items.push([[c, r], 3, n / need, 1]); // 鋪到一半的磚：綠色，越接近完成越實
   while (shiftMarks.length < items.length) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 1.36), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.renderOrder = 3; world.add(m); shiftMarks.push(m); }
   const now = new Set();
   shiftMarks.forEach((m, i) => {
     const it = items[i]; m.visible = !!it; if (!it) return;
-    const [[c, r], rise] = it, urgency = 1 - Math.min(1, sh.in / 3);
-    m.position.set(cellX(c), rise ? -0.3 : 0.05, cellZ(r)); m.material.color.set(rise ? 0x4fd8ff : 0xff8a1f);
-    m.material.opacity = (rise ? 0.25 : 0.35) + Math.abs(Math.sin(T * (6 + urgency * 14))) * 0.45;
+    const [[c, r], kind, left, span] = it, rise = kind === 1, urgency = 1 - Math.min(1, left / span);
+    if (kind === 3) { m.position.set(cellX(c), -0.4 + left * 0.38, cellZ(r)); m.material.color.set(0x8fe07a); m.material.opacity = 0.3 + left * 0.6; return; }
+    m.position.set(cellX(c), rise ? -0.3 : 0.05, cellZ(r)); m.material.color.set(rise ? 0x4fd8ff : kind === 2 ? 0xff3b30 : 0xff8a1f);
+    m.material.opacity = (rise ? 0.25 : 0.35) + Math.abs(Math.sin(T * (kind === 2 ? 26 : 6 + urgency * 14))) * 0.45;
     if (!rise) { const k = `${c},${r}`, tm = tileMeshes.get(k); if (tm) { now.add(k); tm.position.y = -urgency * 0.25 + Math.sin(T * 50 + c) * 0.03; tm.position.x = cellX(c) + Math.sin(T * 43 + r) * 0.03; } }
   });
   for (const k of shaking) if (!now.has(k)) { const tm = tileMeshes.get(k); if (tm) { const [c] = k.split(',').map(Number); tm.position.y = 0; tm.position.x = cellX(c); } }
@@ -603,6 +607,7 @@ function hintFor(s) {
   if ((b.state === 'windup' || b.state === 'charge') && b.special === 'charge') return '<b style="color:#ff6b6b">巨怪要直線衝撞！</b>離開紅色通道，往左右閃';
   if (b.state === 'windup' && b.special === 'summon') return '巨怪吐出小怪：靠近牠們向前短推敲掉，別被拍下島';
   if (s.shift && s.shift.in < 3.2 && b.state !== 'stuck') return `<b style="color:#ffb347">地形要變了（${s.shift.in.toFixed(1)}s）</b>：閃橘光的磚會沉下去，藍框的位置會浮出新磚`;
+  if ((s.builds || []).length) return '鋪磚中：面向空格繼續向前短推，敲滿 4 下就長出一塊地磚（放著不管會散掉）';
   if ((s.waves || []).length) return '<b style="color:#ff6b6b">震波來了！</b>掃到腳邊時跳起來';
   if (b.state === 'open') return `<span class="zone-ok">防護打開 ${b.openRemain.toFixed(1)} 秒</span>：靠近巨怪嘴前的粉紅核心，向前短推敲它！`;
   if (b.state === 'stuck') {

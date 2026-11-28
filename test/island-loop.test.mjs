@@ -279,7 +279,7 @@ function dodger(g, side) {
   const c = Math.round(A.x / S + 4), r = Math.round(A.z / S + 3);
   for (const w of g.waves) { const gap = Math.hypot(A.x - w.x, A.z - w.z) - w.r; if (gap > 0 && gap < 1.2) g.action(side, 'jump'); }
   if (g.mobs.some((m) => m.state !== 'spawn' && Math.hypot(m.x - A.x, m.z - A.z) < 1.8) && g.now >= A.hitCd && b.state !== 'stuck') g.action(side, 'hit');
-  const bad = (cc, rr) => !g.tiles.has(`${cc},${rr}`) || (b.locked && b.locked[0] === cc && b.locked[1] === rr) || (g.shift && g.shift.sink.some(([x, y]) => x === cc && y === rr)) || (b.lane && Math.abs(cellX(cc) - b.lane.x) < 2.0);
+  const bad = (cc, rr) => !g.tiles.has(`${cc},${rr}`) || (b.locked && b.locked[0] === cc && b.locked[1] === rr) || (g.shift && g.shift.sink.some(([x, y]) => x === cc && y === rr)) || g.cracks.some((q) => q.c === cc && q.r === rr) || (b.lane && Math.abs(cellX(cc) - b.lane.x) < 2.0);
   let tx = cellX(c), tz = cellZ(r);
   if (bad(c, r)) { let best = null; for (let dc = -2; dc <= 2; dc++) for (let dr = -2; dr <= 2; dr++) { if (bad(c + dc, r + dr)) continue; const d = Math.hypot(dc, dr); if (!best || d < best.d) best = { d, c: c + dc, r: r + dr }; } if (best) { tx = cellX(best.c); tz = cellZ(best.r); } }
   const dx = tx - A.x, dz = tz - A.z, d = Math.hypot(dx, dz); g.setMove(side, d > 0.15 ? dx / d : 0, d > 0.15 ? dz / d : 0);
@@ -316,6 +316,20 @@ function runHazards() {
   g.players.A.hitCd = 0; g.action('A', 'hit'); g.update(DT);
   assert.equal(g.mobs.length, 0, '敲一下應打倒爪爪怪');
   assert.equal(g.players.A.hitKind, 'mob');
+  // 小怪會打落地磚：爪擊打裂玩家腳下的磚，衝撞精英衝過的磚會碎
+  g = mk(); g.spawnMob('melee'); step(g, 0.8);
+  const n0 = g.tiles.size;
+  assert.ok(waitFor(g, () => g.cracks.length > 0, 12), '爪爪怪出手時應打裂地磚');
+  assert.ok(waitFor(g, () => g.tiles.size < n0, 2), '裂開的磚應掉下去');
+  assert.ok(g.connected() && g.regrow.length > 0, '島仍連通，磚之後會長回');
+  g = mk(); const ch = g.spawnMob('charger'); step(g, 0.8); const n1 = g.tiles.size;
+  assert.ok(waitFor(g, () => ch.state === 'dash', 8), '衝撞精英應發動衝撞');
+  assert.ok(waitFor(g, () => g.cracks.length >= 2, 0.2), '衝刺應一次打裂整排磚');
+  assert.ok(waitFor(g, () => g.tiles.size <= n1 - 2, 3), '整排磚應碎掉');
+  // 玩家可以自己鋪磚：面向空格敲 4 下才鋪好一塊
+  g = mk(); const A = g.players.A; const [hc, hr] = [Math.round(A.x / S + 4) - 1, 3];
+  g.tiles.delete(`${hc},${hr}`); A.x = cellX(hc + 1); A.z = cellZ(hr); A.facing = -Math.PI / 2;
+  for (let i = 1; i <= 4; i++) { A.hitCd = 0; g.action('A', 'hit'); g.update(DT); assert.equal(A.hitKind, 'build'); assert.equal(g.tiles.has(`${hc},${hr}`), i === 4, `第 ${i} 下`); step(g, 0.5); }
 }
 
 const t0 = Date.now();
@@ -328,6 +342,6 @@ runHpAndTerrain(); console.log('✓ 血量 / 倒地 / 隨機地形連通');
 runWithBot(); console.log('✓ 真人 + 電腦搭檔完整循環');
 runBotLured(); console.log('✓ 電腦被盯上會自己引怪跳開');
 runBotHoleRecovery(); console.log('✓ 關鍵磚被咬掉後電腦搭檔仍能通關');
-runHazards(); console.log('✓ 震波可跳躲、小怪會打人也打得倒');
+runHazards(); console.log('✓ 震波可跳躲、小怪會打人打磚、玩家可鋪磚');
 runFullRules(); console.log('✓ 完整規則下四種個性的電腦搭檔都能通關');
 console.log(`全部通過（${Date.now() - t0} ms）`);

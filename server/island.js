@@ -58,15 +58,16 @@ const ABILITIES = {
 const ABILITY_KEYS = ['boots', 'hammer', 'heart'];
 export const PLAYER_MAX_HP = 5;
 const CHOOSE_TIME = 30;       // 選技能時遊戲暫停；30 秒沒選就自動選一個
+const BUILD_HITS = 4;          // 鋪一塊磚要對著空格敲幾下（很慢，刻意的）
 const DOWN_TIME = 8;          // 血量歸零倒地秒數
 const SHIFT_EVERY = 22, SHIFT_WARN = 3; // 地形每隔一陣子隨機變動：先閃爍預告，再沉下 / 浮起
 
 // 電腦搭檔個性：上場時隨機抽一種，反應、敢不敢搶鐘、追不追小怪、選哪個能力都不同
 const PERSONAS = [
-  { key: 'steady', name: '穩健', react: 0.6, jump: 0.9, hunt: 3.0, bellYield: 1.0, pad: 'heart', sloppy: false, dodge: 0.9 },
+  { key: 'steady', name: '穩健', react: 0.6, jump: 0.9, hunt: 3.0, bellYield: 1.0, pad: 'boots', sloppy: false, dodge: 0.9 },
   { key: 'hasty', name: '急性子', react: 0.15, jump: 0.6, hunt: 2.2, bellYield: -3, pad: 'hammer', sloppy: true, dodge: 0.6 },
   { key: 'hunter', name: '獵人', react: 0.45, jump: 0.8, hunt: 99, bellYield: 2.5, pad: 'hammer', sloppy: false, dodge: 0.8 },
-  { key: 'careful', name: '謹慎', react: 0.9, jump: 1.0, hunt: 1.8, bellYield: 4, pad: 'boots', sloppy: false, dodge: 1.0 },
+  { key: 'careful', name: '謹慎', react: 0.75, jump: 1.0, hunt: 1.8, bellYield: 4, pad: 'heart', sloppy: false, dodge: 1.0 },
 ];
 const MOB_DEF = {
   melee: { name: '爪爪怪', hp: 1, speed: 1.9 },
@@ -114,7 +115,7 @@ export class IslandGame {
     this.flight = null;
     this.regrow = [];
     this.platforms = new Map();   // key -> { c, r, kind, top, loose, until }
-    this.shift = null; this.nextShiftAt = 0; this.choose = null;
+    this.shift = null; this.nextShiftAt = 0; this.choose = null; this.cracks = []; this.builds = new Map();
   }
 
   buildMap() {
@@ -158,6 +159,24 @@ export class IslandGame {
     const seen = new Set([start]), q = [[this.spawn.c, this.spawn.r]];
     while (q.length) { const [c, r] = q.pop(); for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = key(c + dc, r + dr); if (this.tiles.has(k) && !seen.has(k)) { seen.add(k); q.push([c + dc, r + dr]); } } }
     return seen;
+  }
+  // 小怪打裂地磚：先裂開預告，時間到就掉下去（之後照一般地磚長回）
+  crackTile(x, z, delay) {
+    const [c, r] = toCell(x, z), k = key(c, r), t = this.tiles.get(k);
+    if (!t || t.kind === 'spring' || this.keep.has(k) || this.platforms.has(k) || this.cracks.some((q) => q.c === c && q.r === r)) return false;
+    this.cracks.push({ c, r, at: this.now + delay, t0: this.now }); return true;
+  }
+  updateCracks() {
+    for (const [k, bd] of this.builds) if (this.now - bd.at > 8 || this.tiles.has(k)) this.builds.delete(k); // 鋪到一半放著不管會散掉
+    for (let i = this.cracks.length - 1; i >= 0; i--) {
+      const q = this.cracks[i]; if (this.now < q.at) continue;
+      this.cracks.splice(i, 1);
+      const k = key(q.c, q.r), t = this.tiles.get(k), b = this.boss;
+      if (!t || t.kind === 'spring' || (b.locked && b.locked[0] === q.c && b.locked[1] === q.r)) continue;
+      this.tiles.delete(k);
+      if (!this.connected()) { this.tiles.set(k, t); continue; } // 不讓島被切成兩半
+      this.scheduleRegrow({ c: q.c, r: q.r }, 'ground');
+    }
   }
   // 地形變動：挑幾塊磚預告沉下、幾格預告浮起
   updateTerrain() {
@@ -262,6 +281,7 @@ export class IslandGame {
     if (this.timeLeft <= 0) { this.timeLeft = 0; return this.finish('lose'); }
     this.updateRegrow();
     this.updateTerrain();
+    this.updateCracks();
     this.updatePlatforms();
     this.updateBoss(dt, n);
     this.updateHazards(dt);
@@ -506,11 +526,37 @@ export class IslandGame {
     }
     const orb = this.orbs.find((o) => Math.hypot(o.x - p.x, o.z - p.z) <= range);
     if (orb) { this.orbs = this.orbs.filter((o) => o !== orb); p.hitKind = 'orb'; p.hitX = orb.x; p.hitZ = orb.z; p.hitY = orb.y; return; }
+    // 5. 鋪磚：面前是空格就敲出一點進度，敲滿 BUILD_HITS 下長出一塊地磚
+    const cell = this.buildTarget(p);
+    if (cell) {
+      const k = key(cell[0], cell[1]), bd = this.builds.get(k) || { c: cell[0], r: cell[1], n: 0 };
+      bd.n++; bd.at = this.now; this.builds.set(k, bd);
+      p.hitKind = 'build'; p.hitX = cellX(cell[0]); p.hitZ = cellZ(cell[1]); p.hitY = 0.2;
+      if (bd.n >= BUILD_HITS) {
+        this.builds.delete(k); this.tiles.set(k, { c: cell[0], r: cell[1], kind: 'ground' });
+        this.regrow = this.regrow.filter((g) => !(g.c === cell[0] && g.r === cell[1]));
+        this.pushEvent('built', `${this.label(p.side)} 鋪好一塊地磚`, p.side, true);
+      }
+      return;
+    }
     // 落空
     p.hitKind = 'miss';
     this.pushEvent('whiff', '', p.side, true);
   }
 
+  // 面前最近的可鋪空格（島的範圍內、不是彈簧磚原位）
+  buildTarget(p) {
+    if (!p.grounded || p.onTower || this.phase !== 'play') return null;
+    const [pc, pr] = toCell(p.x, p.z);
+    for (const d of [0.9, 1.5, 2.0]) {
+      const [c, r] = toCell(p.x + Math.sin(p.facing) * d, p.z + Math.cos(p.facing) * d), k = key(c, r);
+      if (c === pc && r === pr) continue;
+      if (this.tiles.has(k)) continue;
+      if (!this.landCells.has(k) || (this.springOrigin.c === c && this.springOrigin.r === r)) return null;
+      return [c, r];
+    }
+    return null;
+  }
   // 預測某玩家現在敲擊時磚的落點格
   predictLanding(p) {
     const m = this.mouthPos();
@@ -725,6 +771,7 @@ export class IslandGame {
           b.state = 'recoil'; b.until = this.now + 1.1; this.bossMoveTo(BOSS_ANCHOR, 0.25);
         } else if (b.special === 'charge') {
           b.state = 'charge'; b.until = this.now + 0.75;
+          for (let r = 0; r < ROWS; r++) this.crackTile(b.lane.x, cellZ(r), 0.25 + r * 0.1); // 巨怪衝撞：整排磚一起碎
           this.bossMoveTo({ x: b.lane.x, y: 0, z: cellZ(ROWS - 1) + 0.6 }, 0.75);
         } else {
           const cap = (n >= 2 ? 3 : 2) - this.mobs.length;
@@ -795,6 +842,7 @@ export class IslandGame {
       o.x += o.vx * dt; o.z += o.vz * dt;
       for (const sd of ['A', 'B']) { const p = this.players[sd]; if (p.connected && !p.dead && Math.hypot(p.x - o.x, p.z - o.z) < 0.6 && Math.abs(p.y + 0.6 - o.y) < 0.9) { if (this.knockPlayer(p, o.vx, o.vz, 5.5, 4.5, '被光球打中')) o.until = 0; } }
     }
+    for (const o of this.orbs) if (this.now >= o.until) this.crackTile(o.x, o.z, 0.6); // 光球炸開，打裂落點的磚
     this.orbs = this.orbs.filter((o) => this.now < o.until);
   }
 
@@ -841,7 +889,7 @@ export class IslandGame {
       if (!tp) continue;
       const dx = (tp.x - m.x) / (td || 1), dz = (tp.z - m.z) / (td || 1);
       if (m.type === 'melee') {
-        if (m.state === 'move') { face(); if (td > 0.95) step(dx, dz, def.speed, true); else if (this.now >= m.cd) { m.state = 'windup'; m.until = this.now + 0.45; } }
+        if (m.state === 'move') { face(); if (td > 0.95) step(dx, dz, def.speed, true); else if (this.now >= m.cd) { m.state = 'windup'; m.until = this.now + 0.45; this.crackTile(tp.x, tp.z, 0.8); } } // 爪擊會把你腳下那塊磚打裂
         else if (m.state === 'windup' && this.now >= m.until) {
           if (td < 1.3 && Math.abs(tp.y - m.y) < 1.0) this.knockPlayer(tp, dx, dz, 6, 5, '被爪爪怪拍飛');
           m.state = 'move'; m.cd = this.now + 1.1; m.strikeAt = this.now;
@@ -861,7 +909,7 @@ export class IslandGame {
         }
       } else { // charger：瞄準 → 直線衝 → 暈；衝出島外就自己掉下去
         if (m.state === 'move') { face(); if (td > 2.5) step(dx, dz, def.speed, true); if (this.now >= m.cd && td < 7) { m.state = 'aim'; m.until = this.now + 1.0; } }
-        else if (m.state === 'aim') { if (this.now < m.until - 0.3) face(); if (this.now >= m.until) { m.state = 'dash'; m.until = this.now + 1.1; } }
+        else if (m.state === 'aim') { if (this.now < m.until - 0.3) face(); if (this.now >= m.until) { m.state = 'dash'; m.until = this.now + 1.1; for (let d = 1.0; d < 10; d += S * 0.5) this.crackTile(m.x + Math.sin(m.facing) * d, m.z + Math.cos(m.facing) * d, 0.35 + d / 9); } } // 衝刺：整排磚跟著碎
         else if (m.state === 'dash') {
           m.x += Math.sin(m.facing) * 9 * dt; m.z += Math.cos(m.facing) * 9 * dt;
           if (td < 1.15 && Math.abs(tp.y - m.y) < 1.2) this.knockPlayer(tp, Math.sin(m.facing) + dx * 0.3, Math.cos(m.facing) + dz * 0.3, 8.5, 6, '被衝撞精英撞飛');
@@ -915,8 +963,9 @@ export class IslandGame {
     const busyCore = b.state === 'open' && this.inReach(p, this.corePos(), 1.8);
     if (nearMob && nearD <= this.hitRange(p) && !busyBrick && !busyCore && !p.onTower && this.now >= p.hitCd) p.hitReq = true;
     // 腳下的磚預告要沉：先走到不會沉的鄰磚
-    if (this.shift && this.shift.sink.some(([c, r]) => c === pc && r === pr) && !p.onTower) {
-      const sinking = (c, r) => this.shift.sink.some(([a, b2]) => a === c && b2 === r);
+    const going = (c, r) => (this.shift && this.shift.sink.some(([a, b2]) => a === c && b2 === r)) || this.cracks.some((q) => q.c === c && q.r === r);
+    if (going(pc, pr) && !p.onTower) {
+      const sinking = going;
       const opts = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([dc, dr]) => [pc + dc, pr + dr]).filter(([c, r]) => this.tiles.has(key(c, r)) && !sinking(c, r) && !(b.locked && b.locked[0] === c && b.locked[1] === r));
       if (opts.length) { this.botMoveTo(p, cellX(opts[0][0]), cellZ(opts[0][1]), true); return; }
     }
@@ -982,6 +1031,21 @@ export class IslandGame {
     // 有空就去追小怪（追多遠看個性；獵人滿場追）
     if (nearMob && nearD < per.hunt && nearMob.type !== 'ranged' || (nearMob && per.key === 'hunter' && nearD < 12)) {
       if (this.mobGround(nearMob.x, nearMob.z) != null || nearD < 2.6) { this.botMoveTo(p, nearMob.x, nearMob.z, false); return; }
+    }
+    // 有空就補磚：先補彈簧磚西邊的敲擊位，其次補腳邊的洞
+    {
+      const so = this.springOrigin, want = [[so.c - 1, so.r], [so.c, so.r + 1], [so.c - 1, so.r + 1], [this.spawn.c, this.spawn.r]].find(([c, r]) => !this.tiles.has(key(c, r)) && !this.cracks.some((q) => q.c === c && q.r === r));
+      if (want && b.state !== 'aim' && b.state !== 'lock') {
+        const nb = [[-1, 0], [0, 1], [0, -1], [1, 0]].map(([dc, dr]) => [want[0] + dc, want[1] + dr]).filter(([c, r]) => this.tiles.has(key(c, r)) && this.tiles.get(key(c, r)).kind !== 'spring');
+        if (nb.length) {
+          nb.sort((a2, b2) => Math.hypot(cellX(a2[0]) - p.x, cellZ(a2[1]) - p.z) - Math.hypot(cellX(b2[0]) - p.x, cellZ(b2[1]) - p.z));
+          const [nc, nr] = nb[0], gx = cellX(nc), gz = cellZ(nr);
+          if (Math.hypot(p.x - gx, p.z - gz) > 0.3) { this.botMoveTo(p, gx, gz, true); return; }
+          stop(); p.facing = Math.atan2(cellX(want[0]) - p.x, cellZ(want[1]) - p.z);
+          if (this.now >= p.hitCd) p.hitReq = true;
+          return;
+        }
+      }
     }
     // 閒置：站在彈簧磚南邊一格（不擋路、也不會被連帶咬到）
     if (springTile) { this.botMoveTo(p, cellX(springTile.c), cellZ(springTile.r) + S, true); return; }
@@ -1138,6 +1202,8 @@ export class IslandGame {
       waves: this.waves.map((w) => ({ x: w.x, z: w.z, r: r3(w.r) })),
       bridge: this.bridge, tower: { x: TOWER.x, z: TOWER.z, c: TOWER.c, r: TOWER.r, top: TOWER.top, radius: TOWER.radius, bellY: TOWER.top + 0.8, bellX: BELL_OFFSET.x, bellZ: BELL_OFFSET.z },
       pads: [], padsVisible: false,
+      builds: [...this.builds.values()].map((bd) => [bd.c, bd.r, bd.n, BUILD_HITS]),
+      cracks: this.cracks.map((q) => [q.c, q.r, r3(Math.max(0, q.at - this.now))]),
       shift: this.shift ? { in: r3(Math.max(0, this.shift.at - this.now)), sink: this.shift.sink, rise: this.shift.rise } : null,
       choose: this.choose ? { left: Math.max(0, Math.ceil(this.choose.left)), cursor: this.choose.cursor, picks: this.choose.picks, keys: ABILITY_KEYS } : null,
       bell: { age: r3(this.now - this.bellRingT) },
