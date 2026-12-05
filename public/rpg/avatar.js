@@ -11,7 +11,7 @@ export const FW = 96, FH = 128;   // 佔位零件每格尺寸（邏輯座標 48�
 
 // 每個部位可選的款式（第一個是預設）。顏色欄位另列。
 export const SLOTS = {
-  body: ['child', 'adult', 'elder'],
+  body: ['child', 'adult', 'elder', 'adult_tan'],   // adult_tan：骨架同 adult，零件 PNG 另畫深膚色
   hair: ['short', 'bob', 'long', 'ponytail', 'spiky', 'bun', 'braid', 'curly', 'bald'],
   eyes: ['round', 'sharp', 'happy', 'dot', 'big'],
   brows: ['normal', 'angry', 'worried', 'none'],
@@ -43,6 +43,7 @@ const BODY = {
   adult: { headR: 12, headY: 15, torsoY: 25, torsoH: 24, torsoW: 20, armY: 27, armH: 17, legY: 47, legH: 15, legGap: 5 },
   elder: { headR: 12, headY: 18, torsoY: 28, torsoH: 22, torsoW: 20, armY: 30, armH: 15, legY: 48, legH: 14, legGap: 5, hunch: 1.5 },
 };
+BODY.adult_tan = BODY.adult;   // 膚色變體共用骨架
 const dirH = (dir) => dir.includes('left') ? -1 : dir.includes('right') ? 1 : 0;
 const dirV = (dir) => dir.includes('down') ? 1 : dir.includes('up') ? -1 : 0;
 // 一格的姿勢：腿擺幅、身體上下、手臂擺幅

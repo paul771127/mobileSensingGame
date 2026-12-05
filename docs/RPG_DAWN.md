@@ -61,7 +61,7 @@
 
 | 層 | 款式名 | 用途 |
 | --- | --- | --- |
-| `head` / `arm` / `legs` | `adult_tan` | 沿用 `adult` 的骨架，讓洛岑能使用獨立的深膚色零件。現有體型鍵也決定膚色 PNG。 |
+| `head` / `arm` / `legs` | `adult_tan` | **已加入**（程式端，骨架同 `adult`）。補上 `parts/head/adult_tan.png` 等三張後，把洛岑的 `body` 改成 `adult_tan`。 |
 | `face` | `round_smile`、`big_smile` | 可供對話或勝利時切換。行走繼續使用中性表情。 |
 
 這些名稱先記在交接文件。落實前由既有款式顯示。編輯器的試裝範例若選到沒有正式 PNG 的款式，仍使用備援繪圖。
