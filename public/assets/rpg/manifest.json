@@ -1,11 +1,12 @@
 {
   "_comment": "體感 RPG 美術清單。把 PNG 放進對應資料夾並列在 files 裡，顯示端就會改用圖片（沒列的用程式畫佔位圖）。規格見 docs/RPG_CODEX_BRIEF.md。",
   "_layout": {
-    "sprites/<sprite>.png": "角色行走圖：4 欄 × 4 列，每格 48×64。列順序：下、左、右、上；欄 0 站立、1 走路 A、2 站立、3 走路 B。",
-    "enemies/<sprite>.png": "敵人立繪：正方形，建議 256×256，透明背景，腳底對齊圖片底緣。",
-    "portraits/<id>.png": "對話頭像：96×96 或 192×192。",
-    "objects/<kind>.png": "地圖物件：64×80，底緣為地面。kind：tree flower door fire mountain chest chest_open save wisp golem_door star_door",
-    "bg/<theme>.png": "戰鬥背景：512×256。theme：village field forest town interior castle"
+    "parts/<層>/<款式>.png": "角色零件（紙娃娃，建議用這個而不是整張角色圖）：4 欄 × 8 列，每格 192×256（整張 768×2048），透明背景。列順序：下、左下、左、左上、上、右上、右、右下；欄：0 站立、1 走路 A、2 站立、3 走路 B。所有零件共用同一個骨架版面，顯示端依 look 疊圖。層與款式名稱見 public/rpg/avatar.js 的 PART_KEY / SLOTS，例：parts/hairFront/long.png、parts/top/armor.png、parts/weapon/sword.png。",
+    "sprites/<sprite>.png": "整張角色行走圖（可選，會蓋過零件合成）：4 欄 × 8 列，版面同上。舊的 4 列（下、左、右、上）也能讀，斜向會用左右那一列。",
+    "enemies/<sprite>.png": "敵人立繪：正方形，建議 512×512，透明背景，腳底對齊圖片底緣，朝向畫面左下；面向右時程式會鏡射。",
+    "portraits/<id>.png": "對話 / 隊伍卡頭像：512×512（沒有的話用零件合成的頭像）。",
+    "objects/<kind>.png": "地圖物件：256×320，底緣為地面。kind：chest chest_open save wisp fire golem_door star_door",
+    "bg/<theme>.png": "目前不用（沒有戰鬥畫面）。"
   },
   "files": []
 }

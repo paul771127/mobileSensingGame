@@ -9,6 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { RpgGame } from '../server/rpg/game.js';
 import { Challenge } from '../server/rpg/challenge.js';
+import { facingOf, opposite, frontCells, DIRS } from '../server/rpg/dir.js';
+import { loadContent, lookOf, validate } from '../server/rpg/content.js';
+import { SLOTS, DEFAULT_LOOK, normalizeLook, lookKey } from '../public/rpg/avatar.js';
 
 const DT = 1 / 60;
 const SAVE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rpg-test-'));
@@ -414,6 +417,35 @@ function pressA(g) { g.button('A'); tick(g); }
   const m = g.mapView();
   assert.equal(m.tiles.length, m.h);
   console.log('✓ 快照');
+}
+
+// ======================================================================
+// 7. 8 方向朝向 + 紙娃娃外觀
+// ======================================================================
+{
+  assert.equal(facingOf(1, 0), 'right'); assert.equal(facingOf(0, 1), 'down'); assert.equal(facingOf(-1, -1), 'upleft'); assert.equal(facingOf(0.7, 0.7), 'downright'); assert.equal(facingOf(-1, 0.3), 'left');
+  assert.equal(facingOf(1, 0.45, 'right'), 'right', '扇區邊界附近應保留原方向（遲滯）');
+  assert.equal(facingOf(1, 0.6, 'right'), 'downright');
+  assert.equal(opposite('upleft'), 'downright'); assert.equal(opposite('down'), 'up');
+  assert.equal(Object.keys(DIRS).length, 8);
+  const cells = frontCells(5.5, 5.5, 'downright'); assert.deepEqual(cells, [[6, 6], [6, 5], [5, 6]]);
+  assert.deepEqual(frontCells(5.5, 5.5, 'up'), [[5, 4]]);
+  // 走斜向時主角朝向是斜的，夥伴 / NPC 也只會有 8 個合法方向
+  const g = newGame({ cid: 'dir8' }); g.menuPick(0); tick(g);
+  for (let i = 0; i < 60; i++) { handleInterrupts(g); if (g.phase === 'world' && !g.paused()) g.setMove('A', 0.7, 0.7); tick(g); }
+  assert.ok(DIRS[g.world.hero.facing], '主角朝向必須是 8 方向之一');
+  g.setMove('A', 0, 0);
+  // 外觀：preset → appearance 覆寫；款式一定合法；驗證器會抓錯的款式
+  const c = loadContent();
+  const hero = lookOf(c, c.characters.hero, 'hero'); assert.equal(hero.weapon, 'sword');
+  const custom = lookOf(c, { sprite: 'guard', appearance: { hat: 'crown' } }, 'x'); assert.equal(custom.hat, 'crown'); assert.equal(custom.top, 'armor');
+  for (const [slot, opts] of Object.entries(SLOTS)) for (const p of Object.values(c.avatars.presets)) assert.ok(!(slot in p) || opts.includes(p[slot]), `preset 款式 ${slot}=${p[slot]} 不存在`);
+  assert.equal(normalizeLook({ hair: 'nope' }).hair, SLOTS.hair[0]);
+  assert.notEqual(lookKey({ hair: 'long' }), lookKey(DEFAULT_LOOK));
+  const bad = structuredClone(c); bad.characters.hero.appearance = { hat: 'sombrero' };
+  assert.ok(validate(bad).some((p) => p.includes('sombrero')), '驗證器應抓到不存在的款式');
+  const snap = g.snapshot(); assert.ok(snap.party[0].look && SLOTS.body.includes(snap.party[0].look.body), '快照要帶 look');
+  console.log('✓ 8 方向 + 紙娃娃外觀');
 }
 
 fs.rmSync(SAVE_DIR, { recursive: true, force: true });

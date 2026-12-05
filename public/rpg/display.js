@@ -10,6 +10,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
 import { connect, qs } from '/common.js';
+import { avatarSheet, avatarPortrait, lookKey } from '/rpg/avatar.js';
 
 const $ = (id) => document.getElementById(id);
 let roomCode = (qs('room') || '').toUpperCase();
@@ -146,50 +147,26 @@ function tileTex(kind, theme) {
 function stdMat(tex, opts = {}) { return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0.0, ...opts }); }
 
 // ---------- 角色 / 敵人 / 物件 的佔位圖（手繪風：柔和漸層、細線） ----------
-const LOOKS = {
-  hero: { hair: '#7a4426', cloth: '#c4453b', skin: '#f7dcc2', accent: '#f3e8d2', weapon: 'sword' },
-  mina: { hair: '#5bc1b7', cloth: '#f6f2ea', skin: '#f9e1cc', accent: '#8a66c2', weapon: 'staff' },
-  mother: { hair: '#9a6a44', cloth: '#86a9d8', skin: '#f7dcc2', accent: '#fff' },
-  father: { hair: '#3f2e22', cloth: '#5f8c4e', skin: '#ebcaa8', accent: '#8a5a3a' },
-  elder: { hair: '#e2e2e2', cloth: '#7e5fb8', skin: '#f0d2b2', accent: '#d9c08f' },
-  kid: { hair: '#ec9a3a', cloth: '#f2d16b', skin: '#f9e1cc', accent: '#3aa0ff' },
-  villager: { hair: '#2f2f2f', cloth: '#5a86d9', skin: '#f7dcc2', accent: '#fff' },
-  merchant: { hair: '#5a3a2a', cloth: '#4a9a44', skin: '#f7dcc2', accent: '#f2e6c8' },
-  guard: { hair: '#aab', cloth: '#3f63a8', skin: '#f7dcc2', accent: '#dde', weapon: 'spear' },
-};
-const DIR_ROW = { down: 0, left: 1, right: 2, up: 3 };
-const FW = 96, FH = 128;   // 佔位圖每格尺寸（美術 PNG 可用任何尺寸，只要 4×4 格）
-function rrect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
-function drawChibi(g, look, dir, frame, ox, oy) {
-  const legSwing = frame === 1 ? 5 : frame === 3 ? -5 : 0, ink = 'rgba(40,24,30,.85)';
-  g.save(); g.translate(ox, oy); g.scale(2, 2); g.lineWidth = 1.2; g.strokeStyle = ink; g.lineJoin = 'round';
-  const grad = (x0, y0, x1, y1, c) => { const gr = g.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, shade(c, 0.08)); gr.addColorStop(1, shade(c, -0.12)); return gr; };
-  g.fillStyle = grad(0, 48, 0, 62, '#3a3448');
-  for (const s of [-1, 1]) { const dx = 24 + s * 6 + (dir === 'left' || dir === 'right' ? s * legSwing * 0.6 : 0), dy = 50 + (s > 0 ? legSwing : -legSwing) * 0.5; rrect(g, dx - 5, dy, 10, 12, 3); g.fill(); g.stroke(); }
-  g.fillStyle = grad(13, 32, 35, 54, look.cloth); rrect(g, 13, 32, 22, 22, 6); g.fill(); g.stroke();
-  g.fillStyle = look.accent; g.globalAlpha = 0.9; g.fillRect(21, 36, 6, 14); g.globalAlpha = 1;
-  g.fillStyle = grad(0, 34, 0, 48, look.skin);
-  if (dir !== 'left') { rrect(g, 34, 34, 7, 14, 3); g.fill(); g.stroke(); }
-  if (dir !== 'right') { rrect(g, 7, 34, 7, 14, 3); g.fill(); g.stroke(); }
-  if (look.weapon === 'sword' && dir !== 'up') { const x = dir === 'left' ? 4 : 38; g.fillStyle = grad(x, 0, x + 4, 0, '#d8dde8'); g.fillRect(x, 20, 4, 26); g.strokeRect(x, 20, 4, 26); g.fillStyle = '#c9a86a'; g.fillRect(x - 3, 44, 10, 3); }
-  if (look.weapon === 'staff') { const x = dir === 'left' ? 4 : 39; g.fillStyle = '#9a6b3a'; g.fillRect(x, 16, 3, 34); g.strokeRect(x, 16, 3, 34); g.fillStyle = '#9ff0ff'; g.beginPath(); g.arc(x + 1.5, 14, 5, 0, 7); g.fill(); g.stroke(); }
-  if (look.weapon === 'spear') { const x = dir === 'left' ? 4 : 40; g.fillStyle = '#9a6b3a'; g.fillRect(x, 8, 3, 46); g.strokeRect(x, 8, 3, 46); }
-  g.fillStyle = grad(10, 6, 38, 34, look.skin); g.beginPath(); g.arc(24, 20, 14, 0, 7); g.fill(); g.stroke();
-  g.fillStyle = grad(10, 2, 38, 28, look.hair); g.beginPath(); g.arc(24, 17, 14.5, Math.PI, 0); g.lineTo(38.5, 24); g.lineTo(34, 20); g.lineTo(30, 26); g.lineTo(24, 20); g.lineTo(18, 26); g.lineTo(14, 20); g.lineTo(9.5, 24); g.closePath(); g.fill(); g.stroke();
-  if (dir === 'up') { g.beginPath(); g.arc(24, 21, 13, 0, Math.PI); g.fill(); g.stroke(); }
-  g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.ellipse(18, 10, 5, 1.8, -0.6, 0, 7); g.fill();
-  if (dir !== 'up') {
-    const eyes = dir === 'down' ? [17, 31] : dir === 'left' ? [16] : [32];
-    for (const ex of eyes) { g.fillStyle = '#fff'; g.beginPath(); g.ellipse(ex, 23, 4, 5.5, 0, 0, 7); g.fill(); g.stroke(); const ir = g.createLinearGradient(0, 19, 0, 28); ir.addColorStop(0, look.hair === '#5bc1b7' ? '#2a7a88' : '#3a2a3a'); ir.addColorStop(1, look.hair === '#5bc1b7' ? '#6fd3e0' : '#8a5a6a'); g.fillStyle = ir; g.beginPath(); g.ellipse(ex + (dir === 'left' ? -1 : dir === 'right' ? 1 : 0), 24, 2.6, 3.8, 0, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(ex - 1, 22, 1.2, 0, 7); g.fill(); g.strokeStyle = ink; g.lineWidth = 1.6; g.beginPath(); g.moveTo(ex - 4.5, 18.5); g.quadraticCurveTo(ex, 16.5, ex + 4.5, 18.5); g.stroke(); g.lineWidth = 1.2; }
-    if (dir === 'down') { g.beginPath(); g.moveTo(21.5, 30.5); g.quadraticCurveTo(24, 32.5, 26.5, 30.5); g.stroke(); g.fillStyle = 'rgba(255,120,120,.35)'; g.beginPath(); g.ellipse(14, 27, 2.5, 1.5, 0, 0, 7); g.ellipse(34, 27, 2.5, 1.5, 0, 0, 7); g.fill(); }
-  }
-  g.restore();
+// 角色由 /rpg/avatar.js 的骨架 + 零件合成（8 方向，4 欄 × 8 列）；零件 PNG 列在 manifest 的 parts/ 時自動疊圖
+const DIR_ROW = { down: 0, downleft: 1, left: 2, upleft: 3, up: 4, upright: 5, right: 6, downright: 7 };
+// 舊的 4 列整張圖（下、左、右、上）：斜向就用左右那一列
+const DIR_ROW4 = { down: 0, left: 1, right: 2, up: 3, downleft: 1, upleft: 1, downright: 2, upright: 2 };
+const DIR_BY_ANGLE = ['right', 'downright', 'down', 'downleft', 'left', 'upleft', 'up', 'upright'];
+function facingOf(vx, vy) { if (!vx && !vy) return 'down'; return DIR_BY_ANGLE[((Math.round(Math.atan2(vy, vx) / (Math.PI / 4)) % 8) + 8) % 8]; }
+// 零件圖：parts/<層>/<款式>.png（4 欄 × 8 列）。載到時 partsVersion++，角色貼圖會重新合成
+const partImgs = new Map(); let partsVersion = 0;
+function partImg(layer, variant) {
+  const url = `/assets/rpg/parts/${layer}/${variant}.png`; if (!hasAsset(url)) return null;
+  let e = partImgs.get(url);
+  if (!e) { const img = new Image(); e = { img, ok: false }; img.onload = () => { e.ok = true; partsVersion++; }; img.src = url; partImgs.set(url, e); }
+  return e.ok ? e.img : null;
 }
-function charSheetCanvas(id) {
-  const look = LOOKS[id] || { hair: `hsl(${hash(id) % 360} 45% 38%)`, cloth: `hsl(${(hash(id) * 7) % 360} 55% 55%)`, skin: '#f7dcc2', accent: '#fff' };
-  const c = document.createElement('canvas'); c.width = FW * 4; c.height = FH * 4; const g = c.getContext('2d');
-  for (const [dir, row] of Object.entries(DIR_ROW)) for (let f = 0; f < 4; f++) drawChibi(g, look, dir, f, f * FW, row * FH);
-  return c;
+function rrect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+const sheetCache = new Map();
+function charSheetCanvas(look) {
+  const key = `${partsVersion}|${lookKey(look)}`;
+  if (!sheetCache.has(key)) { if (sheetCache.size > 64) sheetCache.clear(); sheetCache.set(key, avatarSheet(look, partImg)); }
+  return sheetCache.get(key);
 }
 function enemyCanvas(id) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
@@ -223,17 +200,6 @@ function objectCanvas(kind) {
   }
   return c;
 }
-function portraitCanvas(id) {
-  const c = document.createElement('canvas'); c.width = 192; c.height = 192; const g = c.getContext('2d');
-  const look = LOOKS[id] || { hair: '#444', cloth: '#888', skin: '#f7dcc2', accent: '#fff' };
-  const gr = g.createLinearGradient(0, 0, 0, 192); gr.addColorStop(0, '#3a2e3e'); gr.addColorStop(1, '#1d1724'); g.fillStyle = gr; g.fillRect(0, 0, 192, 192);
-  g.save(); g.translate(0, -8); drawChibi(g, { ...look, weapon: null }, 'down', 0, 0, 0); g.restore();
-  // 放大畫：再畫一次 2 倍
-  g.clearRect(0, 0, 192, 192); g.fillStyle = gr; g.fillRect(0, 0, 192, 192);
-  g.save(); g.translate(0, -16); g.scale(2, 2); drawChibi(g, { ...look, weapon: null }, 'down', 0, 0, 0); g.restore();
-  return c;
-}
-
 // 圖片資源：manifest 列出的才去載；載到時換掉佔位
 const imgCache = new Map();
 function hasAsset(url) { return assetFiles.has(url.replace(/^\/assets\/rpg\//, '')); }
@@ -404,19 +370,32 @@ function billboard(mat, w, h) {
   mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: mat.map, alphaTest: 0.5 });
   return mesh;
 }
-function charEntity(key, spriteId, group = entityGroup) {
+function charEntity(key, spriteId, look = null, group = entityGroup) {
   let e = entities.get(key);
-  if (e) { if (e.spriteId !== spriteId) { destroyEntity(key); e = null; } else return e; }
+  const lk = `${partsVersion}|${lookKey(look || {})}`;
+  if (e) {
+    if (e.spriteId !== spriteId) { destroyEntity(key); e = null; }
+    else { if (e.lookKey !== lk && !e.pngSheet) { e.lookKey = lk; e.setTex(spriteTex(charSheetCanvas(look))); } return e; }   // 外觀變了（換裝備等）就重新合成
+  }
   const mat = billboardMat(null);
   const sp = billboard(mat, 1.0, 1.333);
   const shadow = makeShadow();
-  e = { key, spriteId, kind: 'char', sprite: sp, mat, shadow, group, pos: null, frame: 0, facing: 'down', tint: new THREE.Color(1, 1, 1) };
-  const setTex = (t) => { const tex = t.clone(); tex.needsUpdate = true; tex.repeat.set(1 / 4, 1 / 4); e.tex = tex; mat.map = tex; mat.needsUpdate = true; sp.customDepthMaterial.map = tex; sp.customDepthMaterial.needsUpdate = true; applyFrame(e); };
-  setTex(assetTexture(`/assets/rpg/sprites/${spriteId}.png`, charSheetCanvas(spriteId), setTex));
+  e = { key, spriteId, lookKey: lk, kind: 'char', sprite: sp, mat, shadow, group, pos: null, frame: 0, facing: 'down', tint: new THREE.Color(1, 1, 1) };
+  const setTex = (t) => {
+    const tex = t.clone(); tex.needsUpdate = true;
+    // 4 欄 × 8 列（8 方向）為準；舊的 4 欄 × 4 列圖也能用（高寬比 < 2 就當 4 列）
+    const img = t.image; e.rows = img && img.width && img.height / img.width < 2 ? 4 : 8;
+    tex.repeat.set(1 / 4, 1 / e.rows); e.tex = tex; mat.map = tex; mat.needsUpdate = true; sp.customDepthMaterial.map = tex; sp.customDepthMaterial.needsUpdate = true; applyFrame(e);
+  };
+  e.setTex = setTex;
+  // 整張角色圖 PNG（sprites/<sprite>.png）優先；否則用骨架 + 零件合成
+  const sheetUrl = `/assets/rpg/sprites/${spriteId}.png`;
+  if (hasAsset(sheetUrl)) { e.pngSheet = true; setTex(assetTexture(sheetUrl, charSheetCanvas(look), setTex)); }
+  else setTex(spriteTex(charSheetCanvas(look)));
   group.add(sp); group.add(shadow); entities.set(key, e);
   return e;
 }
-function applyFrame(e) { if (!e.tex) return; const row = DIR_ROW[e.facing] ?? 0; e.tex.offset.set(e.frame / 4, 1 - (row + 1) / 4); }
+function applyFrame(e) { if (!e.tex) return; const rows = e.rows || 8, row = (rows === 4 ? DIR_ROW4 : DIR_ROW)[e.facing] ?? 0; e.tex.offset.set(e.frame / 4, 1 - (row + 1) / rows); }
 function imageEntity(key, kind, id, w, h, url) {
   let e = entities.get(key);
   if (e) { if (e.spriteId !== id) { destroyEntity(key); e = null; } else return e; }
@@ -520,13 +499,13 @@ function syncEntities(dt, t) {
   // 隊伍
   state.party.forEach((c, i) => {
     const key = `pc:${c.id}`; keep.add(key);
-    const e = charEntity(key, c.sprite);
+    const e = charEntity(key, c.sprite, c.look);
     const p = i === 0 ? hero : { x: c.x, y: c.y };
     if (!e.pos || Math.hypot(e.pos.x - p.x, e.pos.y - p.y) > 3) e.pos = { x: p.x, y: p.y };
     const k = i === 0 ? 1 : 1 - Math.pow(0.0001, dt);
     e.pos.x += (p.x - e.pos.x) * k; e.pos.y += (p.y - e.pos.y) * k;
     e.facing = c.facing; e.frame = c.moving ? [0, 1, 0, 3][Math.floor(t * 7 + i) % 4] : 0;
-    if (i === 0 && C?.attack) { const A = C.attack; e.facing = Math.abs(A.dx) > Math.abs(A.dy) ? (A.dx > 0 ? 'right' : 'left') : (A.dy > 0 ? 'down' : 'up'); e.frame = A.t < A.dur * 0.5 ? 1 : 3; }
+    if (i === 0 && C?.attack) { const A = C.attack; e.facing = facingOf(A.dx, A.dy); e.frame = A.t < A.dur * 0.5 ? 1 : 3; }
     applyFrame(e);
     const hurt = i === 0 && C?.hurt; const dead = !c.alive;
     e.mat.color.setRGB(1, hurt ? 0.55 : 1, hurt ? 0.55 : 1); if (dead) e.mat.color.setRGB(0.5, 0.5, 0.6);
@@ -537,7 +516,7 @@ function syncEntities(dt, t) {
   // NPC
   for (const n of state.npcs) {
     const key = `npc:${n.id}`; keep.add(key);
-    const e = charEntity(key, n.sprite);
+    const e = charEntity(key, n.sprite, n.look);
     e.facing = n.facing; e.frame = n.moving ? [0, 1, 0, 3][Math.floor(t * 6) % 4] : 0; applyFrame(e);
     e.sprite.position.set(n.x, 0, n.y + 0.18); e.shadow.position.set(n.x, 0.012, n.y); faceCamera(e.sprite); e.sprite.visible = true;
   }
@@ -569,7 +548,9 @@ function syncEntities(dt, t) {
     if (en.windup) { const p = Math.min(1, en.windup.t / (en.windup.dur || 1)); sx = sz * (1 + 0.08 * Math.sin(t * 24) * p); sy = sz * (1 - 0.08 * p); }
     if (en.charging) { sx = sz * 1.15; sy = sz * 0.9; }
     if (!en.alive) { y += e.deadT * 0.6; sx = sz * (1 + e.deadT * 0.3); }
-    e.sprite.scale.set(sx / e.baseScale[0], sy / e.baseScale[1], 1);
+    // 敵人立繪只有一張（朝左）：面向右側的方向就水平鏡射，背面維持原圖
+    const flip = en.facing && en.facing.includes('right') ? -1 : 1;
+    e.sprite.scale.set(flip * sx / e.baseScale[0], sy / e.baseScale[1], 1);
     e.sprite.position.set(e.pos.x, y, e.pos.y + 0.12); e.shadow.position.set(e.pos.x, 0.012, e.pos.y); e.shadow.material.opacity = 0.28 * alpha; e.shadow.scale.setScalar(sz * 0.9 * (en.fly ? 0.7 : 1));
     faceCamera(e.sprite); e.sprite.visible = alpha > 0.02; e.shadow.visible = alpha > 0.02;
     e.sprite.castShadow = en.alive;
@@ -773,7 +754,7 @@ function onState(s) {
     const sig = s.party.map((c) => `${c.id}|${c.name}|${c.lv}|${c.hp}|${c.maxHp}|${Math.round(c.mp)}|${c.maxMp}|${c.alive}|${c.buffs.join(',')}|${c.exp}`).join(';');
     if (sig !== lastPartySig) {
       lastPartySig = sig;
-      $('party').innerHTML = s.party.map((c, i) => `<div class="card ${c.alive ? '' : 'dead'} ${i === 0 ? 'lead' : ''}"><div class="face" style="background-image:url(${portraitUrl(c.portrait)})"></div><div class="info"><div class="row"><b>${esc(c.name)}</b><span class="lv">Lv ${c.lv}${c.buffs.includes('atk') ? ' <i class="buff">攻↑</i>' : ''}</span></div><div class="bar hp"><i style="width:${100 * c.hp / c.maxHp}%"></i><span>${c.hp} / ${c.maxHp}</span></div><div class="bar mp"><i style="width:${c.maxMp ? 100 * c.mp / c.maxMp : 0}%"></i><span>${Math.floor(c.mp)} / ${c.maxMp}</span></div><div class="bar xp"><i style="width:${100 * c.exp / c.next}%"></i></div></div></div>`).join('');
+      $('party').innerHTML = s.party.map((c, i) => `<div class="card ${c.alive ? '' : 'dead'} ${i === 0 ? 'lead' : ''}"><div class="face" style="background-image:url(${portraitUrl(c.portrait, c.look)})"></div><div class="info"><div class="row"><b>${esc(c.name)}</b><span class="lv">Lv ${c.lv}${c.buffs.includes('atk') ? ' <i class="buff">攻↑</i>' : ''}</span></div><div class="bar hp"><i style="width:${100 * c.hp / c.maxHp}%"></i><span>${c.hp} / ${c.maxHp}</span></div><div class="bar mp"><i style="width:${c.maxMp ? 100 * c.mp / c.maxMp : 0}%"></i><span>${Math.floor(c.mp)} / ${c.maxMp}</span></div><div class="bar xp"><i style="width:${100 * c.exp / c.next}%"></i></div></div></div>`).join('');
     }
   }
   // 技能 HUD（主角技能、觸發方式、冷卻）
@@ -794,7 +775,7 @@ function onState(s) {
   const d = s.dialog;
   $('dialog').style.display = d ? 'block' : 'none';
   if (d) {
-    if (d.id !== dialogShownId) { dialogShownId = d.id; $('speaker').style.display = d.speaker ? '' : 'none'; $('speaker').textContent = d.speaker; setPortrait(d.portrait); }
+    if (d.id !== dialogShownId) { dialogShownId = d.id; $('speaker').style.display = d.speaker ? '' : 'none'; $('speaker').textContent = d.speaker; setPortrait(d.portrait, d.look); }
     $('dtext').textContent = d.ready ? d.text : d.text.slice(0, Math.floor((s.now - d.at) * 26));
     $('choices').innerHTML = d.choices ? d.choices.map((c, i) => `<div class="choice ${i === d.cursor ? 'on' : ''}">${esc(c.text)}</div>`).join('') : '';
     document.querySelector('#dialog .next').style.display = d.choices ? 'none' : '';
@@ -827,8 +808,14 @@ function onState(s) {
   $('kbHint').textContent = kbMode ? '鍵盤：方向鍵 走　Z/Enter = A（調查 / 刺）　X = B（按住瞄準 / 格擋）　M 選單　空白 刺　S 揮　W 舉起格擋　Q/E 轉身　H 搖　V 喊　C 靜止　1–9 技能 / 選項' : '';
 }
 const portraitCache = new Map();
-function portraitUrl(id) { if (!id) return ''; const url = `/assets/rpg/portraits/${id}.png`; if (hasAsset(url)) return url; if (!portraitCache.has(id)) portraitCache.set(id, portraitCanvas(id).toDataURL()); return portraitCache.get(id); }
-function setPortrait(id) { const img = $('portrait'); if (!id) { img.style.display = 'none'; return; } img.style.display = ''; img.src = portraitUrl(id); }
+function portraitUrl(id, look) {
+  if (!id && !look) return '';
+  const url = `/assets/rpg/portraits/${id}.png`; if (id && hasAsset(url)) return url;
+  const key = `${partsVersion}|${lookKey(look || {})}`;
+  if (!portraitCache.has(key)) { if (portraitCache.size > 64) portraitCache.clear(); portraitCache.set(key, avatarPortrait(look || {}, 192, partImg).toDataURL()); }
+  return portraitCache.get(key);
+}
+function setPortrait(id, look) { const img = $('portrait'); if (!id && !look) { img.style.display = 'none'; return; } img.style.display = ''; img.src = portraitUrl(id, look); }
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 // ---------- 鍵盤（沒有手機時） ----------

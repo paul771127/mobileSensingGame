@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadContent, SOLID_TILES } from './content.js';
+import { loadContent, SOLID_TILES, lookOf } from './content.js';
 import { Challenge, CHALLENGES } from './challenge.js';
 import { ScriptRunner, evalCond } from './script.js';
 import { Combat } from './combat.js';
@@ -12,7 +12,7 @@ import { Combat } from './combat.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_SAVE_DIR = path.join(__dirname, '..', '..', 'saves', 'rpg');
 const HERO_R = 0.3;
-const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+import { DIRS, CARDINAL, facingOf, opposite, normalizeFacing, frontCells } from './dir.js';
 const SAVE_VERSION = 1;
 const DEFAULT_NAME = '阿爾';
 
@@ -98,7 +98,7 @@ export class RpgGame {
   makeChar(id) {
     const d = this.content.characters[id];
     const s = d.stats;
-    return { id, name: d.name, title: d.title || '', sprite: d.sprite || id, portrait: d.portrait || id, attack: d.attack || 'thrust', weapon: d.weapon || '',
+    return { id, name: d.name, title: d.title || '', sprite: d.sprite || id, portrait: d.portrait || id, look: lookOf(this.content, d, id), attack: d.attack || 'thrust', weapon: d.weapon || '',
       lv: 1, exp: 0, hp: s.hp, maxHp: s.hp, mp: s.mp, maxMp: s.mp, atk: s.atk, def: s.def, spd: s.spd, mag: s.mag,
       skills: (d.skills || []).filter((x) => x.lv <= 1).map((x) => x.id), buffs: {}, alive: true, defending: false };
   }
@@ -166,7 +166,7 @@ export class RpgGame {
     w.trail = [];
     this.npcs = (m.npcs || []).map((n) => {
       const saved = w.npcState[`${mapId}:${n.id}`];
-      return { def: n, id: n.id, x: saved?.x ?? n.x, y: saved?.y ?? n.y, facing: saved?.facing ?? n.facing ?? 'down', move: null, nextMoveAt: this.now + 1 + this.rng() * 3, emote: null };
+      return { def: n, id: n.id, x: saved?.x ?? n.x, y: saved?.y ?? n.y, facing: normalizeFacing(saved?.facing ?? n.facing), move: null, nextMoveAt: this.now + 1 + this.rng() * 3, emote: null };
     });
     this.insideTriggers = new Set();
     this.mapRev++;
@@ -239,7 +239,7 @@ export class RpgGame {
       if (this.heroCanStand(h.x + vx * dt, h.y)) h.x += vx * dt;
       if (this.heroCanStand(h.x, h.y + vy * dt)) h.y += vy * dt;
       const moved = Math.hypot(h.x - x0, h.y - y0);
-      if (Math.abs(mv.x) > Math.abs(mv.y)) h.facing = mv.x > 0 ? 'right' : 'left'; else h.facing = mv.y > 0 ? 'down' : 'up';
+      h.facing = facingOf(mv.x, mv.y, h.facing);   // 8 方向，含遲滯
       if (moved > 1e-4) {
         h.moving = true; h.anim += moved;
         w.steps += moved;
@@ -291,7 +291,7 @@ export class RpgGame {
       }
       if (frozen || n.def.behavior !== 'wander' || this.now < n.nextMoveAt) continue;
       n.nextMoveAt = this.now + 1.5 + this.rng() * 3;
-      const dirs = Object.keys(DIRS), d = dirs[Math.floor(this.rng() * 4)];
+      const d = CARDINAL[Math.floor(this.rng() * 4)];   // NPC 走格子，只走正向
       const [dx, dy] = DIRS[d];
       const tx = n.x + dx, ty = n.y + dy;
       n.facing = d;
@@ -327,16 +327,16 @@ export class RpgGame {
 
   // ---------- 互動 ----------
   interact() {
-    const w = this.world, h = w.hero, [dx, dy] = DIRS[h.facing];
-    const fc = Math.floor(h.x + dx * 0.8), fr = Math.floor(h.y + dy * 0.8);
+    const w = this.world, h = w.hero;
+    const front = frontCells(h.x, h.y, h.facing);
     const hc = Math.floor(h.x), hr = Math.floor(h.y);
-    const npc = this.visibleNpcs().find((n) => !n.move && n.x === fc && n.y === fr);
+    const npc = this.visibleNpcs().find((n) => !n.move && front.some(([c, r]) => n.x === c && n.y === r));
     if (npc) {
-      npc.facing = h.facing === 'up' ? 'down' : h.facing === 'down' ? 'up' : h.facing === 'left' ? 'right' : 'left';
+      npc.facing = facingOf(h.x - (npc.x + 0.5), h.y - (npc.y + 0.5), opposite(h.facing));   // 轉向主角
       if (npc.def.script) this.runScript(npc.def.script); else this.showDialog(npc.def.name || '', '……');
       return true;
     }
-    const obj = this.visibleObjects().find((o) => (o.x === fc && o.y === fr) || (o.x === hc && o.y === hr));
+    const obj = this.visibleObjects().find((o) => front.some(([c, r]) => o.x === c && o.y === r) || (o.x === hc && o.y === hr));
     if (obj) return this.useObject(obj);
     return false;
   }
@@ -383,6 +383,14 @@ export class RpgGame {
     const n = this.npcs?.find((x) => (x.def.name || '') === speaker); if (n) return n.def.portrait || n.def.sprite || null;
     return null;
   }
+  // 頭像對應的外觀：先找隊伍成員，再找 NPC，最後用 avatars.json 的 preset（portrait id 當 sprite id）
+  lookForPortrait(id) {
+    if (!id) return null;
+    const c = this.world?.party.find((x) => x.portrait === id || x.id === id); if (c) return c.look;
+    const n = this.npcs?.find((x) => (x.def.portrait || x.def.sprite) === id); if (n) return this.npcLook(n);
+    return lookOf(this.content, { sprite: id }, id);
+  }
+  npcLook(n) { return n.look ||= lookOf(this.content, { sprite: n.def.sprite || 'villager', appearance: n.def.appearance }, n.def.sprite || 'villager'); }
   dialogAdvance() {
     const d = this.dialog; if (!d) return;
     if (this.now < d.readyAt && !d.skip) { d.skip = true; return; }
@@ -573,10 +581,9 @@ export class RpgGame {
   }
   // 面前有 NPC / 物件可以互動嗎（向前刺的時候用來分辨「調查」還是「攻擊」）
   facingInteractable() {
-    const h = this.world.hero, [dx, dy] = DIRS[h.facing];
-    const fc = Math.floor(h.x + dx * 0.8), fr = Math.floor(h.y + dy * 0.8), hc = Math.floor(h.x), hr = Math.floor(h.y);
-    if (this.visibleNpcs().some((n) => !n.move && n.x === fc && n.y === fr)) return true;
-    return this.visibleObjects().some((o) => (o.x === fc && o.y === fr) || (o.x === hc && o.y === hr));
+    const h = this.world.hero, front = frontCells(h.x, h.y, h.facing), hc = Math.floor(h.x), hr = Math.floor(h.y);
+    if (this.visibleNpcs().some((n) => !n.move && front.some(([c, r]) => n.x === c && n.y === r))) return true;
+    return this.visibleObjects().some((o) => front.some(([c, r]) => o.x === c && o.y === r) || (o.x === hc && o.y === hr));
   }
   // 手勢（手機 DeviceMotion 判斷出來的）：thrust 向前刺、swing 橫揮、raise 上抬、shake 搖晃
   gesture(kind, v = 0.6, extra = {}) {
@@ -635,7 +642,7 @@ export class RpgGame {
       Object.assign(w, { flags: d.flags || {}, party: d.party || w.party, inventory: d.inventory || {}, gold: d.gold || 0, opened: d.opened || [], onceDone: d.onceDone || [], npcState: d.npcState || {}, respawn: d.respawn || w.respawn, playTime: d.playTime || 0, steps: d.steps || 0, saves: d.saves || 0 });
       for (const c of w.party) { c.buffs = {}; c.defending = false; c.alive = c.hp > 0; if (!c.alive) c.downT = 1; }
       this.loadMap(this.content.maps[d.mapId] ? d.mapId : this.content.config.startMap, d.x, d.y);
-      w.hero.facing = d.facing || 'down';
+      w.hero.facing = normalizeFacing(d.facing);
       this.pushFx('load');
       return true;
     } catch (e) { console.error('[rpg] 讀檔失敗', e); this.resetMatch(); return false; }
@@ -658,15 +665,15 @@ export class RpgGame {
       fade: r2(this.fadeAlpha()), fx: this.fx, log: this.logs.slice(-6),
       map: null, hero: null, party: [], npcs: [], objects: [], hud: null, enemies: [], projectiles: [], combat: null, encounter: null, skills: [],
     };
-    if (this.dialog) { const d = this.dialog; s.dialog = { id: d.id, speaker: d.speaker, text: d.text, portrait: d.portrait, choices: d.choices, cursor: d.cursor, at: r2(d.at), ready: this.now >= d.readyAt || d.skip }; }
+    if (this.dialog) { const d = this.dialog; s.dialog = { id: d.id, speaker: d.speaker, text: d.text, portrait: d.portrait, look: this.lookForPortrait(d.portrait), choices: d.choices, cursor: d.cursor, at: r2(d.at), ready: this.now >= d.readyAt || d.skip }; }
     if (this.challenge) s.challenge = { ...this.challenge.view(), doneAt: this.challenge.doneAt == null ? null : r2(this.challenge.doneAt) };
     if (w) {
       const m = this.map(), pos = this.partyPositions();
       s.map = { id: m.id, rev: this.mapRev, name: this.template(m.name || m.id), theme: m.theme || 'field', w: m.w, h: m.h };
       s.hero = { x: r3(w.hero.x), y: r3(w.hero.y), facing: w.hero.facing, moving: w.hero.moving, anim: r2(w.hero.anim) };
-      s.party = w.party.map((c, i) => ({ id: c.id, name: c.name, title: c.title, sprite: c.sprite, portrait: c.portrait, lv: c.lv, hp: c.hp, maxHp: c.maxHp, mp: c.mp, maxMp: c.maxMp, alive: c.alive, exp: c.exp, next: this.expToNext(c.lv), buffs: Object.keys(c.buffs).filter((k) => c.buffs[k].until > this.now),
+      s.party = w.party.map((c, i) => ({ id: c.id, name: c.name, title: c.title, sprite: c.sprite, portrait: c.portrait, look: c.look || lookOf(this.content, this.content.characters[c.id], c.id), lv: c.lv, hp: c.hp, maxHp: c.maxHp, mp: c.mp, maxMp: c.maxMp, alive: c.alive, exp: c.exp, next: this.expToNext(c.lv), buffs: Object.keys(c.buffs).filter((k) => c.buffs[k].until > this.now),
         x: r3(pos[i].x), y: r3(pos[i].y), facing: pos[i].facing, moving: pos[i].moving }));
-      s.npcs = this.visibleNpcs().map((n) => { const [x, y] = this.npcPos(n); return { id: n.id, name: n.def.name || '', sprite: n.def.sprite || 'villager', x: r3(x + 0.5), y: r3(y + 0.5), facing: n.facing, moving: !!n.move, emote: n.emote && n.emote.until > this.now ? n.emote.mark : null }; });
+      s.npcs = this.visibleNpcs().map((n) => { const [x, y] = this.npcPos(n); return { id: n.id, name: n.def.name || '', sprite: n.def.sprite || 'villager', look: this.npcLook(n), x: r3(x + 0.5), y: r3(y + 0.5), facing: n.facing, moving: !!n.move, emote: n.emote && n.emote.until > this.now ? n.emote.mark : null }; });
       s.objects = this.visibleObjects().map((o) => ({ id: o.id, kind: o.kind, sprite: o.sprite || o.kind, x: o.x + 0.5, y: o.y + 0.5, opened: o.kind === 'chest' && w.opened.includes(o.id) }));
       s.hud = { gold: w.gold, mapName: s.map.name, chapter: w.flags.chapter || 0, age: w.flags.age ?? null, playTime: Math.floor(w.playTime), steps: Math.floor(w.steps), demo: this.demo, wild: !!(m.spawns?.length) };
       const cv = this.combat.view();

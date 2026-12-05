@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>體感 RPG - 角色編輯器</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --gold: #e8c35a; --panel: rgba(18,14,24,.92); --muted: #b9ad9a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(1200px 700px at 30% 10%, #3a2e3e, #15111c 70%); color: #f3e8d2; font-family: 'Noto Serif TC', serif; }
+  header { padding: 14px 22px; display: flex; align-items: baseline; gap: 14px; border-bottom: 1px solid rgba(232,195,90,.25); }
+  h1 { margin: 0; font-family: Cinzel, serif; font-size: 20px; color: var(--gold); letter-spacing: .08em; }
+  header small { color: var(--muted); }
+  main { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px 22px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid rgba(232,195,90,.35); border-radius: 12px; padding: 14px; }
+  .panel h2 { margin: 0 0 10px; font-size: 14px; color: var(--gold); letter-spacing: .1em; }
+  .row { display: grid; grid-template-columns: 78px 1fr 40px; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 13px; }
+  .row label { color: var(--muted); }
+  select, button, textarea { font: inherit; font-size: 13px; border-radius: 8px; border: 1px solid rgba(232,195,90,.35); background: #241c2c; color: #f3e8d2; padding: 6px 8px; }
+  input[type=color] { width: 40px; height: 30px; border: 1px solid rgba(232,195,90,.35); border-radius: 8px; background: #241c2c; padding: 2px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  button { cursor: pointer; } button.primary { background: var(--gold); color: #241c2c; font-weight: 700; }
+  textarea { width: 100%; height: 150px; font-family: ui-monospace, monospace; font-size: 11px; white-space: pre; }
+  .stage { display: flex; flex-direction: column; gap: 14px; }
+  canvas { image-rendering: auto; background: linear-gradient(#5a7a4a, #3f5a35); border-radius: 10px; border: 1px solid rgba(232,195,90,.25); max-width: 100%; }
+  #sheet { background: repeating-conic-gradient(#2a2232 0 25%, #1d1724 0 50%) 0 0 / 24px 24px; }
+  .caption { color: var(--muted); font-size: 12px; }
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; }
+  .presets button { padding: 4px 8px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header><h1>CHARACTER BUILDER</h1><small>骨架 + 可替換零件 · 8 方向 · 把右下角 JSON 貼進 <code>avatars.json</code> 的 presets 或角色 / NPC 的 <code>appearance</code></small></header>
+<main>
+  <section class="panel">
+    <h2>零件</h2>
+    <div id="slots"></div>
+    <div class="btns"><button id="rand">🎲 隨機</button><button id="reset">重設</button><button id="copy" class="primary">複製 JSON</button></div>
+    <h2>預設角色</h2>
+    <div class="presets" id="presets"></div>
+  </section>
+  <section class="stage">
+    <div class="panel">
+      <h2>走路（8 方向）</h2>
+      <canvas id="walk" width="1120" height="260"></canvas>
+      <div class="caption">順序：下、左下、左、左上、上、右上、右、右下（與伺服器 dir.js / 行走圖列順序相同）</div>
+    </div>
+    <div class="panel" style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+      <div><h2>頭像</h2><canvas id="portrait" width="192" height="192"></canvas></div>
+      <div style="flex:1;min-width:260px"><h2>JSON</h2><textarea id="json" spellcheck="false"></textarea><div class="caption">只要寫和預設不同的欄位也可以；伺服器啟動時會檢查款式名稱。</div></div>
+    </div>
+    <div class="panel">
+      <h2>行走圖（4 欄 × 8 列，美術零件 PNG 請用同樣版面）</h2>
+      <canvas id="sheet" width="384" height="1024" style="width:192px;height:512px"></canvas>
+    </div>
+  </section>
+</main>
+<script type="module">
+import { SLOTS, COLORS, DEFAULT_LOOK, DIR8, normalizeLook, drawFrame, avatarSheet, avatarPortrait, randomLook } from '/rpg/avatar.js';
+const $ = (id) => document.getElementById(id);
+const NAMES = { body: '體型', hair: '髮型', eyes: '眼睛', brows: '眉毛', mouth: '嘴', beard: '鬍子', top: '上衣', bottom: '下身', shoes: '鞋', hat: '帽子', accessory: '配件', weapon: '武器' };
+const COLOR_OF = { body: 'skin', hair: 'hairColor', eyes: 'eyeColor', top: 'topColor', bottom: 'bottomColor', shoes: 'shoesColor', hat: 'hatColor', accessory: 'accColor', weapon: 'weaponColor' };
+let look = { ...DEFAULT_LOOK };
+let presets = {};
+const toHex = (c) => { const g = document.createElement('canvas').getContext('2d'); g.fillStyle = c; return g.fillStyle; };
+
+function buildUI() {
+  const box = $('slots'); box.innerHTML = '';
+  for (const [slot, opts] of Object.entries(SLOTS)) {
+    const row = document.createElement('div'); row.className = 'row';
+    const sel = document.createElement('select'); for (const o of opts) sel.append(new Option(o, o)); sel.value = look[slot];
+    sel.onchange = () => { look[slot] = sel.value; render(); };
+    row.innerHTML = `<label>${NAMES[slot] || slot}</label>`; row.append(sel);
+    const ck = COLOR_OF[slot];
+    if (ck) { const inp = document.createElement('input'); inp.type = 'color'; inp.value = toHex(look[ck]); inp.oninput = () => { look[ck] = inp.value; render(false); }; row.append(inp); }
+    else row.append(document.createElement('span'));
+    box.append(row);
+  }
+  const row = document.createElement('div'); row.className = 'row'; row.innerHTML = '<label>上衣花色</label><span></span>';
+  const inp = document.createElement('input'); inp.type = 'color'; inp.value = toHex(look.topAccent); inp.oninput = () => { look.topAccent = inp.value; render(false); }; row.append(inp); box.append(row);
+}
+function diffJson() {
+  const L = normalizeLook(look), out = {};
+  for (const k of Object.keys(DEFAULT_LOOK)) if (L[k] !== DEFAULT_LOOK[k]) out[k] = L[k];
+  return JSON.stringify(out, null, 0).replace(/,"/g, ', "').replace(/":/g, '": ').replace(/^\{/, '{ ').replace(/\}$/, ' }');
+}
+let t = 0, sheetCanvas = null, dirty = true;
+function render(rebuildUI = true) { dirty = true; if (rebuildUI) buildUI(); $('json').value = diffJson(); }
+function frame() {
+  t += 1 / 60;
+  if (dirty) { sheetCanvas = avatarSheet(look); const sc = $('sheet').getContext('2d'); sc.clearRect(0, 0, 384, 1024); sc.drawImage(sheetCanvas, 0, 0); const pc = $('portrait').getContext('2d'); pc.drawImage(avatarPortrait(look, 192), 0, 0); dirty = false; }
+  const g = $('walk').getContext('2d'); g.clearRect(0, 0, 1120, 260);
+  const f = [0, 1, 0, 3][Math.floor(t * 6) % 4];
+  DIR8.forEach((dir, i) => { g.save(); g.translate(20 + i * 138, 20); g.scale(3.2, 3.2); g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(24, 62, 13, 4, 0, 0, 7); g.fill(); drawFrame(g, look, dir, f); g.restore(); g.fillStyle = '#f3e8d2'; g.font = '13px Noto Serif TC'; g.fillText(dir, 20 + i * 138 + 50, 250); });
+  requestAnimationFrame(frame);
+}
+$('rand').onclick = () => { look = randomLook(); render(); };
+$('reset').onclick = () => { look = { ...DEFAULT_LOOK }; render(); };
+$('copy').onclick = async () => { await navigator.clipboard.writeText($('json').value); $('copy').textContent = '已複製'; setTimeout(() => ($('copy').textContent = '複製 JSON'), 1200); };
+$('json').onchange = () => { try { look = { ...DEFAULT_LOOK, ...JSON.parse($('json').value) }; render(); } catch { $('json').style.borderColor = '#e23c3c'; } };
+fetch('/rpg/avatars.json').then((r) => r.json()).then((j) => {
+  presets = j.presets || {};
+  for (const id of Object.keys(presets)) { const b = document.createElement('button'); b.textContent = id; b.onclick = () => { look = { ...DEFAULT_LOOK, ...presets[id] }; render(); }; $('presets').append(b); }
+  if (presets.hero) { look = { ...DEFAULT_LOOK, ...presets.hero }; render(); }
+}).catch(() => {});
+render(); frame();
+</script>
+</body>
+</html>

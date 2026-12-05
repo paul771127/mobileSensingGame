@@ -5,7 +5,7 @@
 import { SOLID_TILES } from './content.js';
 import { evalCond } from './script.js';
 
-const DIRV = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+import { DIRS as DIRV, facingOf, opposite } from './dir.js';
 const ATTACKS = {
   thrust: { range: 1.4, angle: 70, power: 1.0, dur: 0.3, cd: 0.45, onoma: 'ザン！', fx: 'slash' },
   swing:  { range: 1.2, angle: 160, power: 0.8, dur: 0.35, cd: 0.5, onoma: 'ブン！', fx: 'slash' },
@@ -58,7 +58,7 @@ export class Combat {
     g.pushLog(ids.length === 1 ? `${this.game.content.enemies[ids[0]].name} 出現了！` : '敵人出現了！');
   }
   findSpawnSpot(x, y, facing, dist, i) {
-    const order = [facing, 'left', 'right', 'up', 'down'].filter((d, k, a) => a.indexOf(d) === k);
+    const order = [facing, 'left', 'right', 'up', 'down', opposite(facing)].filter((d, k, a) => DIRV[d] && a.indexOf(d) === k);
     const ok = (px, py) => this.walkable(px, py, false) && this.walkable(px + 0.3, py + 0.3, false) && this.walkable(px - 0.3, py - 0.3, false) && this.walkable(px + 0.3, py - 0.3, false) && this.walkable(px - 0.3, py + 0.3, false);
     for (const dd of [dist, dist * 0.7, 1.3]) for (const d of order) {
       const [dx, dy] = DIRV[d];
@@ -152,7 +152,7 @@ export class Combat {
     const g = this.game, now = g.now, h = this.heroPos();
     e.hitT = Math.max(0, e.hitT - dt); e.specialCd = Math.max(0, e.specialCd - dt);
     const dx = h.x - e.x, dy = h.y - e.y, d = Math.hypot(dx, dy) || 0.001;
-    const faceTo = (vx, vy) => { e.facing = Math.abs(vx) > Math.abs(vy) ? (vx > 0 ? 'right' : 'left') : (vy > 0 ? 'down' : 'up'); };
+    const faceTo = (vx, vy) => { e.facing = facingOf(vx, vy, e.facing); };
     switch (e.state) {
       case 'stagger': e.t += dt; if (e.t > 0.9) { e.state = 'recover'; e.t = 0.6; } return;
       case 'windup': {
@@ -296,7 +296,7 @@ export class Combat {
     // 瞄準輔助：附近有敵人就轉向最近的那隻
     const near = this.nearestEnemy(h.x, h.y, 1.8);
     let fx, fy;
-    if (near) { fx = near.x - h.x; fy = near.y - h.y; const L = Math.hypot(fx, fy) || 1; fx /= L; fy /= L; h.facing = Math.abs(fx) > Math.abs(fy) ? (fx > 0 ? 'right' : 'left') : (fy > 0 ? 'down' : 'up'); }
+    if (near) { fx = near.x - h.x; fy = near.y - h.y; const L = Math.hypot(fx, fy) || 1; fx /= L; fy /= L; h.facing = facingOf(fx, fy, h.facing); }
     else [fx, fy] = this.heroFacingVec();
     H.attack = { kind, t: 0, dur: A.dur, dx: fx, dy: fy, range: A.range, angle: A.angle };
     H.attackCd = A.cd;
@@ -369,7 +369,7 @@ export class Combat {
   aimEnd() {
     const a = this.hero.aim; if (!a) return false; this.hero.aim = null;
     const rad = a.deg * Math.PI / 180, dir = [Math.sin(rad), -Math.cos(rad)];   // 0° = 面向螢幕 = 畫面上方
-    const h = this.heroPos(); h.facing = Math.abs(dir[0]) > Math.abs(dir[1]) ? (dir[0] > 0 ? 'right' : 'left') : (dir[1] > 0 ? 'down' : 'up');
+    const h = this.heroPos(); h.facing = facingOf(dir[0], dir[1], h.facing);
     // 有敵人在 ±25° 內就吸附
     const near = this.nearestEnemy(h.x, h.y, 8, (e) => { const dx = e.x - h.x, dy = e.y - h.y, d = Math.hypot(dx, dy) || 1; return (dx * dir[0] + dy * dir[1]) / d > Math.cos(25 * Math.PI / 180); });
     const power = near ? 1 : 0.6;

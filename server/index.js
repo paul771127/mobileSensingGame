@@ -54,6 +54,10 @@ async function handleHttp(req, res) {
   // 手機體感 RPG
   if (pathname === '/rpg' || pathname === '/rpg/') pathname = '/rpg/display.html';
   if (pathname === '/rpg/controller' || pathname === '/rpg/c') pathname = '/rpg/controller.html';
+  if (pathname === '/rpg/avatar') pathname = '/rpg/avatar.html';   // 角色編輯器（骨架 + 零件）
+  if (pathname === '/rpg/avatars.json') {   // 外觀預設（給編輯器讀）
+    return fs.readFile(path.join(__dirname, 'rpg', 'content', 'avatars.json'), (err, data) => { if (err) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' }); res.end(data); });
+  }
 
   // Three.js 由 node_modules 直接提供（/vendor/three/… → node_modules/three/…）
   let baseDir = PUBLIC_DIR;

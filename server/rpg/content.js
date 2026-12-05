@@ -3,6 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DIRS } from './dir.js';
+import { SLOTS, DEFAULT_LOOK } from '../../public/rpg/avatar.js';
 
 export const CONTENT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'content');
 
@@ -19,6 +21,7 @@ export function loadContent(dir = CONTENT_DIR) {
     skills: read('skills.json'),
     items: read('items.json'),
     shops: read('shops.json'),
+    avatars: read('avatars.json'),
     maps: {},
   };
   for (const k of Object.keys(c)) if (k !== 'config' && k !== 'story' && k !== 'maps') delete c[k]._comment;
@@ -37,11 +40,30 @@ export function loadContent(dir = CONTENT_DIR) {
   return c;
 }
 
-// 基本一致性檢查：地圖寬度一致、傳送門 / NPC / 物件在地圖內且不在牆裡、腳本與 id 存在
+// 角色外觀（紙娃娃）：預設 → avatars.json 依 sprite id 的 preset → 角色 / NPC 自己的 appearance
+export function lookOf(c, def, id) {
+  const presets = c.avatars?.presets || {};
+  const spriteId = def?.sprite || id;
+  return { ...DEFAULT_LOOK, ...(presets[spriteId] || presets[id] || {}), ...(def?.appearance || {}) };
+}
+function checkLook(look, where, need) {
+  if (!look) return;
+  need(typeof look === 'object', `${where} 的 appearance 必須是物件`);
+  if (typeof look !== 'object') return;
+  for (const [k, v] of Object.entries(look)) {
+    if (SLOTS[k]) need(SLOTS[k].includes(v), `${where} 的 ${k} 款式 "${v}" 不存在（可用：${SLOTS[k].join(' ')}）`);
+    else if (k in DEFAULT_LOOK) need(typeof v === 'string' && /^(#[0-9a-f]{6}|hsl\(.*\)|rgb\(.*\))$/i.test(v), `${where} 的 ${k} 顏色 "${v}" 格式錯誤（#rrggbb）`);
+    else need(false, `${where} 的 appearance 有未知欄位 ${k}`);
+  }
+}
+
+// 基本一致性檢查：地圖寬度一致、傳送門 / NPC / 物件在地圖內且不在牆裡、腳本與 id 存在、外觀款式存在
 export function validate(c) {
   const out = [];
   const scripts = c.story.scripts || {};
   const need = (cond, text) => { if (!cond) out.push(text); };
+  for (const [id, p] of Object.entries(c.avatars?.presets || {})) checkLook(p, `外觀 preset ${id}`, need);
+  for (const [id, ch] of Object.entries(c.characters || {})) checkLook(ch.appearance, `角色 ${id}`, need);
   for (const m of Object.values(c.maps)) {
     for (let r = 0; r < m.h; r++) need(m.tiles[r].length === m.w, `地圖 ${m.id} 第 ${r} 列長度 ${m.tiles[r].length} ≠ ${m.w}`);
     const inside = (x, y) => x >= 0 && y >= 0 && x < m.w && y < m.h;
@@ -58,6 +80,8 @@ export function validate(c) {
       need(inside(n.x, n.y) && !solid(n.x, n.y), `地圖 ${m.id} NPC ${n.id} (${n.x},${n.y}) 不在可走格`);
       need(!n.script || scripts[n.script], `地圖 ${m.id} NPC ${n.id} 的腳本 ${n.script} 不存在`);
       need(!n.sprite || typeof n.sprite === 'string', `地圖 ${m.id} NPC ${n.id} sprite 格式錯誤`);
+      need(!n.facing || DIRS[n.facing], `地圖 ${m.id} NPC ${n.id} 的 facing 必須是 8 方向之一（${Object.keys(DIRS).join(' ')}）`);
+      checkLook(n.appearance, `地圖 ${m.id} NPC ${n.id}`, need);
     }
     for (const o of m.objects || []) {
       need(inside(o.x, o.y), `地圖 ${m.id} 物件 ${o.id} 超出地圖`);

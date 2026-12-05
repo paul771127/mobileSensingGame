@@ -7,7 +7,8 @@
 
 > **美術最重要的一句話**：畫面上現在的人物、敵人、頭像都是程式用幾何圖形畫的佔位圖，**不是**目標畫風，程式也畫不出目標畫風。
 > 目標是《棕色塵埃 2》等級的日系手繪角色。請 Codex 用**圖像生成模型**（例如 gpt-image，透明背景、固定角色設定圖 + 多方向生成）或外部授權素材，依 §6 的尺寸 / 排版規格產出 PNG，放進 `public/assets/rpg/` 並列進 `manifest.json`，顯示端會立刻替換掉佔位圖。
-> 建議流程：先為每個角色生成一張「角色設定立繪」（正面全身 + 頭像），再以它為參考生成四方向行走圖；敵人只需要一張 3/4 側面立繪。
+> **角色是「骨架 + 零件」拼出來的（紙娃娃）**，不是一個角色一張圖：髮型、五官、上衣、下身、鞋、帽、配件、武器各是一層，`avatars.json` 用 JSON 選款式和顏色就能組出新角色（NPC、夥伴、換裝都靠這個）。美術要畫的是**零件**：每一層、每一款式一張 8 方向 × 4 格的圖（§6），所有零件共用同一個骨架版面。開 `http://<IP>:8443/rpg/avatar` 可以即時拼角色、看 8 方向走路與頭像、複製 JSON。
+> 建議流程：先為「骨架」定一張基準圖（child / adult / elder 三種體型的 8 方向站姿），再以它為對位基準生成各零件；敵人只需要一張 3/4 側面立繪。
 
 ---
 
@@ -15,6 +16,7 @@
 
 - 2.5D 日式王道 RPG，**即時動作戰鬥（ARPG）**：敵人直接在地圖上遊蕩、追擊，不切換戰鬥畫面。
 - 畫面語言參考《棕色塵埃 2》：**3D 立體模型盤（diorama）＋ 高精細 2D 手繪角色立牌**，暖色主光、淺景深（tilt-shift）、柔和泛光，深色半透明 UI 配金邊。3D 場景、光影、後製由程式負責；角色 / 敵人 / 頭像的 2D 手繪由 Codex 產出（§6）。
+- 角色立牌有 **8 方向**（下、左下、左、左上、上、右上、右、右下），主角、夥伴、NPC、敵人的朝向都是 8 方向；敵人只有一張圖，面向右時鏡射。
 - **手機就是搖桿，感測器就是招式**：傾斜手機走路；戰鬥中**向前刺 = 攻擊、橫向揮 = 斬、手腕上抬 = 格擋（剛好擋到是完美格擋，敵人會硬直）**；技能不用選單，直接由感測器觸發：**大喊**（戰吼）、**持續哼唱**（治癒）、**原地轉一圈**（旋風斬）、**靜止兩秒**（集中回復）、**搖晃六下**（蓄力，下一擊加倍）、**按住 B 轉身對準再放開**（火球等遠程技）。手機螢幕只有 A / B / M 三個鍵、技能 / 道具快捷鈕與「鏡射」的選單（沒有感測器時也能點）。
 - 從主角**剛出生**開始玩（第一個動作是對著手機「哭出來」），有城鎮、村莊、夥伴、魔王。
 - 單人為主（一支手機；第二支手機加入時操作同一位主角，可輪流玩）。伺服器權威、電腦 / 電視顯示畫面。
@@ -82,7 +84,8 @@
 4. **技能表**（`skills.json`）：玩家技能每招一個 `trigger`（感測器動作）與形狀 / 冷卻；敵人招式標 `type` / `windup` / `defend`。設計原則：**每種感測器動作都要有用武之地**（喊、唱、轉、靜、搖、瞄準），Boss 戰最好逼玩家交替使用。
 5. **敵人 / Boss**（`enemies.json`）：外觀描述、數值（HP 要以「幾下打死」思考：小怪 3–5 下、Boss 25–50 下）、移動 / 索敵 / 蓄力參數、招式權重、Boss 階段台詞。地圖上放 `spawns`。
 6. **道具 / 商店**（`items.json`、`shops.json`）。
-7. **美術**：依 §6 規格產出 PNG，放進 `public/assets/rpg/` 並列進 `manifest.json`。**風格：《棕色塵埃 2》**——高精細日系手繪動畫角色（乾淨線稿、賽璐璐 + 柔和漸層、髮絲 / 布料 / 金屬質感、大眼高光），地圖上的行走圖約 3 頭身、立繪 / 頭像正常比例；敵人要一眼看出是什麼，Boss 要有份量。色調偏暖、低飽和背景襯高飽和角色；UI 色票：墨 `#0c0a14`、金 `#c9a86a` / `#e8c35a`、米白 `#fff3dc`、紅 `#ff5a5a`、藍 `#8ad8ff`。
+7. **角色外觀**：每個角色 / NPC 在 `avatars.json` 的 `presets`（或角色 / NPC 自己的 `appearance`）用零件款式 + 顏色描述；款式清單見 `public/rpg/avatar.js` 的 `SLOTS`（體型 child / adult / elder、髮型 9 種、眼睛 5、眉 4、嘴 5、鬍 5、上衣 8、下身 4、鞋 4、帽 9、配件 8、武器 8）。用 `/rpg/avatar` 編輯器拼好直接複製 JSON。需要新款式（例如新髮型、新武器）時列清單給程式端，程式端加佔位畫法與層名後，美術零件照 §6 補圖即可。
+8. **美術**：依 §6 規格產出 PNG，放進 `public/assets/rpg/` 並列進 `manifest.json`。**風格：《棕色塵埃 2》**——高精細日系手繪動畫角色（乾淨線稿、賽璐璐 + 柔和漸層、髮絲 / 布料 / 金屬質感、大眼高光），地圖上的行走圖約 3 頭身、立繪 / 頭像正常比例；敵人要一眼看出是什麼，Boss 要有份量。色調偏暖、低飽和背景襯高飽和角色；UI 色票：墨 `#0c0a14`、金 `#c9a86a` / `#e8c35a`、米白 `#fff3dc`、紅 `#ff5a5a`、藍 `#8ad8ff`。
 8. **音樂 / 音效清單**（選配）：地圖的 `music` 欄位目前只是 id，程式還沒播放；請先列出需要的曲目與情境，之後接 `public/assets/rpg/music/<id>.mp3`。
 
 數值平衡參考（即時制）：物理傷害 ≈ `(攻×1.3 − 防×0.7) × 技能威力 × (0.7 + 0.6×手勢力道)`，力道 ≥ 0.85 會心 ×1.4，蓄力 ×2；魔法用 `魔×1.6 − 防×0.5`。敵人打主角同公式；格擋 ×0.3 / 完美 0 / 範圍技 ×0.5。升級所需經驗 `15 × Lv^1.6`。佔位版 1 級主角（攻 9）打史萊姆（HP 30）3 下、3 級打狼王（HP 300）約 22 下，不格擋會被狼王打死，格擋 / 走位得當就能贏。
@@ -130,7 +133,9 @@
   "tiles": [ "TTTTT", "T..=T", "TTT=T" ],
   "spawn": { "x": 3, "y": 1 },
   "spawns": [ { "enemy": "slime", "x": 6, "y": 3, "r": 2.5, "respawn": 25, "cond": "chapter>=2" } ],
-  "npcs": [ { "id": "elder", "name": "村長", "sprite": "elder", "x": 2, "y": 1, "facing": "down", "behavior": "still|wander", "script": "talk_elder", "cond": "!quest_done" } ],
+  "npcs": [ { "id": "elder", "name": "村長", "sprite": "elder", "x": 2, "y": 1, "facing": "down", "behavior": "still|wander", "script": "talk_elder", "cond": "!quest_done",
+             "appearance": { "hat": "crown", "topColor": "#7e5fb8" } } ],
+  // sprite = avatars.json 的 preset 名稱（外觀基底）；appearance 可覆寫任一欄位；facing 可用 8 方向名稱（down downleft left upleft up upright right downright）
   "objects": [ { "id": "c1", "kind": "chest", "x": 1, "y": 1, "item": "herb", "qty": 2 },
                { "id": "s1", "kind": "save", "x": 2, "y": 2 },
                { "id": "door1", "kind": "gate", "sprite": "golem_door", "x": 3, "y": 0, "script": "open_door", "cond": "!door_open" } ],
@@ -155,9 +160,10 @@
 
 | 路徑 | 規格 |
 |---|---|
-| `sprites/<sprite>.png` | 角色行走圖：**4 欄 × 4 列**，每格建議 **192×256**（整張 768×1024），透明背景。列順序：**下、左、右、上**；欄：0 站立、1 走路 A、2 站立、3 走路 B。腳底貼齊格子底緣，角色佔格子寬度約 60%。約 3 頭身、乾淨線稿 + 賽璐璐上色 + 柔和漸層。`sprite` 對應 `characters.json` / NPC 的 `sprite`（現有：hero mina mother father elder kid villager merchant guard） |
+| `parts/<層>/<款式>.png` | **角色零件（主要交付物）**：每張 **4 欄 × 8 列**，每格 **192×256**（整張 768×2048），透明背景。列順序：**下、左下、左、左上、上、右上、右、右下**；欄：0 站立、1 走路 A、2 站立、3 走路 B。**所有零件共用同一個骨架版面**（腳底貼齊格子底緣、頭心約在格子上方 1/3、角色佔格寬約 60%），顯示端只是把各層依序疊起來，所以每層都要畫滿該層在 32 格裡的樣子（含走路時手腳位置）。層名與款式名：`legs / arm / head`（款式 = 體型 child adult elder）、`face`（款式 = 眼睛 round sharp happy dot big，含眉與嘴）、`beard`、`hairBack` / `hairFront`（款式 = 髮型 short bob long ponytail spiky bun braid curly）、`top`（tunic robe dress armor vest apron coat kimono）、`bottom`（pants shorts skirt）、`shoes`（boots shoes sandals）、`hat`（cap hood crown helmet ribbon witch headband circlet）、`accBack` / `accFront`（scarf cape glasses earrings bag belt necklace）、`weapon`（sword staff spear dagger bow axe wand）。PNG 零件的顏色以圖為準（`avatars.json` 的顏色欄位只影響程式畫的佔位零件），所以不同膚色 / 髮色請出成不同款式名（例如 `long_teal`），並把新款式名列給程式端加進 `SLOTS`。先交 `hero` 與 `mina` 會用到的零件即可，其餘角色由同一批零件換款式組成。約 3 頭身、乾淨線稿 + 賽璐璐上色 + 柔和漸層 |
+| `sprites/<sprite>.png` | （可選）整張角色行走圖，會蓋過零件合成：同樣 **4 欄 × 8 列、192×256**。只建議用在零件系統做不出的特殊角色（魔王人形態等） |
 | `enemies/<sprite>.png` | 敵人立繪 **512×512** 透明背景，腳底貼齊底緣，朝向畫面左下 3/4 側面；`size` 欄位控制畫面大小（史萊姆 1、Boss 2–2.6）。受擊會整張閃紅、死亡會淡出上飄，所以不需要分動作 |
-| `portraits/<id>.png` | 對話 / 隊伍卡頭像 **512×512**，胸像、正常比例、精細上色（這是最接近「棕色塵埃 2 立繪」的地方，請最用心）；背景透明或深色 |
+| `portraits/<id>.png` | 對話 / 隊伍卡頭像 **512×512**，胸像、正常比例、精細上色（這是最接近「棕色塵埃 2 立繪」的地方，請最用心）；背景透明或深色。沒有圖時程式用零件合成頭像 |
 | `objects/<kind>.png` | 立牌物件 **256×320**，底緣為地面：chest chest_open save wisp fire golem_door star_door（機關門可自訂新名字，填在物件的 `sprite`）。樹、花、門、山、房子現在是 3D，不需要圖 |
 | `bg/<theme>.png` | 目前不用（沒有戰鬥畫面）。日後若要做章節插圖 / 過場 CG 可用 **1920×1080** |
 | `tiles/`（尚未支援） | 地形由程式畫；若要自訂貼圖（128×128 可重複）請先告知程式端 |
@@ -170,6 +176,10 @@
 
 ```
 server/rpg/game.js       規則與狀態（世界、選單、存檔）
+server/rpg/dir.js        8 方向（名稱、向量、量化、面前格）
+server/rpg/content/avatars.json  角色外觀預設（紙娃娃 JSON）
+public/rpg/avatar.js     角色骨架 + 零件：合成 8 方向行走圖與頭像（伺服器也用它驗證款式名）
+public/rpg/avatar.html   角色編輯器（/rpg/avatar）
 server/rpg/combat.js     即時戰鬥（敵人 AI、玩家攻擊 / 格擋 / 感測器技能、夥伴 AI、投射物）
 server/rpg/script.js     劇情腳本直譯器、條件語法
 server/rpg/challenge.js  感測器挑戰判定
