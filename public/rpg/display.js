@@ -21,11 +21,13 @@ try { kbCid = localStorage.getItem('rpgkb'); if (!kbCid) { kbCid = Math.random()
 const LOW_FX = qs('fx') === 'low';     // ?fx=low 關閉景深 / 泛光（低階電腦）
 
 // ---------- 美術清單先讀，再連線 ----------
-let assetFiles = new Set();
+let assetFiles = new Set(), preloadImgs = null;
 const assetsReady = fetch('/assets/rpg/manifest.json').then((r) => r.json()).then((m) => {
   assetFiles = new Set(m.files || []);
   // 表情臉（parts/face/<眼睛>_<表情>.png）先載好：表情只維持幾秒，等用到才下載會來不及
   for (const f of assetFiles) { const mm = /^parts\/face\/(.+)\.png$/.exec(f); if (mm && mm[1].includes('_')) partImg('face', mm[1]); }
+  // 表情頭像（portraits/<id>_<表情>.png）也先暖好快取，切換時才不會閃空白
+  for (const f of assetFiles) if (/^portraits\/.+_[a-z]+\.png$/.test(f)) (preloadImgs ||= []).push(Object.assign(new Image(), { src: '/assets/rpg/' + f }));
 }).catch(() => {});
 
 // ---------- 連線 ----------
@@ -777,7 +779,7 @@ function onState(s) {
   const showParty = s.party?.length && world && !s.titleCard;
   $('party').style.display = showParty ? 'flex' : 'none';
   if (showParty) {
-    const sig = s.party.map((c) => `${c.id}|${c.name}|${c.lv}|${c.hp}|${c.maxHp}|${Math.round(c.mp)}|${c.maxMp}|${c.alive}|${c.buffs.join(',')}|${c.exp}`).join(';');
+    const sig = s.party.map((c) => `${c.id}|${c.name}|${c.lv}|${c.hp}|${c.maxHp}|${Math.round(c.mp)}|${c.maxMp}|${c.alive}|${c.buffs.join(',')}|${c.exp}|${c.expr}`).join(';');
     if (sig !== lastPartySig) {
       lastPartySig = sig;
       $('party').innerHTML = s.party.map((c, i) => `<div class="card ${c.alive ? '' : 'dead'} ${i === 0 ? 'lead' : ''}"><div class="face" style="background-image:url(${portraitUrl(c.portrait, c.look, c.expr)})"></div><div class="info"><div class="row"><b>${esc(c.name)}</b><span class="lv">Lv ${c.lv}${c.buffs.includes('atk') ? ' <i class="buff">攻↑</i>' : ''}</span></div><div class="bar hp"><i style="width:${100 * c.hp / c.maxHp}%"></i><span>${c.hp} / ${c.maxHp}</span></div><div class="bar mp"><i style="width:${c.maxMp ? 100 * c.mp / c.maxMp : 0}%"></i><span>${Math.floor(c.mp)} / ${c.maxMp}</span></div><div class="bar xp"><i style="width:${100 * c.exp / c.next}%"></i></div></div></div>`).join('');
