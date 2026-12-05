@@ -246,7 +246,7 @@ npm start
 - **劇情腳本**（`server/rpg/script.js`）：JSON 指令陣列：對話、選項、條件、旗標、道具、夥伴、戰鬥、傳送、章節標題卡、取名、商店、旅店、感測器挑戰（可要求重試）。
 - **感測器挑戰**（`server/rpg/challenge.js`）：thrust / swing / raise / dodge / shout / chant / blow / pitch / spin / aim / shake / steady / tiltseq / mash，結果 0–1，PERFECT ≥ 0.85。
 - **即時戰鬥**（`server/rpg/combat.js`）：敵人 AI（遊蕩 → 追擊 → 蓄力預告 → 直擊 / 範圍 / 衝撞 / 投射 / 強化 / 召喚 → 硬直），玩家刺 / 揮（力道 = 傷害、會心打斷蓄力）、格擋 / 完美格擋、無敵幀、感測器觸發技能（冷卻 + MP 自回）、夥伴 AI、投射物、Boss 階段、經驗 / 升級 / 掉落 / 重生；劇情 `battle` 指令在主角面前生成一群敵人，全滅才繼續。
-- **角色（紙娃娃）**（`public/rpg/avatar.js`、`server/rpg/content/avatars.json`）：一個骨架（child / adult / elder 三種體型）＋ 可替換零件（髮型、眼睛、眉、嘴、鬍、上衣、下身、鞋、帽、配件、武器，各自可調色），用 JSON 組出任何角色 / NPC；顯示端合成 **8 方向** 行走圖（4 欄 × 8 列）與頭像，有零件 PNG（`parts/<層>/<款式>.png`）就疊圖。`/rpg/avatar` 是編輯器：拼角色、看 8 方向走路、複製 JSON。主角 / 夥伴 / NPC / 敵人朝向都是 8 方向（`server/rpg/dir.js`，傾斜輸入有遲滯避免抖動）。
+- **角色（紙娃娃）**（`public/rpg/avatar.js`、`server/rpg/content/avatars.json`）：一個骨架（child / adult / elder 三種體型）＋ 可替換零件（髮型、眼睛、眉、嘴、鬍、上衣、下身、鞋、帽、配件、武器，各自可調色），用 JSON 組出任何角色 / NPC；顯示端合成 **8 方向** 行走圖（4 欄 × 8 列）與頭像，有零件 PNG（`parts/<層>/<款式>.png`）就疊圖。`/rpg/avatar` 是編輯器：拼角色、看 8 方向走路、切表情預覽、複製 JSON。**表情**：走路是中性臉；劇本 `say` 可指定 `{"expr":"smile"}`、`expr` 指令可限時換表情、戰鬥勝利隊伍自動笑 2.5 秒；笑臉用 `parts/face/<眼睛>_smile.png` 與 `portraits/<id>_smile.png`，沒有圖就退回中性。主角 / 夥伴 / NPC / 敵人朝向都是 8 方向（`server/rpg/dir.js`，傾斜輸入有遲滯避免抖動）。
 - **顯示端**（`public/rpg/display.js`）：Three.js 立體模型盤——有厚度的地面方塊、3D 樹 / 房屋 / 水 / 門燈、陰影、暖色主光、景深（BokehPass）、泛光（UnrealBloom）、暗角；角色 / 敵人 / 物件是面向鏡頭的立牌（會投影），佔位美術全部程式畫（有 PNG 就自動替換，清單在 `public/assets/rpg/manifest.json`）；地面上畫敵人蓄力預告、揮擊弧、格擋罩、瞄準線；2D 疊層畫傷害數字、橫幅、血條、挑戰圖示。網址加 `?fx=low` 關閉後製。
 - **手機端**（`public/rpg/controller.js`）：沿用島口大開的姿態矩陣與爆發手勢分類，多了橫揮、搖晃、陀螺儀轉動、相對朝向、靜止度、麥克風音量 / 音高（自相關）。
 

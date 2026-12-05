@@ -498,5 +498,40 @@ function pressA(g) { g.button('A'); tick(g); }
   console.log('✓ 8 方向 + 紙娃娃外觀');
 }
 
+// ======================================================================
+// 8. 表情：走路中性、說話可指定、expr 指令、勝利會笑、驗證器抓錯字
+// ======================================================================
+{
+  const g = newGame({ cid: 'expr' }); g.menuPick(0); tick(g);
+  const heroName = () => g.world.party[0].name;
+  const pcExpr = () => g.snapshot().party[0].expr;
+  assert.equal(pcExpr(), 'neutral', '預設是中性臉');
+  // say 帶表情：說話中笑，對話結束回中性
+  g.script = null; g.scriptQueue = []; g.dialog = null; g.titleCard = null; g.prompt = null;
+  g.showDialog(heroName(), '早安！', null, null, 'smile');
+  let snap = g.snapshot(); assert.equal(snap.dialog.expr, 'smile'); assert.equal(snap.party[0].expr, 'smile', '說話者本人也要笑');
+  g.dialog = null; assert.equal(pcExpr(), 'neutral', '對話結束回中性');
+  // 不認得的表情當作沒指定
+  g.showDialog(heroName(), '……', null, null, 'laugh'); assert.equal(g.snapshot().dialog.expr, 'neutral'); g.dialog = null;
+  // expr 指令：限時
+  g.setExpr(heroName(), 'smile', 1); assert.equal(pcExpr(), 'smile');
+  for (let i = 0; i < 70; i++) tick(g);
+  assert.equal(pcExpr(), 'neutral', '限時表情到時回中性');
+  g.setExpr('pc:hero', 'smile'); assert.equal(pcExpr(), 'smile'); g.setExpr('pc:hero', 'neutral'); assert.equal(pcExpr(), 'neutral');
+  // 勝利：隊伍笑 2.5 秒
+  g.demoBattle(); tick(g);
+  for (const e of g.combat.enemies) { e.hp = 0; e.alive = false; }
+  for (let i = 0; i < 5; i++) tick(g);
+  assert.equal(g.snapshot().party[0].expr, 'smile', '打贏要笑');
+  for (let i = 0; i < 200; i++) tick(g);
+  assert.equal(g.snapshot().party[0].expr, 'neutral', '幾秒後回中性');
+  // 驗證器
+  const c = loadContent(); const bad = structuredClone(c);
+  bad.story.scripts.__t = [['say', 'x', 'y', { expr: 'grin' }], ['expr', 'x', 'angry']];
+  const probs = validate(bad);
+  assert.ok(probs.some((p) => p.includes('grin')) && probs.some((p) => p.includes('angry')), '驗證器要抓到不存在的表情');
+  console.log('✓ 表情切換');
+}
+
 fs.rmSync(SAVE_DIR, { recursive: true, force: true });
 console.log('\n全部通過 ✓');

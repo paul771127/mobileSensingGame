@@ -37,6 +37,7 @@
   <section class="panel">
     <h2>零件</h2>
     <div id="slots"></div>
+    <div class="row"><label>表情（預覽）</label><select id="expr"><option value="neutral">neutral（走路預設）</option><option value="smile">smile（說話 / 勝利）</option></select><span></span></div>
     <div class="btns"><button id="rand">🎲 隨機</button><button id="reset">重設</button><button id="copy" class="primary">複製 JSON</button></div>
     <h2>預設角色</h2>
     <div class="presets" id="presets"></div>
@@ -59,6 +60,7 @@
 </main>
 <script type="module">
 import { SLOTS, COLORS, DEFAULT_LOOK, DIR8, normalizeLook, drawFrame, avatarSheet, avatarPortrait, randomLook } from '/rpg/avatar.js';
+let expr = 'neutral';
 const $ = (id) => document.getElementById(id);
 const NAMES = { body: '體型', hair: '髮型', eyes: '眼睛', brows: '眉毛', mouth: '嘴', beard: '鬍子', top: '上衣', bottom: '下身', shoes: '鞋', hat: '帽子', accessory: '配件', weapon: '武器' };
 const COLOR_OF = { body: 'skin', hair: 'hairColor', eyes: 'eyeColor', top: 'topColor', bottom: 'bottomColor', shoes: 'shoesColor', hat: 'hatColor', accessory: 'accColor', weapon: 'weaponColor' };
@@ -99,12 +101,13 @@ let t = 0, sheetCanvas = null, dirty = true;
 function render(rebuildUI = true) { dirty = true; if (rebuildUI) buildUI(); $('json').value = diffJson(); }
 function frame() {
   t += 1 / 60;
-  if (dirty) { sheetCanvas = avatarSheet(look, partImg); const sc = $('sheet').getContext('2d'); sc.clearRect(0, 0, 384, 1024); sc.drawImage(sheetCanvas, 0, 0); const pc = $('portrait').getContext('2d'); pc.drawImage(avatarPortrait(look, 192, partImg), 0, 0); dirty = false; }
+  if (dirty) { sheetCanvas = avatarSheet(look, partImg, undefined, undefined, expr); const sc = $('sheet').getContext('2d'); sc.clearRect(0, 0, 384, 1024); sc.drawImage(sheetCanvas, 0, 0); const pc = $('portrait').getContext('2d'); pc.drawImage(avatarPortrait(look, 192, partImg, expr), 0, 0); dirty = false; }
   const g = $('walk').getContext('2d'); g.clearRect(0, 0, 1120, 260);
   const f = [0, 1, 0, 3][Math.floor(t * 6) % 4];
-  DIR8.forEach((dir, i) => { g.save(); g.translate(20 + i * 138, 20); g.scale(3.2, 3.2); g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(24, 62, 13, 4, 0, 0, 7); g.fill(); drawFrame(g, look, dir, f, partImg); g.restore(); g.fillStyle = '#f3e8d2'; g.font = '13px Noto Serif TC'; g.fillText(dir, 20 + i * 138 + 50, 250); });
+  DIR8.forEach((dir, i) => { g.save(); g.translate(20 + i * 138, 20); g.scale(3.2, 3.2); g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(24, 62, 13, 4, 0, 0, 7); g.fill(); drawFrame(g, look, dir, f, partImg, expr); g.restore(); g.fillStyle = '#f3e8d2'; g.font = '13px Noto Serif TC'; g.fillText(dir, 20 + i * 138 + 50, 250); });
   requestAnimationFrame(frame);
 }
+document.getElementById('expr').onchange = (ev) => { expr = ev.target.value; dirty = true; };
 $('rand').onclick = () => { look = randomLook(); render(); };
 $('reset').onclick = () => { look = { ...DEFAULT_LOOK }; render(); };
 $('copy').onclick = async () => { await navigator.clipboard.writeText($('json').value); $('copy').textContent = '已複製'; setTimeout(() => ($('copy').textContent = '複製 JSON'), 1200); };

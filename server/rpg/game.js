@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadContent, SOLID_TILES, lookOf } from './content.js';
+import { EXPRESSIONS } from '../../public/rpg/avatar.js';
 import { Challenge, CHALLENGES } from './challenge.js';
 import { ScriptRunner, evalCond } from './script.js';
 import { Combat } from './combat.js';
@@ -27,6 +28,7 @@ export class RpgGame {
     this.rng = this.opts.seed != null ? mulberry32(this.opts.seed) : Math.random;
     this.players = { A: this.newPlayer('A'), B: this.newPlayer('B') };
     this.cid = null;
+    this.exprs = new Map();   // 表情：'pc:<id>' / 'npc:<id>' → { expr, until }（until = Infinity 表示直到改回）
     this.combat = new Combat(this);
     this.resetMatch();
   }
@@ -66,6 +68,7 @@ export class RpgGame {
     ], onPick: (i) => { if (i === 0) this.newGame(); else if (i === 1) this.loadGame(); else this.demoBattle(); } };
   }
   newGame() {
+    this.exprs.clear();
     const cfg = this.content.config;
     this.phase = 'world'; this.menu = null; this.music = null;
     this.world = {
@@ -373,9 +376,30 @@ export class RpgGame {
     const next = this.scriptQueue?.shift();
     if (next) this.runInlineScript(next.cmds, next.id);
   }
-  showDialog(speaker, text, portrait = null, choices = null) {
+  showDialog(speaker, text, portrait = null, choices = null, expr = null) {
     const cps = 26;
-    this.dialog = { id: ++this.dialogSeq, speaker, text, portrait: portrait || this.portraitFor(speaker), choices, cursor: 0, at: this.now, readyAt: this.now + Math.min(3.5, text.length / cps), skip: false };
+    this.dialog = { id: ++this.dialogSeq, speaker, text, portrait: portrait || this.portraitFor(speaker), choices, cursor: 0, at: this.now, readyAt: this.now + Math.min(3.5, text.length / cps), skip: false,
+      expr: EXPRESSIONS.includes(expr) ? expr : null, speakerKey: this.speakerKey(speaker) };
+  }
+  // 說話者對應的實體：隊伍成員（依名字）或 NPC（依名字或 id）
+  speakerKey(who) {
+    if (!who) return null;
+    const c = this.world?.party.find((x) => x.name === who || x.id === who); if (c) return `pc:${c.id}`;
+    const n = this.npcs?.find((x) => (x.def.name || '') === who || x.id === who); if (n) return `npc:${n.id}`;
+    return null;
+  }
+  // 表情：說話中那一句的表情優先，其次是 expr 指令 / 勝利設定的表情，沒有就是中性（走路的預設）
+  setExpr(who, expr, seconds = null) {
+    const key = who.includes(':') ? who : this.speakerKey(who); if (!key) return false;
+    if (!expr || expr === 'neutral') this.exprs.delete(key);
+    else if (EXPRESSIONS.includes(expr)) this.exprs.set(key, { expr, until: seconds > 0 ? this.now + seconds : Infinity });
+    return true;
+  }
+  exprOf(key) {
+    const d = this.dialog; if (d?.expr && d.speakerKey === key) return d.expr;
+    const e = this.exprs.get(key); if (!e) return 'neutral';
+    if (e.until <= this.now) { this.exprs.delete(key); return 'neutral'; }
+    return e.expr;
   }
   portraitFor(speaker) {
     if (!speaker) return null;
@@ -665,15 +689,15 @@ export class RpgGame {
       fade: r2(this.fadeAlpha()), fx: this.fx, log: this.logs.slice(-6),
       map: null, hero: null, party: [], npcs: [], objects: [], hud: null, enemies: [], projectiles: [], combat: null, encounter: null, skills: [],
     };
-    if (this.dialog) { const d = this.dialog; s.dialog = { id: d.id, speaker: d.speaker, text: d.text, portrait: d.portrait, look: this.lookForPortrait(d.portrait), choices: d.choices, cursor: d.cursor, at: r2(d.at), ready: this.now >= d.readyAt || d.skip }; }
+    if (this.dialog) { const d = this.dialog; s.dialog = { id: d.id, speaker: d.speaker, text: d.text, portrait: d.portrait, look: this.lookForPortrait(d.portrait), expr: d.expr || (d.speakerKey ? this.exprOf(d.speakerKey) : 'neutral'), choices: d.choices, cursor: d.cursor, at: r2(d.at), ready: this.now >= d.readyAt || d.skip }; }
     if (this.challenge) s.challenge = { ...this.challenge.view(), doneAt: this.challenge.doneAt == null ? null : r2(this.challenge.doneAt) };
     if (w) {
       const m = this.map(), pos = this.partyPositions();
       s.map = { id: m.id, rev: this.mapRev, name: this.template(m.name || m.id), theme: m.theme || 'field', w: m.w, h: m.h };
       s.hero = { x: r3(w.hero.x), y: r3(w.hero.y), facing: w.hero.facing, moving: w.hero.moving, anim: r2(w.hero.anim) };
-      s.party = w.party.map((c, i) => ({ id: c.id, name: c.name, title: c.title, sprite: c.sprite, portrait: c.portrait, look: c.look || lookOf(this.content, this.content.characters[c.id], c.id), lv: c.lv, hp: c.hp, maxHp: c.maxHp, mp: c.mp, maxMp: c.maxMp, alive: c.alive, exp: c.exp, next: this.expToNext(c.lv), buffs: Object.keys(c.buffs).filter((k) => c.buffs[k].until > this.now),
+      s.party = w.party.map((c, i) => ({ id: c.id, name: c.name, title: c.title, sprite: c.sprite, portrait: c.portrait, look: c.look || lookOf(this.content, this.content.characters[c.id], c.id), expr: this.exprOf(`pc:${c.id}`), lv: c.lv, hp: c.hp, maxHp: c.maxHp, mp: c.mp, maxMp: c.maxMp, alive: c.alive, exp: c.exp, next: this.expToNext(c.lv), buffs: Object.keys(c.buffs).filter((k) => c.buffs[k].until > this.now),
         x: r3(pos[i].x), y: r3(pos[i].y), facing: pos[i].facing, moving: pos[i].moving }));
-      s.npcs = this.visibleNpcs().map((n) => { const [x, y] = this.npcPos(n); return { id: n.id, name: n.def.name || '', sprite: n.def.sprite || 'villager', look: this.npcLook(n), x: r3(x + 0.5), y: r3(y + 0.5), facing: n.facing, moving: !!n.move, emote: n.emote && n.emote.until > this.now ? n.emote.mark : null }; });
+      s.npcs = this.visibleNpcs().map((n) => { const [x, y] = this.npcPos(n); return { id: n.id, name: n.def.name || '', sprite: n.def.sprite || 'villager', look: this.npcLook(n), expr: this.exprOf(`npc:${n.id}`), x: r3(x + 0.5), y: r3(y + 0.5), facing: n.facing, moving: !!n.move, emote: n.emote && n.emote.until > this.now ? n.emote.mark : null }; });
       s.objects = this.visibleObjects().map((o) => ({ id: o.id, kind: o.kind, sprite: o.sprite || o.kind, x: o.x + 0.5, y: o.y + 0.5, opened: o.kind === 'chest' && w.opened.includes(o.id) }));
       s.hud = { gold: w.gold, mapName: s.map.name, chapter: w.flags.chapter || 0, age: w.flags.age ?? null, playTime: Math.floor(w.playTime), steps: Math.floor(w.steps), demo: this.demo, wild: !!(m.spawns?.length) };
       const cv = this.combat.view();

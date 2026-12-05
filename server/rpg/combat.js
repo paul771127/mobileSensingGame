@@ -142,7 +142,7 @@ export class Combat {
     // 遭遇結束
     if (this.encounter) {
       const left = this.enemies.filter((e) => e.alive && e.encounterId === this.encounter.id).length;
-      if (left === 0) { const enc = this.encounter; this.encounter = null; g.world.flags.battlesWon = (g.world.flags.battlesWon || 0) + 1; g.pushFx('victory'); g.pushLog('勝利！'); enc.cb?.('win'); }
+      if (left === 0) { const enc = this.encounter; this.encounter = null; g.world.flags.battlesWon = (g.world.flags.battlesWon || 0) + 1; g.pushFx('victory'); g.pushLog('勝利！'); for (const c of g.world.party) if (c.alive) g.setExpr(`pc:${c.id}`, 'smile', 2.5); enc.cb?.('win'); }
     }
   }
 

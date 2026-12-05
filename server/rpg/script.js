@@ -39,7 +39,8 @@ export class ScriptRunner {
     const g = this.game;
     const [op, a, b, c] = cmd;
     switch (op) {
-      case 'say': g.showDialog(this.text(a), this.text(b), c?.portrait); this.waiting = { kind: 'say' }; break;
+      case 'say': g.showDialog(this.text(a), this.text(b), c?.portrait, null, c?.expr); this.waiting = { kind: 'say' }; break;
+      case 'expr': g.setExpr(this.text(a), b, c); break;   // ["expr", 說話者名 / NPC id, "smile" | "neutral", 秒數（省略 = 直到改回）]
       case 'choice': {
         const items = (b || []).map((ch) => ({ text: this.text(ch.text), sub: ch.sub ? this.text(ch.sub) : '' }));
         g.showDialog('', this.text(a), null, items);

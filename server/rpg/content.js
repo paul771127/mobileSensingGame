@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DIRS } from './dir.js';
-import { SLOTS, DEFAULT_LOOK } from '../../public/rpg/avatar.js';
+import { SLOTS, DEFAULT_LOOK, EXPRESSIONS } from '../../public/rpg/avatar.js';
 
 export const CONTENT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'content');
 
@@ -116,6 +116,8 @@ export function validate(c) {
       else if (op === 'join' || op === 'leave') need(c.characters[a], `${where}: 角色 ${a} 不存在`);
       else if (op === 'warp') need(c.maps[a], `${where}: 地圖 ${a} 不存在`);
       else if (op === 'shop') need(c.shops[a], `${where}: 商店 ${a} 不存在`);
+      else if (op === 'say' && d?.expr) need(EXPRESSIONS.includes(d.expr), `${where}: say 的表情 ${d.expr} 不存在（可用：${EXPRESSIONS.join(' ')}）`);
+      else if (op === 'expr') need(EXPRESSIONS.includes(b), `${where}: expr 表情 ${b} 不存在（可用：${EXPRESSIONS.join(' ')}）`);
       else if (op === 'call') need(scripts[a], `${where}: 腳本 ${a} 不存在`);
     }
   };

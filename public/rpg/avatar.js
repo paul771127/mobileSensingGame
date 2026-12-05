@@ -24,6 +24,8 @@ export const SLOTS = {
   accessory: ['none', 'scarf', 'cape', 'glasses', 'earrings', 'bag', 'belt', 'necklace'],
   weapon: ['none', 'sword', 'staff', 'spear', 'dagger', 'bow', 'axe', 'wand'],
 };
+// 表情：neutral 是走路的預設（閉嘴無表情）；其他表情用 face/<眼睛款式>_<表情>.png，沒有圖就退回中性臉
+export const EXPRESSIONS = ['neutral', 'smile'];
 export const COLORS = ['skin', 'hairColor', 'eyeColor', 'topColor', 'topAccent', 'bottomColor', 'shoesColor', 'hatColor', 'accColor', 'weaponColor'];
 export const DEFAULT_LOOK = {
   body: 'child', skin: '#f7dcc2', hair: 'short', hairColor: '#4a3328', eyes: 'round', eyeColor: '#3a2a3a', brows: 'normal', mouth: 'smile', beard: 'none',
@@ -238,13 +240,17 @@ export const LAYERS = Object.keys(PART_KEY);
 
 // 畫一格（邏輯座標 48×64，呼叫端自行 scale / translate）
 // partImg(layer, variant) 回傳 HTMLImageElement（4 欄 × 8 列的零件圖）或 null
-export function drawFrame(g, look, dir, frame, partImg = null) {
-  const L = normalizeLook(look), R = rig(L, dir, frame);
+export function drawFrame(g, look, dir, frame, partImg = null, expr = 'neutral') {
+  const smile = expr === 'smile';
+  // 佔位臉：中性照 look 的 mouth / eyes 畫；笑 = 張口 + 瞇眼
+  const L = normalizeLook(smile ? { ...look, mouth: 'open', eyes: look?.eyes === 'dot' ? 'dot' : 'happy' } : look);
+  const baseEyes = normalizeLook(look).eyes, R = rig(L, dir, frame);
   g.save(); g.lineWidth = 1.2; g.strokeStyle = INK; g.lineJoin = 'round'; g.lineCap = 'round';
   for (const [slot, fn] of layers(R, L)) {
-    const variant = L[PART_KEY[slot]];
+    const variant = slot === 'face' ? baseEyes : L[PART_KEY[slot]];
     if (variant === 'none' && slot !== 'bottom') continue;
-    const img = partImg && partImg(slot, variant);
+    // 臉部 PNG：先找表情版（face/round_smile.png），沒有就用中性版
+    const img = partImg && ((slot === 'face' && expr !== 'neutral' && partImg(slot, `${variant}_${expr}`)) || partImg(slot, variant));
     if (img) { const cw = img.width / FRAMES, ch = img.height / DIR8.length; g.drawImage(img, frame * cw, DIR_ROW[dir] * ch, cw, ch, 0, 0, 48, 64); }
     else fn(g);
   }
@@ -252,18 +258,18 @@ export function drawFrame(g, look, dir, frame, partImg = null) {
 }
 
 // 合成整張行走圖：4 欄 × 8 列
-export function avatarSheet(look, partImg = null, fw = FW, fh = FH) {
+export function avatarSheet(look, partImg = null, fw = FW, fh = FH, expr = 'neutral') {
   const c = document.createElement('canvas'); c.width = fw * FRAMES; c.height = fh * DIR8.length; const g = c.getContext('2d');
-  for (const dir of DIR8) for (let f = 0; f < FRAMES; f++) { g.save(); g.translate(f * fw, DIR_ROW[dir] * fh); g.scale(fw / 48, fh / 64); drawFrame(g, look, dir, f, partImg); g.restore(); }
+  for (const dir of DIR8) for (let f = 0; f < FRAMES; f++) { g.save(); g.translate(f * fw, DIR_ROW[dir] * fh); g.scale(fw / 48, fh / 64); drawFrame(g, look, dir, f, partImg, expr); g.restore(); }
   return c;
 }
 
 // 頭像：正面站姿放大取上半身
-export function avatarPortrait(look, size = 192, partImg = null) {
+export function avatarPortrait(look, size = 192, partImg = null, expr = 'neutral') {
   const c = document.createElement('canvas'); c.width = size; c.height = size; const g = c.getContext('2d');
   const gr = g.createLinearGradient(0, 0, 0, size); gr.addColorStop(0, '#3a2e3e'); gr.addColorStop(1, '#1d1724'); g.fillStyle = gr; g.fillRect(0, 0, size, size);
   const L = normalizeLook(look), B = BODY[L.body] || BODY.child, k = size / 48 * 1.35;
-  g.save(); g.translate(size / 2 - 24 * k, size * 0.56 - B.headY * k); g.scale(k, k); drawFrame(g, { ...L, weapon: 'none' }, 'down', 0, partImg); g.restore();
+  g.save(); g.translate(size / 2 - 24 * k, size * 0.56 - B.headY * k); g.scale(k, k); drawFrame(g, { ...L, weapon: 'none' }, 'down', 0, partImg, expr); g.restore();
   return c;
 }
 
