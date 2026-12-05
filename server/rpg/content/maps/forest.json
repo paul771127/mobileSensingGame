@@ -1,0 +1,139 @@
+{
+  "id": "forest",
+  "name": "迷霧森林",
+  "theme": "forest",
+  "music": "forest",
+  "_legend": "f 鬼火(不可走，吹熄後變地面) # 岩石 b 吊橋 ~ 河水",
+  "tiles": [
+    "TTTTTTTTTTTTTTTTTTTTTTTT",
+    "TTTTTTTT.......TTTTTTTTT",
+    "TTTTTTTT...*...TTTTTTTTT",
+    "TTTTTTTT.......TTTTTTTTT",
+    "TTTTTTTTTTT#TTTTTTTTTTTT",
+    "TTTTT.........TTTTTTTTTT",
+    "TTTTTT.TTTTTTTTTTTTTTTTT",
+    "TTTT~~b~~TTTTTTTTTTTTTTT",
+    "TTTT~~b~~TTTTTTTTTTTTTTT",
+    "TTTT~~b~~TTTTTTTTTTTTTTT",
+    "TTTT~~b~~TTTTTTTTTTTTTTT",
+    "TTTTTT.TTTTTTTTTTTTTTTTT",
+    "TTTTT..............f...=",
+    "TTTTT.TTTTTTTTT.TTTTTTTT",
+    "TTTT...TTTTTTT...TTTTTTT",
+    "TTTTTTTTTTTTTTTTTTTTTTTT"
+  ],
+  "spawn": {
+    "x": 22,
+    "y": 12
+  },
+  "objects": [
+    {
+      "id": "wisp",
+      "kind": "gate",
+      "sprite": "wisp",
+      "x": 19,
+      "y": 12,
+      "script": "forest_wisp",
+      "cond": "!wisp_out"
+    },
+    {
+      "id": "golem_door",
+      "kind": "gate",
+      "sprite": "golem_door",
+      "x": 11,
+      "y": 4,
+      "script": "forest_golem",
+      "cond": "!golem_open"
+    },
+    {
+      "id": "chest_forest1",
+      "kind": "chest",
+      "x": 4,
+      "y": 14,
+      "item": "herb",
+      "qty": 2
+    },
+    {
+      "id": "chest_forest2",
+      "kind": "chest",
+      "x": 16,
+      "y": 14,
+      "item": "ether",
+      "qty": 1
+    }
+  ],
+  "overrides": [
+    {
+      "flag": "wisp_out",
+      "x": 19,
+      "y": 12,
+      "tile": "."
+    },
+    {
+      "flag": "golem_open",
+      "x": 11,
+      "y": 4,
+      "tile": "."
+    }
+  ],
+  "triggers": [
+    {
+      "id": "bridge",
+      "x": 6,
+      "y": 11,
+      "w": 1,
+      "h": 1,
+      "script": "forest_bridge",
+      "cond": "!bridge_done"
+    },
+    {
+      "id": "boss",
+      "x": 8,
+      "y": 2,
+      "w": 7,
+      "h": 1,
+      "script": "forest_boss",
+      "cond": "!boss_wolf",
+      "once": false
+    }
+  ],
+  "portals": [
+    {
+      "x": 23,
+      "y": 12,
+      "to": "field",
+      "tx": 1,
+      "ty": 12
+    }
+  ],
+  "spawns": [
+    {
+      "enemy": "wolf",
+      "x": 10,
+      "y": 12,
+      "r": 2.5,
+      "respawn": 35
+    },
+    {
+      "enemy": "bat",
+      "x": 12,
+      "y": 5,
+      "r": 2,
+      "respawn": 30
+    },
+    {
+      "enemy": "bat",
+      "x": 9,
+      "y": 5,
+      "r": 2,
+      "respawn": 30
+    },
+    {
+      "enemy": "goblin",
+      "x": 5,
+      "y": 14,
+      "r": 1.5,
+      "respawn": 40
+    }
+  ]
+}

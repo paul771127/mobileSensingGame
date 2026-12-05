@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>體感 RPG - 手機</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  :root { --ink: #1a1a2e; --paper: #f7f3ea; --red: #e23c3c; --gold: #ffd23f; }
+  html, body { overflow: hidden; height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .screen { display: none; }
+  .screen.on { display: flex; }
+  #join, #calibScreen { flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 100vh; padding: 22px; text-align: center; }
+  #play { flex-direction: column; height: 100vh; height: 100dvh; }
+  #top { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; font-size: 13px; color: var(--muted); }
+  #main { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 6px 14px; transition: background .12s; }
+  #look { font-size: 20px; font-weight: 900; line-height: 1.2; text-align: center; min-height: 26px; }
+  #look small { display: block; font-size: 13px; color: var(--muted); font-weight: 500; margin-top: 4px; }
+  #panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .item { padding: 12px 14px; border-radius: 14px; border: 3px solid rgba(255,255,255,.12); background: rgba(22,32,66,.95); color: #fff; font-size: 17px; text-align: left; }
+  .item b { font-size: 18px; } .item small { display: block; opacity: .75; margin-top: 2px; font-size: 12px; }
+  .item.on { border-color: var(--gold); background: rgba(70,60,20,.95); }
+  .item[disabled] { opacity: .4; }
+  .ptitle { font-size: 15px; color: var(--muted); text-align: center; }
+  #chBox { display: none; flex-direction: column; align-items: center; gap: 10px; padding: 10px; border-radius: 18px; background: rgba(226,60,60,.15); border: 2px solid rgba(226,60,60,.5); }
+  #chLabel { font-size: 24px; font-weight: 900; } #chHint { font-size: 13px; color: var(--muted); text-align: center; }
+  #chBtn { width: 100%; padding: 26px; font-size: 30px; font-weight: 900; border-radius: 22px; background: var(--red); color: #fff; border: 0; box-shadow: 0 8px 0 #8a1f1f; }
+  #chBtn:active { transform: translateY(6px); box-shadow: 0 2px 0 #8a1f1f; }
+  .meter { width: 100%; height: 18px; border-radius: 9px; background: #1b2242; overflow: hidden; border: 1px solid #2a3560; }
+  .meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #3aa0ff, #d9ff4a, #ff5f6d); transition: width .08s; }
+  #micBox { display: none; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  #micBox .meter { flex: 1; height: 10px; }
+  #nameBox { display: none; flex-direction: column; gap: 8px; align-items: stretch; }
+  #nameBox input { font-size: 22px; padding: 12px; border-radius: 12px; border: 2px solid #2a3560; background: #0f1530; color: #fff; text-align: center; }
+  #tiltRow { display: flex; align-items: center; justify-content: center; gap: 14px; }
+  #tilt { width: 64px; height: 64px; flex: none; border-radius: 50%; border: 2px solid #2a3560; position: relative; background: radial-gradient(circle, #1b2242 0 38%, transparent 40%); }
+  #tilt i { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); left: 50%; top: 50%; transform: translate(-50%, -50%); transition: transform .05s linear; }
+  #gest { font-size: 18px; font-weight: 800; min-height: 24px; color: var(--gold); }
+  #pad { flex: none; display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 10px; padding: 8px 14px 10px; }
+  .pbtn { padding: 18px 8px; font-size: 20px; font-weight: 900; border-radius: 18px; border: 0; color: #111; }
+  #btnA { background: var(--gold); box-shadow: 0 6px 0 #a3831a; font-size: 26px; } #btnB { background: #ff5f6d; box-shadow: 0 6px 0 #a33642; color: #fff; } #btnM { background: #3aa0ff; box-shadow: 0 6px 0 #1f5a94; color: #fff; }
+  .pbtn:active { transform: translateY(5px); box-shadow: none !important; }
+  .pbtn small { display: block; font-size: 11px; font-weight: 500; opacity: .8; }
+  #settings { flex: none; display: none; gap: 6px; padding: 0 14px 12px; flex-wrap: wrap; justify-content: center; }
+  #settings .btn { padding: 8px 10px; font-size: 12px; }
+  #settings.on { display: flex; }
+  #debug { font-size: 10px; color: #667; font-family: ui-monospace, monospace; white-space: pre; opacity: .75; text-align: center; min-height: 24px; }
+  .flash-A { background: rgba(255,210,63,.22) !important; } .flash-B { background: rgba(255,95,109,.22) !important; } .flash-g { background: rgba(217,255,74,.22) !important; }
+  .pose { width: 110px; height: 110px; }
+  #quick { display: none; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .qbtn { padding: 8px 10px; border-radius: 12px; border: 2px solid rgba(232,195,90,.5); background: rgba(40,32,20,.9); color: #fff; text-align: left; }
+  .qbtn b { font-size: 15px; display: block; } .qbtn small { font-size: 11px; opacity: .8; }
+  .qbtn.cd { opacity: .4; } .qbtn.item { border-color: rgba(138,216,255,.5); background: rgba(20,36,60,.9); }
+  #hpRow { display: none; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  #hpRow .meter { flex: 1; height: 8px; } #hpBar i { background: linear-gradient(90deg, #d9b24a, #f0d070); } #mpBar i { background: linear-gradient(90deg, #3f8fd8, #8ad8ff); }
+</style>
+</head>
+<body>
+
+<section id="join" class="screen on">
+  <h1 style="margin:0">⚔️ 體感 RPG</h1>
+  <p class="muted">輸入電腦畫面上的房號，或掃 QR code</p>
+  <input id="room" class="code" maxlength="4" placeholder="ABCD" autocomplete="off" autocapitalize="characters">
+  <label class="muted" style="font-size:14px;display:flex;gap:8px;align-items:center"><input id="micOpt" type="checkbox" checked> 開啟麥克風（吶喊 / 吹氣 / 哼唱的技能需要）</label>
+  <button id="go" class="btn">加入並開啟感測器</button>
+  <p id="joinMsg" class="muted" style="min-height:20px;font-size:14px"></p>
+</section>
+
+<section id="calibScreen" class="screen">
+  <h2 style="margin:0">📱 持握校正</h2>
+  <svg class="pose" viewBox="0 0 120 120" fill="none" stroke="#9aa3c7" stroke-width="4" stroke-linecap="round">
+    <rect x="42" y="30" width="36" height="66" rx="7" transform="rotate(-25 60 63)" stroke="#ffd23f"/>
+    <path d="M30 100 q30 -10 60 0" />
+  </svg>
+  <p style="max-width:320px;margin:0">像拿遙控器一樣<b>自然握著手機</b>，螢幕微微朝自己，<b>正對電腦螢幕</b>，保持不動後按下方按鈕。這個姿勢是「站著不動」與「面向北方」的基準。</p>
+  <p id="calibLive" class="muted" style="font-size:14px;min-height:20px">等待姿態感測器…</p>
+  <button id="calibDone" class="btn" disabled>完成校正</button>
+  <p class="muted" style="font-size:13px;max-width:320px">之後：<b>前後左右傾斜</b>走路與選選單、<b>向前短推</b>刺擊、<b>橫向揮</b>斬擊、<b>上抬</b>格擋、<b>對著手機喊 / 哼唱</b>、<b>原地轉一圈</b>、<b>靜止不動</b>、<b>搖晃</b>各自發動技能，<b>按住 B 轉身</b>瞄準遠程技。</p>
+</section>
+
+<section id="play" class="screen">
+  <div id="top">
+    <span id="roomLabel"></span>
+    <span id="conn">連線中…</span>
+    <span><button id="gear" class="btn secondary" style="padding:5px 9px;font-size:12px">⚙</button> <button id="leave" class="btn secondary" style="padding:5px 9px;font-size:12px">離開</button></span>
+  </div>
+  <div id="main">
+    <div id="look">請看電腦螢幕<small>傾斜走路 · 向前刺攻擊 / 調查 · 上抬格擋 · M 選單</small></div>
+    <div id="panel">
+      <div id="chBox">
+        <div id="chLabel"></div>
+        <div id="chHint"></div>
+        <div class="meter" id="chMeter"><i></i></div>
+        <button id="chBtn">刺！</button>
+      </div>
+      <div id="nameBox">
+        <div class="ptitle" id="namePrompt">請輸入名字</div>
+        <input id="nameIn" maxlength="8" placeholder="最多 8 個字" autocomplete="off">
+        <button id="nameOk" class="btn">決定</button>
+      </div>
+      <div class="ptitle" id="listTitle" style="display:none"></div>
+      <div class="list" id="list"></div>
+      <div id="hpRow"><span id="hpTxt"></span><div class="meter" id="hpBar"><i></i></div><div class="meter" id="mpBar"><i></i></div></div>
+      <div id="quick"></div>
+    </div>
+    <div id="micBox">🎤 <div class="meter" id="micMeter"><i></i></div><span id="micTxt"></span></div>
+    <div id="tiltRow"><div id="tilt"><i></i></div><div id="gest"></div></div>
+    <div id="debug"></div>
+  </div>
+  <div id="pad">
+    <button id="btnB" class="pbtn">B<small>格擋 / 按住瞄準</small></button>
+    <button id="btnM" class="pbtn">M<small>選單</small></button>
+    <button id="btnA" class="pbtn">A<small>確定 / 調查 / 刺</small></button>
+  </div>
+  <div id="settings">
+    <button id="calib" class="btn secondary">重新校正持握</button>
+    <button id="sens" class="btn secondary">手勢靈敏度：中</button>
+    <button id="flipY" class="btn secondary">前後反轉：關</button>
+    <button id="flipX" class="btn secondary">左右反轉：關</button>
+    <button id="vib" class="btn secondary">震動：開</button>
+    <button id="micBtn" class="btn secondary">麥克風：關</button>
+    <button id="dbg" class="btn secondary">除錯數值：關</button>
+  </div>
+</section>
+<script type="module" src="/rpg/controller.js"></script>
+</body>
+</html>

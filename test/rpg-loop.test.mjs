@@ -1,0 +1,420 @@
+// 手機體感 RPG 無頭模擬測試：用腳本玩家把佔位劇情從誕生玩到打倒魔王。
+//   誕生（喊叫）→ 取名 → 五歲走到門口 → 十歲刺三下 → 村長任務 → 存檔 → 平原（野外敵人即時戰鬥）→ 森林（吹熄鬼火、過吊橋、叫醒石像）
+//   → 狼王 → 交付月光草 → 港町 → 米娜加入 → 城堡（影之騎士、星圖門、魔王）→ 結局
+// 戰鬥是 ARPG 即時制：腳本玩家看到敵人蓄力就格擋 / 走開，空檔向前刺；血低喝藥。
+// 另外驗證：存檔 / 讀檔、全滅後復活、挑戰判定、試玩戰鬥。執行：node test/rpg-loop.test.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { RpgGame } from '../server/rpg/game.js';
+import { Challenge } from '../server/rpg/challenge.js';
+
+const DT = 1 / 60;
+const SAVE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rpg-test-'));
+const VERBOSE = !!process.env.VERBOSE;
+let frames = 0;
+function tick(g, n = 1) { for (let i = 0; i < n; i++) { g.update(DT); frames++; if (frames > 60 * 60 * 60) throw new Error('模擬超過一小時，可能卡住'); } }
+function seconds(g, s) { tick(g, Math.round(s / DT)); }
+const log = (...a) => { if (VERBOSE) console.log(...a); };
+
+function newGame(opts = {}) {
+  const g = new RpgGame({ saveDir: SAVE_DIR, seed: 7, ...opts });
+  g.setConnected('A', true, '測試', true);
+  g.setClient('A', opts.cid || 'tester');
+  return g;
+}
+
+// ---------- 自動回應挑戰 ----------
+const seen = new Set();   // 出現過的挑戰種類
+function autoChallenge(g, quality = 'good') {
+  const ch = g.challenge; if (!ch) return;
+  seen.add(ch.kind);
+  if (ch.done) return;
+  if (quality === 'bad') return; // 什麼都不做，等超時
+  switch (ch.kind) {
+    case 'thrust': case 'swing':
+      if (ch.target > 1) { if (!ch._lastAt || ch.t - ch._lastAt > 0.25) { ch._lastAt = ch.t; g.gesture(ch.kind, 0.8); } }
+      else if (ch.hitAt == null || ch.t >= ch.hitAt - DT / 2) g.gesture(ch.kind, 0.95);
+      break;
+    case 'raise': g.gesture('raise', 0.8); break;
+    case 'dodge': g.setMove('A', ch.dir === 'left' ? -1 : ch.dir === 'right' ? 1 : 0, ch.dir === 'up' ? -1 : ch.dir === 'down' ? 1 : 0); break;
+    case 'shout': g.mic(0.95); break;
+    case 'chant': case 'blow': g.mic(0.6); break;
+    case 'pitch': g.mic(0.6, 420); break;
+    case 'spin': g.spin(150); break;
+    case 'aim': g.heading(ch.targetDeg); break;
+    case 'shake': g.gesture('shake'); break;
+    case 'steady': g.still(1); g.setMove('A', 0, 0); break;
+    case 'tiltseq': { const d = ch.seq[ch.seqIdx]; const t = Math.floor(ch.t * 10) % 2; if (t) g.setMove('A', d === 'left' ? -1 : d === 'right' ? 1 : 0, d === 'up' ? -1 : d === 'down' ? 1 : 0); else g.setMove('A', 0, 0); break; }
+    case 'mash': g.button('A'); break;
+  }
+}
+
+// 處理所有「擋住玩家」的狀態：對話、標題卡、挑戰、戰鬥、淡出；回傳 true 表示有處理
+function handleInterrupts(g, quality = 'good') {
+  if (g.challenge) { autoChallenge(g, quality); tick(g); return true; }
+  if (g.prompt?.kind === 'name') { g.ui('name', null, '小勇'); tick(g); return true; }
+  if (g.titleCard) { if (g.titleCard.t > 0.6) g.button('A'); tick(g); return true; }
+  if (g.dialog) {
+    if (g.dialog.choices) { g.ui('pick', g.dialog._pick ?? 0); tick(g); return true; }
+    if (g.phase !== 'world') throw new Error(`非 world 卻有對話：phase=${g.phase} speaker=${g.dialog.speaker} text=${g.dialog.text} script=${g.script?.id} waiting=${g.script?.waiting?.kind}`);
+    g.button('A'); tick(g); return true;
+  }
+  if (g.menu) return false;                 // 選單（商店等）由測試自己操作
+  if (g.phase === 'world' && !g.paused() && fightTick(g, quality)) return true;
+  if (g.fade || g.script) { tick(g); return true; }
+  return false;
+}
+function settle(g, quality = 'good', maxSec = 120) {
+  let t = 0;
+  while (handleInterrupts(g, quality)) { t += DT; if (t > maxSec) throw new Error(`settle 超時：phase=${g.phase} script=${!!g.script} enc=${!!g.combat.encounter} threats=${threats(g).map((e) => `${e.id}@${e.x.toFixed(1)},${e.y.toFixed(1)} ${e.state} t=${e.t?.toFixed(2)} mv=${e.move?.type}/${e.move?.windup ?? e.windup} hero=${g.world.hero.x.toFixed(1)},${g.world.hero.y.toFixed(1)} mv=${JSON.stringify(g.input.move)}`)} hp=${g.world?.party.map((c) => c.hp)} challenge=${g.challenge?.kind} dialog=${g.dialog?.text}`); }
+  g.setMove('A', 0, 0);
+}
+
+// ---------- 即時戰鬥的腳本玩家 ----------
+// 威脅：遭遇戰的敵人，或已經靠近到會追過來的野外敵人
+function threats(g) {
+  if (!g.world) return [];
+  const h = g.world.hero;
+  const from = [Math.floor(h.x), Math.floor(h.y)];
+  // 野外敵人：靠得夠近、而且走得到（隔著牆 / 水的不算，真人會直接走開）
+  return g.combat.enemies.filter((e) => e.alive && (e.encounterId || (Math.hypot(e.x - h.x, e.y - h.y) < e.aggro + 0.6 && bfs(g, from, [Math.floor(e.x), Math.floor(e.y)]))));
+}
+const fights = { kills: 0, guards: 0, dodges: 0, potions: 0, skills: 0 };
+function fightTick(g, quality) {
+  const ts = threats(g); if (!ts.length) return false;
+  const h = g.world.hero, hero = g.world.party[0], H = g.combat.hero;
+  if (quality === 'bad') { g.setMove('A', 0, 0); tick(g); return true; }       // 呆站著挨打
+  if (hero.hp < hero.maxHp * 0.4) { const it = ['potion', 'herb'].find((id) => g.itemCount(id) > 0); if (it && g.useItem(it, 0)) fights.potions++; }
+  ts.sort((a, b) => Math.hypot(a.x - h.x, a.y - h.y) - Math.hypot(b.x - h.x, b.y - h.y));
+  const danger = ts.find((e) => (e.state === 'windup' && Math.hypot(e.x - h.x, e.y - h.y) < (e.move.type === 'slam' ? e.move.radius + 0.6 : 3.2)) || e.state === 'act');
+  if (danger) {
+    const md = danger.move, dx = h.x - danger.x, dy = h.y - danger.y, d = Math.hypot(dx, dy) || 1;
+    if (md.type === 'strike' || md.type === 'projectile') {       // 直擊：快出手時才舉起格擋（完美格擋）
+      g.setMove('A', 0, 0);
+      if (danger.t >= (md.windup ?? danger.windup) - 0.22 && H.guardT <= 0) { g.gesture('raise', 0.8); fights.guards++; }
+    } else { g.setMove('A', dx / d, dy / d); fights.dodges++; }    // 範圍 / 衝撞：往反方向走開
+    tick(g); return true;
+  }
+  const e = ts[0]; let dx = e.x - h.x, dy = e.y - h.y, d = Math.hypot(dx, dy) || 1;
+  if (d > 1.15) {
+    // 不在隔壁格：照 BFS 一格一格走過去（直線容易被樹角卡住）
+    const path = bfs(g, [Math.floor(h.x), Math.floor(h.y)], [Math.floor(e.x), Math.floor(e.y)]);
+    if (path && path.length > 2) { dx = path[1][0] + 0.5 - h.x; dy = path[1][1] + 0.5 - h.y; d = Math.hypot(dx, dy) || 1; }
+    g.setMove('A', dx / d, dy / d);
+  }
+  else {
+    g.setMove('A', 0, 0);
+    if (hero.skills.includes('fireball') && hero.mp >= 4 && g.combat.view().skills.find((s) => s.id === 'fireball')?.ready) { g.button('B'); g.heading(Math.atan2(dx, -dy) * 180 / Math.PI); g.button('B', false); fights.skills++; }
+    else if (H.attackCd <= 0 && !H.attack) g.gesture('thrust', 0.95);
+  }
+  tick(g); return true;
+}
+function killAll(g, maxSec = 120) { let t = 0; while (threats(g).length || g.combat.encounter) { if (!handleInterrupts(g)) tick(g); t += DT; if (t > maxSec) throw new Error('killAll 超時'); } }
+
+// ---------- 走路 ----------
+function bfs(g, from, to) {
+  const m = g.map();
+  const key = (c, r) => `${c},${r}`;
+  const prev = new Map([[key(...from), null]]);
+  const q = [from];
+  while (q.length) {
+    const [c, r] = q.shift();
+    if (c === to[0] && r === to[1]) break;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nc = c + dx, nr = r + dy;
+      if (nc < 0 || nr < 0 || nc >= m.w || nr >= m.h || prev.has(key(nc, nr))) continue;
+      if (g.blockedAt(nc, nr, { ignoreHero: true }) && !(nc === to[0] && nr === to[1])) continue;
+      prev.set(key(nc, nr), [c, r]); q.push([nc, nr]);
+    }
+  }
+  if (!prev.has(key(...to))) return null;
+  const path = []; let cur = to;
+  while (cur) { path.unshift(cur); cur = prev.get(key(...cur)); }
+  return path;
+}
+// 走到格子 (c, r) 中心。途中的遭遇 / 觸發會自動處理；若觸發把人傳走就回傳 false
+function walkTo(g, c, r, maxSec = 90) {
+  let t = 0;
+  const mapStart = g.world.mapId;
+  for (;;) {
+    settle(g);
+    if (!g.world) throw new Error(`world 消失：phase=${g.phase} menu=${g.menu?.kind} logs=${g.logs.slice(-8).map((l) => l.text).join(" / ")}`);
+    if (g.world.mapId !== mapStart || g.phase !== "world") { g.setMove("A", 0, 0); return false; }
+    const h = g.world.hero;
+    const from = [Math.floor(h.x), Math.floor(h.y)];
+    if (from[0] === c && from[1] === r && Math.hypot(h.x - c - 0.5, h.y - r - 0.5) < 0.15) { g.setMove('A', 0, 0); tick(g); return true; }
+    const path = bfs(g, from, [c, r]);
+    assert.ok(path, `從 ${from} 走不到 (${c},${r})（地圖 ${g.world.mapId}）`);
+    const next = path.length > 1 ? path[1] : path[0];
+    const tx = next[0] + 0.5, ty = next[1] + 0.5;
+    const dx = tx - h.x, dy = ty - h.y, d = Math.hypot(dx, dy) || 1;
+    const k = Math.min(1, d / 0.3);
+    const mapBefore = g.world.mapId;
+    g.setMove('A', dx / d * k, dy / d * k);
+    tick(g);
+    t += DT;
+    if (g.world.mapId !== mapBefore) { g.setMove('A', 0, 0); return false; }
+    if (t > maxSec) throw new Error(`走到 (${c},${r}) 超時，現在在 (${h.x.toFixed(2)},${h.y.toFixed(2)}) phase=${g.phase} hp=${g.world.party.map(c=>c.hp)} flags=${JSON.stringify(g.world.flags)} busy=${g.busy()} menu=${g.menu?.kind} dialog=${g.dialog?.text} script=${!!g.script} fade=${!!g.fade} enc=${!!g.combat.encounter} canStandUp=${g.heroCanStand(h.x, h.y - 0.1)} tileUp=${g.tileAt(Math.floor(h.x), Math.floor(h.y) - 1)} inside=${[...g.insideTriggers]}`);
+  }
+}
+function face(g, dir) { g.world.hero.facing = dir; }
+function talk(g, c, r, dir) { walkTo(g, c, r); face(g, dir); g.button('A'); tick(g); settle(g); }
+function pressA(g) { g.button('A'); tick(g); }
+
+// ======================================================================
+// 1. 完整流程
+// ======================================================================
+{
+  const g = newGame();
+  assert.equal(g.phase, 'title');
+  assert.equal(g.menu.kind, 'title');
+  assert.ok(g.menu.items[1].disabled, '一開始沒有存檔');
+  g.menuPick(0); tick(g);
+  assert.equal(g.phase, 'world');
+  assert.equal(g.world.mapId, 'hero_house');
+  assert.ok(g.titleCard, '序章標題卡');
+
+  // 序章：喊叫 → 取名
+  let sawName = false;
+  while (g.script) {
+    if (g.prompt?.kind === 'name') sawName = true;
+    handleInterrupts(g);
+  }
+  assert.ok(seen.has('shout') && sawName, '序章應有喊叫挑戰與取名');
+  assert.equal(g.world.party[0].name, '小勇');
+  assert.ok(g.world.flags.spirit > 0.5, `哭聲應記錄為 spirit，得到 ${g.world.flags.spirit}`);
+  assert.equal(g.world.flags.age, 5);
+  assert.ok(g.world.inventory.wooden_sword == null);
+
+  // 五歲：走到門口觸發
+  walkTo(g, 5, 6);
+  walkTo(g, 5, 7);
+  assert.ok(seen.has('thrust'), '十歲應有刺三下挑戰');
+  assert.equal(g.world.flags.age, 16);
+  assert.equal(g.world.flags.chapter, 1);
+  assert.equal(g.itemCount('wooden_sword'), 1);
+
+  // 跟母親說話（面向上）
+  talk(g, 3, 3, 'up');
+  // 出門 → 村莊
+  walkTo(g, 5, 8); settle(g);
+  assert.equal(g.world.mapId, 'home');
+  // 村長
+  talk(g, 10, 8, 'up');
+  assert.equal(g.world.flags.quest_herb, 1);
+  // 存檔點
+  walkTo(g, 9, 8); pressA(g);
+  assert.ok(g.dialog?.choices, '存檔點應跳出選擇');
+  g.ui('pick', 0); tick(g); settle(g);
+  assert.ok(fs.existsSync(path.join(SAVE_DIR, 'tester.json')), '應寫出存檔');
+  assert.deepEqual(g.world.respawn, { mapId: 'home', x: 9, y: 8 });
+  // 雜貨攤買藥草
+  g.world.gold = 30;
+  talk(g, 18, 12, 'up');
+  // settle 把對話按掉後商店選單打開
+  assert.equal(g.menu?.kind, 'shop');
+  g.menuPick(0); tick(g);
+  assert.equal(g.itemCount('herb'), 1); assert.equal(g.world.gold, 20);
+  g.menuCancel(); tick(g); settle(g);
+  assert.equal(g.menu, null);
+  // 測試用補給，避免野外敵人把 1 級主角打死
+  g.giveItem('potion', 6);
+
+  // 選單：道具 → 狀態 → 關閉
+  g.button('M'); tick(g); assert.equal(g.menu.kind, 'main');
+  g.menuPick(1); tick(g); assert.equal(g.menu.kind, 'status');
+  g.menuCancel(); tick(g); assert.equal(g.menu.kind, 'main');
+  g.menuPick(4); tick(g); assert.equal(g.menu, null);
+
+  // 出村 → 平原 → 森林
+  walkTo(g, 12, 15); settle(g);
+  assert.equal(g.world.mapId, 'field');
+  assert.ok(g.combat.enemies.length >= 5, '平原應有野外敵人在遊蕩');
+  const killsBefore = g.world.flags.kills || 0;
+  walkTo(g, 0, 12); settle(g);
+  assert.equal(g.world.mapId, 'forest');
+  assert.ok((g.world.flags.kills || 0) > killsBefore, '穿過平原應打倒幾隻敵人');
+  log('平原打倒', (g.world.flags.kills || 0) - killsBefore, '隻', fights);
+  // 鬼火擋路：站在東邊面向西吹熄
+  assert.equal(bfs(g, [22, 12], [15, 14]), null, '鬼火熄滅前走不過去');
+  talk(g, 20, 12, 'left');
+  assert.equal(g.world.flags.wisp_out, 1, '鬼火應被吹熄');
+  assert.ok(seen.has('blow'));
+  assert.equal(g.tileAt(19, 12), '.');
+  // 寶箱
+  walkTo(g, 15, 14); face(g, 'right'); pressA(g); settle(g);
+  assert.equal(g.itemCount('ether'), 1, '森林寶箱應給魔力水');
+  // 吊橋
+  walkTo(g, 6, 12);
+  walkTo(g, 6, 11);
+  assert.ok(seen.has('steady'), '吊橋應有保持平衡挑戰');
+  assert.equal(g.world.flags.bridge_done, 1);
+  // 石像門
+  talk(g, 11, 5, 'up');
+  assert.equal(g.world.flags.golem_open, 1);
+  // 狼王
+  const wonBeforeBoss = g.world.flags.battlesWon || 0;
+  walkTo(g, 11, 2);
+  assert.equal(g.phase, 'world', `狼王戰後應仍在世界，現在 ${g.phase}`);
+  assert.equal(g.world.flags.boss_wolf, 1, '應打倒狼王');
+  assert.ok((g.world.flags.battlesWon || 0) > wonBeforeBoss);
+  assert.equal(g.combat.encounter, null, '遭遇戰結束後應清掉');
+  assert.equal(g.itemCount('moonherb'), 1, '打倒狼王應獲得月光草');
+  assert.ok(g.world.party[0].lv >= 3, `主角應升級，現在 Lv${g.world.party[0].lv}`);
+
+  // 回村交任務
+  walkTo(g, 23, 12); settle(g); assert.equal(g.world.mapId, 'field');
+  walkTo(g, 15, 0); settle(g); assert.equal(g.world.mapId, 'home');
+  talk(g, 10, 8, 'up');
+  assert.equal(g.world.flags.road_open, 1); assert.equal(g.world.flags.chapter, 2); assert.equal(g.itemCount('moonherb'), 0);
+  // 港町
+  walkTo(g, 12, 15); settle(g);
+  assert.equal(g.tileAt(28, 12), '=', '道路應已修好');
+  walkTo(g, 29, 12); settle(g); assert.equal(g.world.mapId, 'town');
+  // 旅店（錢夠）
+  g.world.gold = Math.max(g.world.gold, 20); g.world.party[0].hp = 5;
+  talk(g, 6, 6, 'up');
+  assert.equal(g.world.party[0].hp, g.world.party[0].maxHp, '旅店應回滿血');
+  assert.deepEqual(g.world.respawn.mapId, 'town');
+  // 米娜加入
+  talk(g, 14, 9, 'up');
+  assert.equal(g.world.party.length, 2); assert.equal(g.world.party[1].id, 'mina');
+  assert.ok(!g.visibleNpcs().some((n) => n.id === 'mina'), '加入後廣場上的米娜消失');
+  // 衛兵開門 → 城堡
+  talk(g, 11, 3, 'up');
+  assert.equal(g.world.flags.castle_open, 1);
+  walkTo(g, 12, 0); settle(g); assert.equal(g.world.mapId, 'castle');
+  assert.equal(g.party?.length ?? g.snapshot().party.length, 2);
+  // 影之騎士
+  walkTo(g, 8, 9); settle(g);
+  assert.equal(g.world.flags.knight_down, 1, '影之騎士應被打倒');
+  // 星圖門（aim）
+  talk(g, 8, 6, 'up');
+  assert.equal(g.world.flags.star_open, 1);
+  assert.ok(seen.has('aim'));
+  // 魔王 → 結局
+  walkTo(g, 8, 3); settle(g);
+  assert.equal(g.phase, 'ending', `應進入結局，現在 ${g.phase}`);
+  const snap = g.snapshot();
+  assert.equal(snap.ending.title, '試玩版　完');
+  g.button('A'); tick(g); // 太快按不理
+  seconds(g, 2); g.button('A'); tick(g);
+  assert.equal(g.phase, 'title');
+  assert.ok(fights.guards > 0 && fights.dodges > 0, '腳本玩家應有格擋與走開');
+  console.log(`✓ 完整流程：${frames} 幀，玩了 ${(frames / 60 / 60).toFixed(1)} 分鐘遊戲時間；戰鬥統計 ${JSON.stringify(fights)}`);
+}
+
+// ======================================================================
+// 2. 存檔 / 讀檔
+// ======================================================================
+{
+  const g = newGame();
+  assert.ok(!g.menu.items[1].disabled, '同一支手機應看到存檔');
+  g.menuPick(1); tick(g);
+  assert.equal(g.phase, 'world');
+  assert.equal(g.world.mapId, 'home');
+  assert.equal(g.world.flags.quest_herb, 1);
+  assert.equal(g.world.party[0].name, '小勇');
+  const other = newGame({ cid: 'nobody' });
+  assert.ok(other.menu.items[1].disabled, '別支手機沒有存檔');
+  console.log('✓ 存檔 / 讀檔');
+}
+
+// ======================================================================
+// 3. 全滅 → 復活
+// ======================================================================
+{
+  const g = newGame({ cid: 'loser' });
+  g.menuPick(0); tick(g);
+  while (g.script) handleInterrupts(g);
+  g.world.gold = 100; g.setRespawn();
+  g.startEncounter(['demon_lord'], { boss: true }, () => {});
+  assert.equal(g.combat.enemies.filter((e) => e.alive).length, 1);
+  settle(g, 'bad', 240);
+  assert.equal(g.phase, 'gameover');
+  assert.equal(g.menu.kind, 'gameover');
+  g.menuPick(0); tick(g); settle(g);
+  assert.equal(g.phase, 'world');
+  assert.equal(g.world.gold, 50);
+  assert.equal(g.world.party[0].hp, g.world.party[0].maxHp);
+  console.log('✓ 全滅後復活');
+}
+
+// ======================================================================
+// 4. 試玩戰鬥 + 逃跑
+// ======================================================================
+{
+  const g = newGame({ cid: 'demo' });
+  g.menuPick(2); tick(g);
+  assert.equal(g.phase, 'world');
+  assert.ok(g.combat.encounter, '試玩應直接在地圖上開打');
+  assert.equal(g.combat.enemies.filter((e) => e.alive).length, 3);
+  assert.equal(g.world.party.length, 2);
+  const s0 = g.snapshot();
+  assert.equal(s0.enemies.length, 3); assert.ok(s0.skills.length >= 1); assert.ok(s0.hud.demo);
+  // 感測器技能：喊叫 → 戰吼（若主角有）、搖晃 6 下 → 蓄力
+  for (let i = 0; i < 6; i++) g.gesture('shake');
+  assert.ok(g.combat.hero.charged || g.world.party[0].skills.some((id) => g.content.skills[id].trigger === 'shake'), '搖晃應蓄力');
+  killAll(g);
+  assert.equal(g.combat.encounter, null);
+  assert.ok((g.world.flags.kills || 0) >= 3);
+  g.button('M'); tick(g); assert.equal(g.menu.kind, 'main');
+  g.menuPick(3); tick(g);
+  assert.equal(g.phase, 'title', '回到標題');
+  console.log('✓ 試玩戰鬥（即時）');
+}
+
+// ======================================================================
+// 5. 挑戰判定
+// ======================================================================
+{
+  const run = (kind, params, feed, sec = 5) => { const ch = new Challenge(kind, params, 0); for (let t = 0; t < sec && !ch.done; t += DT) { feed(ch, t); ch.update(DT); } return ch; };
+  let ch = run('thrust', {}, (c, t) => { if (t >= 1.6 && !c.done) c.input({ type: 'gest', kind: 'thrust', v: 1 }); });
+  assert.equal(ch.grade, 'perfect', `準時全力刺應 perfect，得到 ${ch.result}`);
+  ch = run('thrust', {}, (c, t) => { if (t >= 0.2 && !c.done) c.input({ type: 'gest', kind: 'thrust', v: 0.3 }); });
+  assert.ok(ch.result < 0.5, `太早且無力應低分，得到 ${ch.result}`);
+  ch = run('thrust', {}, () => {});
+  assert.equal(ch.grade, 'miss');
+  ch = run('shout', {}, (c) => c.input({ type: 'mic', level: 0.5 }));
+  assert.ok(ch.result > 0.5 && ch.result < 0.65, `喊 0.5 → ${ch.result}`);
+  ch = run('blow', {}, (c, t) => { if (t < 1.0) c.input({ type: 'mic', level: 0.3 }); else c.input({ type: 'mic', level: 0 }); });
+  assert.ok(ch.result > 0.3 && ch.result < 0.7, `吹一半時間 → ${ch.result}`);
+  ch = run('steady', {}, (c) => c.input({ type: 'still', v: 0.2 }));
+  assert.ok(ch.result < 0.3, `手抖 → ${ch.result}`);
+  ch = run('aim', { deg: 30 }, (c) => c.input({ type: 'head', deg: 32 }));
+  assert.equal(ch.result, 1, '對準並保持應滿分');
+  ch = run('aim', { deg: 30, tol: 45 }, (c, t) => { c.input({ type: 'head', deg: 75 }); if (t > 1) c.input({ type: 'btn', k: 'A', down: true }); });
+  assert.ok(ch.result < 0.05, `偏 45° 按下 → ${ch.result}`);
+  ch = run('dodge', { dir: 'left' }, (c) => c.input({ type: 'move', x: -0.8, y: 0 }));
+  assert.equal(ch.result, 1);
+  ch = run('dodge', { dir: 'left' }, (c) => c.input({ type: 'move', x: 0.8, y: 0 }));
+  assert.equal(ch.result, 0, '閃錯方向');
+  ch = run('shake', {}, (c, t) => { if (Math.floor(t * 20) % 2 === 0) c.input({ type: 'gest', kind: 'shake' }); });
+  assert.equal(ch.result, 1);
+  ch = run('spin', {}, (c) => c.input({ type: 'spin', deg: 30 }));
+  assert.equal(ch.result, 1);
+  ch = run('tiltseq', { seq: ['up', 'left'] }, (c, t) => { const d = c.seq[c.seqIdx]; const on = Math.floor(t * 4) % 2 === 0; c.input({ type: 'move', x: on ? (d === 'left' ? -1 : 0) : 0, y: on ? (d === 'up' ? -1 : 0) : 0 }); });
+  assert.equal(ch.result, 1);
+  ch = run('mash', { target: 5 }, (c) => c.input({ type: 'btn', k: 'A', down: true }));
+  assert.equal(ch.result, 1);
+  ch = run('thrust', { count: 3 }, (c, t) => { if (Math.floor(t * 4) % 2 === 0 && (!c._l || t - c._l > 0.3)) { c._l = t; c.input({ type: 'gest', kind: 'thrust', v: 0.5 }); } });
+  assert.equal(ch.count, 3);
+  console.log('✓ 挑戰判定');
+}
+
+// ======================================================================
+// 6. 快照可序列化、沒有 NaN
+// ======================================================================
+{
+  const g = newGame({ cid: 'snap' });
+  g.menuPick(0); tick(g);
+  for (let i = 0; i < 300; i++) { handleInterrupts(g); const s = JSON.stringify(g.snapshot()); assert.ok(!s.includes('NaN') && !s.includes('null,null'), '快照不應有 NaN'); }
+  const m = g.mapView();
+  assert.equal(m.tiles.length, m.h);
+  console.log('✓ 快照');
+}
+
+fs.rmSync(SAVE_DIR, { recursive: true, force: true });
+console.log('\n全部通過 ✓');

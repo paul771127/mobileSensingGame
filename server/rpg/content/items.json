@@ -1,0 +1,8 @@
+{
+  "_comment": "道具。heal/mp 為回復量；key 為劇情道具（不能使用、不能賣）。",
+  "herb":     { "name": "藥草",   "heal": 30, "price": 10, "desc": "回復 30 點體力" },
+  "potion":   { "name": "回復藥", "heal": 80, "price": 40, "desc": "回復 80 點體力" },
+  "ether":    { "name": "魔力水", "mp": 20,   "price": 30, "desc": "回復 20 點魔力" },
+  "moonherb": { "name": "月光草", "key": true, "desc": "只在狼王巢穴生長的藥草，散發微光" },
+  "wooden_sword": { "name": "父親的木劍", "key": true, "desc": "十歲生日收到的木劍，握柄已被磨得光滑" }
+}

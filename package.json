@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node test/check-syntax.mjs && node test/island-loop.test.mjs"
+    "test": "node test/check-syntax.mjs && node test/island-loop.test.mjs && node test/rpg-loop.test.mjs"
   },
   "license": "MIT",
   "dependencies": {

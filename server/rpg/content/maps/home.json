@@ -1,0 +1,35 @@
+{
+  "id": "home", "name": "橡樹村", "theme": "village", "music": "village",
+  "tiles": [
+    "TTTTTTTTTTTTTTTTTTTTTT",
+    "T....*......*.....*..T",
+    "T..HHHH....HHHH......T",
+    "T..HHHH....HHHH..*...T",
+    "T..HHDH....HHDH......T",
+    "T.....=....=.....~~..T",
+    "T..*..=======....~~..T",
+    "T.....=.....=........T",
+    "T.....=.....=...HHHH.T",
+    "T.....=.....=...HHHH.T",
+    "T..HHHH.....=...HHDH.T",
+    "T..HHHH.....=........T",
+    "T..HHDH.....=====....T",
+    "T...........=....*...T",
+    "T...........=........T",
+    "TTTTTTTTTTTT=TTTTTTTTT"
+  ],
+  "spawn": { "x": 12, "y": 13 },
+  "npcs": [
+    { "id": "elder", "name": "村長", "sprite": "elder", "x": 10, "y": 7, "facing": "down", "behavior": "still", "script": "talk_elder" },
+    { "id": "kid", "name": "小孩", "sprite": "kid", "x": 4, "y": 13, "facing": "down", "behavior": "wander", "script": "talk_kid" },
+    { "id": "villager", "name": "村民", "sprite": "villager", "x": 16, "y": 2, "facing": "down", "behavior": "wander", "script": "talk_villager" },
+    { "id": "vshop", "name": "雜貨攤老闆", "sprite": "merchant", "x": 18, "y": 11, "facing": "down", "behavior": "still", "script": "shop_village" }
+  ],
+  "objects": [
+    { "id": "save_home", "kind": "save", "x": 9, "y": 8 }
+  ],
+  "portals": [
+    { "x": 5, "y": 4, "to": "hero_house", "tx": 5, "ty": 7 },
+    { "x": 12, "y": 15, "to": "field", "tx": 15, "ty": 1 }
+  ]
+}

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>體感 RPG - 顯示端</title>
+<link rel="stylesheet" href="/style.css">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Noto+Serif+TC:wght@600;800&family=Noto+Sans+TC:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #0c0a14; --glass: rgba(14, 11, 22, .78); --gold: #c9a86a; --gold2: #e8c35a; --pale: #fff3dc; --red: #ff5a5a; --blue: #8ad8ff; --green: #9fe3a8; }
+  html, body { height: 100%; overflow: hidden; background: #0c0a14; }
+  body { margin: 0; color: var(--pale); font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; }
+  canvas#gl, canvas#fx { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  canvas#fx { pointer-events: none; }
+  .ui { position: fixed; pointer-events: none; }
+  .glass { background: var(--glass); border: 1px solid rgba(201,168,106,.55); box-shadow: 0 10px 30px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.04); border-radius: 10px; backdrop-filter: blur(10px); position: relative; }
+  .glass::before { content: ""; position: absolute; inset: 4px; border: 1px solid rgba(201,168,106,.18); border-radius: 7px; pointer-events: none; }
+  .serif { font-family: "Cinzel", "Noto Serif TC", Georgia, serif; }
+  #hud { top: 16px; left: 16px; display: flex; gap: 10px; align-items: center; font-weight: 700; }
+  #hud .glass { padding: 7px 16px; font-size: 16px; letter-spacing: .04em; }
+  #hud .gold { color: var(--gold2); }
+  #party { left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .card { display: flex; gap: 10px; align-items: center; padding: 8px 12px 8px 8px; min-width: 260px; background: var(--glass); border: 1px solid rgba(201,168,106,.45); border-radius: 10px; backdrop-filter: blur(8px); }
+  .card.lead { border-color: rgba(232,195,90,.8); box-shadow: 0 0 18px rgba(232,195,90,.15); }
+  .card .face { width: 48px; height: 48px; flex: none; border-radius: 8px; border: 1px solid var(--gold); background: #2a2230 center / cover; }
+  .card .info { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+  .card .row { display: flex; justify-content: space-between; align-items: baseline; } .card b { font-size: 15px; } .card .lv { color: var(--gold); font-size: 12px; font-weight: 700; }
+  .buff { color: var(--gold2); font-style: normal; font-size: 11px; }
+  .bar { position: relative; height: 10px; background: rgba(0,0,0,.55); border-radius: 3px; overflow: hidden; border: 1px solid rgba(255,255,255,.08); }
+  .bar i { display: block; height: 100%; transition: width .25s; }
+  .bar.hp i { background: linear-gradient(90deg, #d9b24a, #f0d070); } .bar.mp i { background: linear-gradient(90deg, #3f8fd8, #8ad8ff); } .bar.xp { height: 3px; border: 0; } .bar.xp i { background: #9fe3a8; }
+  .bar span { position: absolute; right: 5px; top: -3px; font-size: 10px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000; }
+  .card.dead { opacity: .5; filter: grayscale(1); }
+  #skills { right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .skill { display: flex; gap: 10px; align-items: baseline; padding: 6px 12px; background: var(--glass); border: 1px solid rgba(201,168,106,.45); border-radius: 8px; font-size: 13px; }
+  .skill b { font-size: 14px; color: var(--pale); } .skill .trig { color: var(--gold2); font-weight: 700; } .skill .mp { color: var(--blue); font-size: 12px; }
+  .skill.cd { opacity: .45; } .skill.charged { border-color: var(--gold2); box-shadow: 0 0 14px rgba(232,195,90,.35); }
+  #boss { left: 50%; top: 18px; transform: translateX(-50%); width: min(620px, 70vw); display: none; text-align: center; }
+  #bossName { font-size: 18px; letter-spacing: .12em; color: var(--pale); text-shadow: 0 2px 8px #000; margin-bottom: 4px; }
+  #bossTrack { height: 12px; background: rgba(0,0,0,.6); border: 1px solid var(--gold); border-radius: 2px; overflow: hidden; }
+  #bossBar { height: 100%; background: linear-gradient(90deg, #a8243a, #ff6a5a); transition: width .2s; }
+  #log { right: 16px; top: 100px; width: 300px; display: none; font-size: 12px; color: rgba(255,243,220,.85); text-align: right; text-shadow: 0 1px 3px #000; line-height: 1.6; }
+  #dialog { left: 50%; bottom: 24px; transform: translateX(-50%); width: min(900px, 92vw); display: none; }
+  #dialog .glass { padding: 18px 26px; font-size: 22px; line-height: 1.55; min-height: 96px; display: flex; gap: 18px; }
+  #portrait { width: 110px; height: 110px; flex: none; border: 1px solid var(--gold); border-radius: 8px; background: #2a2230; display: none; object-fit: cover; margin-top: -40px; box-shadow: 0 8px 20px rgba(0,0,0,.5); }
+  #speaker { position: absolute; top: -16px; left: 150px; background: linear-gradient(90deg, #3a2e1e, #6b5230); border: 1px solid var(--gold); color: var(--pale); padding: 2px 16px; font-size: 15px; font-weight: 700; letter-spacing: .1em; border-radius: 3px; }
+  #dtext { flex: 1; white-space: pre-wrap; font-weight: 500; }
+  #choices { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .choice { padding: 6px 14px; border: 1px solid transparent; border-radius: 6px; font-size: 18px; font-weight: 700; color: rgba(255,243,220,.7); }
+  .choice.on { border-color: var(--gold); background: rgba(201,168,106,.18); color: var(--pale); }
+  .next { position: absolute; right: 16px; bottom: 8px; font-size: 14px; color: var(--gold); animation: bob .8s infinite alternate; }
+  @keyframes bob { from { transform: translateY(0) } to { transform: translateY(4px) } }
+  #menu { right: 18px; top: 50%; transform: translateY(-50%); width: min(440px, 40vw); display: none; }
+  #menu .glass { padding: 16px 18px; }
+  #menuTitle { font-size: 20px; font-weight: 800; letter-spacing: .1em; color: var(--gold2); margin-bottom: 2px; } #menuSub { font-size: 12px; color: rgba(255,243,220,.6); margin-bottom: 10px; }
+  .mitem { padding: 9px 12px; border: 1px solid transparent; border-radius: 6px; font-size: 18px; font-weight: 700; display: flex; flex-direction: column; color: rgba(255,243,220,.78); }
+  .mitem small { font-size: 12px; color: rgba(255,243,220,.6); font-weight: 500; white-space: pre-wrap; }
+  .mitem.on { border-color: var(--gold); background: linear-gradient(90deg, rgba(201,168,106,.22), rgba(201,168,106,.05)); color: var(--pale); } .mitem.off { opacity: .35; }
+  #titleCard { inset: 0; display: none; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, #1c1626 0, #0c0a14 70%); }
+  #titleCard .v { writing-mode: vertical-rl; font-size: clamp(48px, 9vw, 120px); font-weight: 800; color: var(--pale); letter-spacing: .15em; border-right: 2px solid var(--gold); padding-right: 24px; text-shadow: 0 0 30px rgba(232,195,90,.35); }
+  #titleCard .s { writing-mode: vertical-rl; font-size: clamp(18px, 3vw, 36px); font-weight: 600; color: var(--gold); margin-right: 28px; letter-spacing: .3em; }
+  #fade { inset: 0; background: #000; opacity: 0; }
+  #challenge { left: 50%; top: 10%; transform: translateX(-50%); display: none; text-align: center; }
+  #challenge .glass { padding: 10px 30px; display: inline-block; }
+  #chLabel { font-size: 34px; font-weight: 800; color: var(--gold2); letter-spacing: .08em; } #chHint { font-size: 14px; color: rgba(255,243,220,.75); }
+  #lobby { inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 16px; background: radial-gradient(ellipse at 50% 40%, rgba(60,44,70,.9), rgba(12,10,20,.96)); text-align: center; pointer-events: auto; }
+  #lobby h1 { margin: 0; font-size: 46px; letter-spacing: .12em; color: var(--pale); text-shadow: 0 0 30px rgba(232,195,90,.35); } #lobby .glass { padding: 18px 24px; display: flex; gap: 22px; align-items: center; }
+  #lobby img { width: 220px; height: 220px; background: #fff; border: 1px solid var(--gold); border-radius: 6px; }
+  #lobby code { font-size: 44px; font-weight: 800; letter-spacing: .25em; color: var(--gold2); } #lobby .url { font-size: 12px; color: rgba(255,243,220,.6); word-break: break-all; max-width: 320px; }
+  #lobby .keys { font-size: 13px; color: rgba(255,243,220,.6); max-width: 820px; line-height: 1.8; }
+  #lobby .keys b { color: var(--pale); }
+  #hosts { display: none; gap: 6px; } #hosts button { pointer-events: auto; }
+  #qrSmall { top: 16px; right: 16px; display: flex; gap: 8px; align-items: center; font-size: 12px; color: rgba(255,243,220,.7); }
+  #qrSmall img { width: 60px; height: 60px; background: #fff; border: 1px solid var(--gold); border-radius: 4px; }
+  #ending { inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; background: #0c0a14; color: var(--pale); gap: 22px; }
+  #ending h1 { font-size: 64px; margin: 0; letter-spacing: .2em; color: var(--gold2); } #ending p { font-size: 20px; margin: 0; max-width: 760px; text-align: center; line-height: 1.8; }
+  #nameIn { left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; pointer-events: auto; }
+  #nameIn .glass { padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; align-items: center; font-weight: 700; font-size: 20px; }
+  #nameIn input { font-size: 26px; padding: 8px; border: 1px solid var(--gold); background: rgba(0,0,0,.5); color: var(--pale); text-align: center; width: 260px; font-weight: 700; border-radius: 6px; }
+  #kbHint { left: 50%; bottom: 6px; transform: translateX(-50%); font-size: 11px; color: rgba(255,243,220,.45); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="fx"></canvas>
+
+<div id="hud" class="ui"><div class="glass serif" id="mapName">—</div><div class="glass gold serif" id="gold">0 G</div></div>
+<div id="qrSmall" class="ui"><div>手機掃碼加入<br>房號 <b id="roomCode">----</b></div><img id="qrSmallImg" alt=""></div>
+<div id="boss" class="ui"><div id="bossName" class="serif"></div><div id="bossTrack"><div id="bossBar"></div></div></div>
+<div id="party" class="ui"></div>
+<div id="skills" class="ui"></div>
+<div id="log" class="ui"><div id="logText"></div></div>
+<div id="challenge" class="ui"><div class="glass"><div id="chLabel" class="serif"></div><div id="chHint"></div></div></div>
+<div id="menu" class="ui"><div class="glass"><div id="menuTitle" class="serif"></div><div id="menuSub"></div><div id="menuItems"></div></div></div>
+<div id="dialog" class="ui"><div class="glass"><div id="speaker"></div><img id="portrait" alt=""><div style="flex:1"><div id="dtext"></div><div id="choices"></div></div><div class="next">▼</div></div></div>
+<div id="titleCard" class="ui"><div class="s serif" id="tcSub"></div><div class="v serif" id="tcText"></div></div>
+<div id="nameIn" class="ui"><div class="glass"><div id="namePrompt">請輸入名字</div><input id="nameField" maxlength="8" placeholder="輸入後按 Enter"><div style="font-size:12px;color:rgba(255,243,220,.6)">（也可以在手機上輸入）</div></div></div>
+<div id="ending" class="ui"><h1 id="endTitle" class="serif"></h1><p id="endLines"></p><p style="color:rgba(255,243,220,.5);font-size:15px">按 A 回到標題</p></div>
+<div id="fade" class="ui"></div>
+<div id="lobby" class="ui">
+  <h1 id="lobbyTitle" class="serif">體感 RPG</h1>
+  <div class="glass"><img id="qrBig" alt="QR"><div><div style="font-size:13px;color:rgba(255,243,220,.6)">手機掃 QR code，或輸入房號</div><code id="roomBig" class="serif">----</code><div class="url" id="qrUrl"></div><div id="hosts"></div></div></div>
+  <div class="keys">沒有手機也能玩：<b>方向鍵</b> 走路 / 選單　<b>Z</b> = A（調查 / 刺）　<b>X</b> = B（按住瞄準、放開施放；沒有瞄準技能時 = 格擋）　<b>M</b> 選單　<b>空白鍵</b> 向前刺　<b>S</b> 橫揮　<b>W</b> 舉起格擋　<b>Q / E</b> 轉身（轉一圈 = 旋風）　<b>H</b> 搖（6 下蓄力）　<b>V</b>（按住）吶喊　<b>C</b> 靜止集中　<b>1–9</b> 技能 / 選項　<b>F</b> 全螢幕<br>按任何鍵開始鍵盤模式。iPhone 需 HTTPS 才能用感測器。畫面卡頓可在網址加 <b>?fx=low</b>。</div>
+</div>
+<div id="kbHint" class="ui"></div>
+<script type="importmap">{ "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }</script>
+<script type="module" src="/rpg/display.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "id": "hero_house", "name": "{hero}的家", "theme": "interior", "music": "home",
+  "_legend": "W 牆(不可走) . 地板 : 地毯 D 門(可走)",
+  "tiles": [
+    "WWWWWWWWWWWW",
+    "W..........W",
+    "W.:......:.W",
+    "W..........W",
+    "W..........W",
+    "W..........W",
+    "W..........W",
+    "W..........W",
+    "WWWWWDWWWWWW"
+  ],
+  "spawn": { "x": 5, "y": 6 },
+  "npcs": [
+    { "id": "mother", "name": "母親", "sprite": "mother", "x": 3, "y": 2, "facing": "down", "behavior": "still", "script": "talk_mother" },
+    { "id": "father", "name": "父親", "sprite": "father", "x": 8, "y": 2, "facing": "down", "behavior": "still", "script": "talk_father", "cond": "age>=10 && age<16" }
+  ],
+  "portals": [ { "x": 5, "y": 8, "to": "home", "tx": 5, "ty": 5, "cond": "age>=16" } ],
+  "triggers": [ { "id": "age5_door", "x": 5, "y": 7, "w": 1, "h": 1, "script": "age5_door", "cond": "age==5", "once": true } ]
+}

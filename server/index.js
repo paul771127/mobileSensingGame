@@ -9,6 +9,7 @@ import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { Game } from './game.js';
 import { IslandGame } from './island.js';
+import { RpgGame } from './rpg/game.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -50,6 +51,9 @@ async function handleHttp(req, res) {
   // 《島口大開》
   if (pathname === '/island' || pathname === '/island/') pathname = '/island/display.html';
   if (pathname === '/island/controller' || pathname === '/island/c') pathname = '/island/controller.html';
+  // 手機體感 RPG
+  if (pathname === '/rpg' || pathname === '/rpg/') pathname = '/rpg/display.html';
+  if (pathname === '/rpg/controller' || pathname === '/rpg/c') pathname = '/rpg/controller.html';
 
   // Three.js 由 node_modules 直接提供（/vendor/three/… → node_modules/three/…）
   let baseDir = PUBLIC_DIR;
@@ -82,8 +86,8 @@ const rooms = new Map(); // code -> Room
 class Room {
   constructor(code, kind = 'tennis') {
     this.code = code;
-    this.kind = kind; // tennis | island
-    this.game = kind === 'island' ? new IslandGame() : new Game();
+    this.kind = kind; // tennis | island | rpg
+    this.game = kind === 'island' ? new IslandGame() : kind === 'rpg' ? new RpgGame() : new Game();
     this.displays = new Set();
     this.controllers = { A: null, B: null };
     this.lastActivity = Date.now();
@@ -141,6 +145,7 @@ wss.on('connection', (ws) => {
 function handleMessage(ws, msg) {
   const room = ws.meta.room;
   if (room && room.kind === 'island' && handleIslandMessage(ws, room, msg)) return;
+  if (room && room.kind === 'rpg' && handleRpgMessage(ws, room, msg)) return;
   switch (msg.type) {
     case 'join': {
       // { type:'join', role:'display'|'controller', room?:'ABCD', side?:'A'|'B', name?, game?:'tennis'|'island' }
@@ -149,9 +154,10 @@ function handleMessage(ws, msg) {
       if (msg.role === 'controller' && !rooms.has(code)) {
         return safeSend(ws, JSON.stringify({ type: 'error', code: 'no_room', text: '找不到這個房號' }));
       }
-      const r = getOrCreateRoom(code, msg.game === 'island' ? 'island' : 'tennis');
+      const r = getOrCreateRoom(code, msg.game === 'island' ? 'island' : msg.game === 'rpg' ? 'rpg' : 'tennis');
       if (msg.role === 'controller' && msg.game && msg.game !== r.kind) {
-        return safeSend(ws, JSON.stringify({ type: 'error', code: 'wrong_game', text: r.kind === 'island' ? '這是《島口大開》的房間，請用島口大開的手機頁面' : '這是球拍對戰的房間，請用球拍的手機頁面' }));
+        const names = { island: '《島口大開》', rpg: '體感 RPG', tennis: '球拍對戰' };
+        return safeSend(ws, JSON.stringify({ type: 'error', code: 'wrong_game', text: `這是${names[r.kind]}的房間，請用${names[r.kind]}的手機頁面` }));
       }
       ws.meta.room = r;
       ws.meta.role = msg.role;
@@ -182,10 +188,12 @@ function handleMessage(ws, msg) {
         ws.meta.side = side;
         const name = String(msg.name || '').slice(0, 12) || undefined;
         r.game.setConnected(side, true, name); // 真人手機接手鍵盤除錯位
+        r.game.setClient?.(side, cid);         // RPG：存檔跟著手機
         safeSend(ws, JSON.stringify({ type: 'joined', role: 'controller', room: r.code, game: r.kind, side }));
         r.broadcast({ type: 'players', players: { A: r.game.players.A.connected, B: r.game.players.B.connected } });
       }
       safeSend(ws, JSON.stringify({ type: 'state', state: r.game.snapshot() }));
+      if (r.kind === 'rpg' && r.game.mapView) safeSend(ws, JSON.stringify({ type: 'map', map: r.game.mapView() }));
       break;
     }
     case 'swing': {
@@ -289,6 +297,38 @@ function handleIslandMessage(ws, room, msg) {
   return false;
 }
 
+// 手機體感 RPG 專用訊息；回傳 true 表示已處理。手機與顯示端鍵盤都操作同一位主角。
+function handleRpgMessage(ws, room, msg) {
+  const game = room.game;
+  const isCtrl = ws.meta.role === 'controller';
+  const isDisplay = ws.meta.role === 'display';
+  // 顯示端鍵盤：沒有手機時才接受
+  const kbOK = isDisplay && !room.controllers.A && !room.controllers.B;
+  const touch = () => { room.lastActivity = Date.now(); };
+  switch (msg.type) {
+    case 'move':  if (isCtrl || kbOK) game.setMove('A', msg.x, msg.y); return true;
+    case 'btn':   if (isCtrl || kbOK) { touch(); game.button(String(msg.k || 'A').toUpperCase(), msg.down !== false); } return true;
+    case 'gest':  if (isCtrl || kbOK) { touch(); game.gesture(String(msg.kind || ''), Number(msg.v), { deg: msg.deg }); } return true;
+    case 'mic':   if (isCtrl || kbOK) game.mic(msg.level, msg.pitch); return true;
+    case 'head':  if (isCtrl || kbOK) game.heading(msg.deg); return true;
+    case 'still': if (isCtrl || kbOK) game.still(msg.v); return true;
+    case 'spin':  if (isCtrl || kbOK) game.spin(msg.deg); return true;
+    case 'ui':    if (isCtrl || kbOK) { touch(); game.ui(String(msg.action || ''), msg.index, msg.text); } return true;
+    case 'kb': {  // 顯示端鍵盤玩家上場 / 離場（只在沒有手機時）
+      if (!isDisplay || room.controllers.A || room.controllers.B) return true;
+      game.setConnected('A', msg.on !== false, '鍵盤', true);
+      if (msg.on !== false) game.setClient?.('A', typeof msg.cid === 'string' ? `kb-${msg.cid.slice(0, 32)}` : null);
+      room.broadcast({ type: 'players', players: { A: game.players.A.connected, B: game.players.B.connected } });
+      return true;
+    }
+    case 'getmap': safeSend(ws, JSON.stringify({ type: 'map', map: game.mapView() })); return true;
+    case 'swing': case 'offset': case 'pose': case 'act': case 'choose': case 'input': case 'bot':
+      return true; // 其他遊戲的訊息，忽略
+    case 'reset': game.resetMatch(); return true;
+  }
+  return false;
+}
+
 function leave(ws) {
   const r = ws.meta.room;
   if (!r) return;
@@ -371,6 +411,7 @@ server.listen(PORT, () => {
   console.log(`\n🎾 Mobile Sensing Game server`);
   console.log(`   球拍對戰顯示端:      ${proto}://localhost:${PORT}/display`);
   console.log(`   島口大開顯示端:      ${proto}://localhost:${PORT}/island`);
+  console.log(`   體感 RPG 顯示端:     ${proto}://localhost:${PORT}/rpg`);
   for (const h of lanAddresses()) console.log(`   區網網址:            ${proto}://${h}:${PORT}/`);
   if (!isSecure) {
     const sep = process.platform === 'win32' ? '\\' : '/';
