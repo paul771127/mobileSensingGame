@@ -54,6 +54,16 @@
     "portraits/merchant.png",
     "portraits/mina.png",
     "portraits/mother.png",
-    "portraits/villager.png"
-  ]
+    "portraits/villager.png",
+    "sprites/elder.png",
+    "sprites/father.png",
+    "sprites/ferryman.png",
+    "sprites/guard.png",
+    "sprites/innkeeper.png",
+    "sprites/kid.png",
+    "sprites/merchant.png",
+    "sprites/mother.png",
+    "sprites/villager.png"
+  ],
+  "_note_sprites": "sprites/ 裡的 NPC 圖是 4 方向（下、左、右、上）整張圖，斜向用左右那列；等 adult / elder 零件補齊後可從 files 移除改用零件合成。hero / mina 刻意不列，走 parts/ 零件。"
 }

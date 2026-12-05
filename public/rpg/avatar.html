@@ -49,7 +49,7 @@
     </div>
     <div class="panel" style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
       <div><h2>頭像</h2><canvas id="portrait" width="192" height="192"></canvas></div>
-      <div style="flex:1;min-width:260px"><h2>JSON</h2><textarea id="json" spellcheck="false"></textarea><div class="caption">只要寫和預設不同的欄位也可以；伺服器啟動時會檢查款式名稱。</div></div>
+      <div style="flex:1;min-width:260px"><h2>JSON</h2><textarea id="json" spellcheck="false"></textarea><div class="caption">只要寫和預設不同的欄位也可以；伺服器啟動時會檢查款式名稱。有正式零件 PNG 的款式會直接疊圖（顏色以圖為準），其他用程式佔位零件。</div></div>
     </div>
     <div class="panel">
       <h2>行走圖（4 欄 × 8 列，美術零件 PNG 請用同樣版面）</h2>
@@ -64,6 +64,15 @@ const NAMES = { body: '體型', hair: '髮型', eyes: '眼睛', brows: '眉毛',
 const COLOR_OF = { body: 'skin', hair: 'hairColor', eyes: 'eyeColor', top: 'topColor', bottom: 'bottomColor', shoes: 'shoesColor', hat: 'hatColor', accessory: 'accColor', weapon: 'weaponColor' };
 let look = { ...DEFAULT_LOOK };
 let presets = {};
+// 正式零件圖：跟遊戲顯示端一樣讀 manifest，有 parts/<層>/<款式>.png 就疊圖，載到時重畫
+let assetFiles = new Set(); const partImgs = new Map();
+function partImg(layer, variant) {
+  const rel = `parts/${layer}/${variant}.png`; if (!assetFiles.has(rel)) return null;
+  let e = partImgs.get(rel);
+  if (!e) { const img = new Image(); e = { img, ok: false }; img.onload = () => { e.ok = true; dirty = true; }; img.src = '/assets/rpg/' + rel; partImgs.set(rel, e); }
+  return e.ok ? e.img : null;
+}
+fetch('/assets/rpg/manifest.json').then((r) => r.json()).then((m) => { assetFiles = new Set(m.files || []); dirty = true; }).catch(() => {});
 const toHex = (c) => { const g = document.createElement('canvas').getContext('2d'); g.fillStyle = c; return g.fillStyle; };
 
 function buildUI() {
@@ -90,10 +99,10 @@ let t = 0, sheetCanvas = null, dirty = true;
 function render(rebuildUI = true) { dirty = true; if (rebuildUI) buildUI(); $('json').value = diffJson(); }
 function frame() {
   t += 1 / 60;
-  if (dirty) { sheetCanvas = avatarSheet(look); const sc = $('sheet').getContext('2d'); sc.clearRect(0, 0, 384, 1024); sc.drawImage(sheetCanvas, 0, 0); const pc = $('portrait').getContext('2d'); pc.drawImage(avatarPortrait(look, 192), 0, 0); dirty = false; }
+  if (dirty) { sheetCanvas = avatarSheet(look, partImg); const sc = $('sheet').getContext('2d'); sc.clearRect(0, 0, 384, 1024); sc.drawImage(sheetCanvas, 0, 0); const pc = $('portrait').getContext('2d'); pc.drawImage(avatarPortrait(look, 192, partImg), 0, 0); dirty = false; }
   const g = $('walk').getContext('2d'); g.clearRect(0, 0, 1120, 260);
   const f = [0, 1, 0, 3][Math.floor(t * 6) % 4];
-  DIR8.forEach((dir, i) => { g.save(); g.translate(20 + i * 138, 20); g.scale(3.2, 3.2); g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(24, 62, 13, 4, 0, 0, 7); g.fill(); drawFrame(g, look, dir, f); g.restore(); g.fillStyle = '#f3e8d2'; g.font = '13px Noto Serif TC'; g.fillText(dir, 20 + i * 138 + 50, 250); });
+  DIR8.forEach((dir, i) => { g.save(); g.translate(20 + i * 138, 20); g.scale(3.2, 3.2); g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(24, 62, 13, 4, 0, 0, 7); g.fill(); drawFrame(g, look, dir, f, partImg); g.restore(); g.fillStyle = '#f3e8d2'; g.font = '13px Noto Serif TC'; g.fillText(dir, 20 + i * 138 + 50, 250); });
   requestAnimationFrame(frame);
 }
 $('rand').onclick = () => { look = randomLook(); render(); };
