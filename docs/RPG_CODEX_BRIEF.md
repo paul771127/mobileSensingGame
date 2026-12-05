@@ -168,6 +168,7 @@
 | `portraits/<id>.png` | 對話 / 隊伍卡頭像 **512×512**，胸像、正常比例、精細上色（這是最接近「棕色塵埃 2 立繪」的地方，請最用心）；背景透明或深色。沒有圖時程式用零件合成頭像 |
 | `parts/face/<眼睛款式>_smile.png` | **笑臉零件**（表情系統）：版面與 `face/<眼睛款式>.png` 完全相同（8 方向 × 4 格），只換成笑的眼睛與嘴。走路一律用中性臉；說話指定 `smile` 或戰鬥勝利時才換。沒有這張圖就退回中性臉，可以分批交付。目前需要：`round_smile` `big_smile` `sharp_smile` `happy_smile` `dot_smile` |
 | `portraits/<id>_smile.png` | 笑臉頭像（可選），512×512，與 `portraits/<id>.png` 同構圖只換表情；說話指定 `smile` 時使用，沒有就用一般頭像 |
+| `parts/<層>/<款式>.<體型>.png` | **體型專屬零件**（可選）：同一款頭髮 / 帽子 / 臉 / 配件套在不同頭型上對不準時，另畫一張給那個體型，例：`parts/hairFront/short.child.png`（小孩頭比較寬）。只限頭部周圍的層：`face` `beard` `hairBack` `hairFront` `hat` `accBack` `accFront`。體型名：`child` `adult` `elder`（`adult_tan` 共用 `adult`）。表情版寫成 `face/round_smile.child.png`。沒有這張就用通用版。在 `/rpg/avatar` 換體型就能檢查。 |
 | `objects/<kind>.png` | 立牌物件 **256×320**，底緣為地面：chest chest_open save wisp fire golem_door star_door（機關門可自訂新名字，填在物件的 `sprite`）。樹、花、門、山、房子現在是 3D，不需要圖 |
 | `bg/<theme>.png` | 目前不用（沒有戰鬥畫面）。日後若要做章節插圖 / 過場 CG 可用 **1920×1080** |
 | `tiles/`（尚未支援） | 地形由程式畫；若要自訂貼圖（128×128 可重複）請先告知程式端 |

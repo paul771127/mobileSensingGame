@@ -6,7 +6,8 @@
     "enemies/<sprite>.png": "敵人立繪：正方形，建議 512×512，透明背景，腳底對齊圖片底緣，朝向畫面左下；面向右時程式會鏡射。",
     "portraits/<id>.png": "對話 / 隊伍卡頭像：512×512（沒有的話用零件合成的頭像）。",
     "objects/<kind>.png": "地圖物件：256×320，底緣為地面。kind：chest chest_open save wisp fire golem_door star_door",
-    "bg/<theme>.png": "目前不用（沒有戰鬥畫面）。"
+    "bg/<theme>.png": "目前不用（沒有戰鬥畫面）。",
+    "parts/<層>/<款式>.<體型>.png": "體型專屬零件（可選）：頭部周圍的層（face beard hairBack hairFront hat accBack accFront）在某個體型對不準時另畫一張，例 parts/hairFront/short.child.png；體型 child adult elder（adult_tan 用 adult）；沒有就用通用版。"
   },
   "files": [
     "enemies/bat.png",
@@ -65,6 +66,7 @@
     "parts/hairBack/curly.png",
     "parts/hairBack/long.png",
     "parts/hairBack/ponytail.png",
+    "parts/hairBack/short.child.png",
     "parts/hairBack/short.png",
     "parts/hairBack/spiky.png",
     "parts/hairFront/bald.png",
@@ -74,6 +76,7 @@
     "parts/hairFront/curly.png",
     "parts/hairFront/long.png",
     "parts/hairFront/ponytail.png",
+    "parts/hairFront/short.child.png",
     "parts/hairFront/short.png",
     "parts/hairFront/spiky.png",
     "parts/hat/cap.png",

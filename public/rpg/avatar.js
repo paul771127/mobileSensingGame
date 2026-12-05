@@ -249,12 +249,27 @@ export function drawFrame(g, look, dir, frame, partImg = null, expr = 'neutral')
   for (const [slot, fn] of layers(R, L)) {
     const variant = slot === 'face' ? baseEyes : L[PART_KEY[slot]];
     if (variant === 'none' && slot !== 'bottom') continue;
-    // 臉部 PNG：先找表情版（face/round_smile.png），沒有就用中性版
-    const img = partImg && ((slot === 'face' && expr !== 'neutral' && partImg(slot, `${variant}_${expr}`)) || partImg(slot, variant));
+    const img = partImg && findPart(partImg, slot, variant, slot === 'face' ? expr : 'neutral', L.body);
     if (img) { const cw = img.width / FRAMES, ch = img.height / DIR8.length; g.drawImage(img, frame * cw, DIR_ROW[dir] * ch, cw, ch, 0, 0, 48, 64); }
     else fn(g);
   }
   g.restore();
+}
+
+// 找零件 PNG 的順序（有列在 manifest 的才會回傳圖）：
+//   表情版優先（face/round_smile.png），再來是一般版；
+//   頭部周圍的零件可以按體型另畫一版（hairFront/short.child.png），沒有就用通用版。
+//   身體本身（legs / arm / head）的款式就是體型，不再找體型版。adult_tan 的骨架同 adult，共用 .adult 版。
+export const BODY_FIT_LAYERS = new Set(['face', 'beard', 'hairBack', 'hairFront', 'hat', 'accBack', 'accFront']);
+export function partCandidates(slot, variant, expr = 'neutral', body = 'adult') {
+  const vs = expr !== 'neutral' ? [`${variant}_${expr}`, variant] : [variant];
+  if (!BODY_FIT_LAYERS.has(slot)) return vs;
+  const b = body === 'adult_tan' ? 'adult' : body;
+  return vs.flatMap((v) => [`${v}.${b}`, v]);
+}
+function findPart(partImg, slot, variant, expr, body) {
+  for (const v of partCandidates(slot, variant, expr, body)) { const img = partImg(slot, v); if (img) return img; }
+  return null;
 }
 
 // 合成整張行走圖：4 欄 × 8 列

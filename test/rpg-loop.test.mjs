@@ -7,7 +7,7 @@ import { RpgGame } from '../server/rpg/game.js';
 import { Challenge } from '../server/rpg/challenge.js';
 import { facingOf, opposite, frontCells, DIRS } from '../server/rpg/dir.js';
 import { loadContent, lookOf, validate } from '../server/rpg/content.js';
-import { SLOTS, DEFAULT_LOOK, normalizeLook, lookKey } from '../public/rpg/avatar.js';
+import { SLOTS, DEFAULT_LOOK, normalizeLook, lookKey, partCandidates } from '../public/rpg/avatar.js';
 
 const DT = 1 / 60;
 const SAVE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rpg-test-'));
@@ -531,6 +531,15 @@ function pressA(g) { g.button('A'); tick(g); }
   const probs = validate(bad);
   assert.ok(probs.some((p) => p.includes('grin')) && probs.some((p) => p.includes('angry')), '驗證器要抓到不存在的表情');
   console.log('✓ 表情切換');
+  // 體型專屬零件：頭部周圍的層先找 <款式>.<體型>，身體與衣服不找；adult_tan 共用 adult 版
+  assert.deepEqual(partCandidates('hairFront', 'short', 'neutral', 'child'), ['short.child', 'short']);
+  assert.deepEqual(partCandidates('face', 'round', 'smile', 'adult_tan'), ['round_smile.adult', 'round_smile', 'round.adult', 'round']);
+  assert.deepEqual(partCandidates('top', 'vest', 'neutral', 'child'), ['vest']);
+  assert.deepEqual(partCandidates('head', 'child', 'neutral', 'child'), ['child']);
+  // manifest 列的每個檔案都要真的存在
+  const man = JSON.parse(fs.readFileSync(new URL('../public/assets/rpg/manifest.json', import.meta.url)));
+  for (const f of man.files) assert.ok(fs.existsSync(new URL('../public/assets/rpg/' + f, import.meta.url)), 'manifest 列了不存在的檔案：' + f);
+  console.log('✓ 體型專屬零件');
 }
 
 fs.rmSync(SAVE_DIR, { recursive: true, force: true });
