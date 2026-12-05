@@ -1,0 +1,109 @@
+{
+  "id": "cave",
+  "name": "潮骨洞",
+  "theme": "castle",
+  "music": "cave",
+  "tiles": [
+    "#######=#######",
+    "#_____===_____#",
+    "#_#_______#___#",
+    "#_____===_____#",
+    "#___#__=__#___#",
+    "###############",
+    "#_____===_____#",
+    "#___#_____##__#",
+    "#___#_____##__#",
+    "#_____===_____#",
+    "#__~~~~=~~~~__#",
+    "#_____===_____#",
+    "#_____===_____#",
+    "#######=#######"
+  ],
+  "spawn": {
+    "x": 7,
+    "y": 12
+  },
+  "objects": [
+    {
+      "id": "sluice",
+      "kind": "gate",
+      "sprite": "sluice_door",
+      "x": 7,
+      "y": 5,
+      "script": "cave_lock",
+      "cond": "!sluice_open"
+    },
+    {
+      "id": "whistle_pipe",
+      "kind": "gate",
+      "sprite": "golem_door",
+      "x": 3,
+      "y": 8,
+      "script": "cave_whistle",
+      "cond": "!whistle_taken"
+    },
+    {
+      "id": "cave_kit",
+      "kind": "chest",
+      "x": 12,
+      "y": 4,
+      "item": "potion",
+      "qty": 2
+    }
+  ],
+  "overrides": [
+    {
+      "flag": "sluice_open",
+      "x": 7,
+      "y": 5,
+      "tile": "="
+    }
+  ],
+  "spawns": [
+    {
+      "enemy": "bat",
+      "x": 10,
+      "y": 9,
+      "r": 2,
+      "respawn": 48
+    },
+    {
+      "enemy": "goblin",
+      "x": 5,
+      "y": 6,
+      "r": 2,
+      "respawn": 48
+    },
+    {
+      "enemy": "bat",
+      "x": 11,
+      "y": 3,
+      "r": 2,
+      "respawn": 48
+    },
+    {
+      "enemy": "wolf",
+      "x": 3,
+      "y": 2,
+      "r": 2,
+      "respawn": 48
+    }
+  ],
+  "portals": [
+    {
+      "x": 7,
+      "y": 13,
+      "to": "town",
+      "tx": 12,
+      "ty": 1
+    },
+    {
+      "x": 7,
+      "y": 0,
+      "to": "pass",
+      "tx": 8,
+      "ty": 11,
+      "cond": "sluice_open"
+    }
+  ]
+}

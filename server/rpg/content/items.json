@@ -1,8 +1,40 @@
 {
-  "_comment": "道具。heal/mp 為回復量；key 為劇情道具（不能使用、不能賣）。",
-  "herb":     { "name": "藥草",   "heal": 30, "price": 10, "desc": "回復 30 點體力" },
-  "potion":   { "name": "回復藥", "heal": 80, "price": 40, "desc": "回復 80 點體力" },
-  "ether":    { "name": "魔力水", "mp": 20,   "price": 30, "desc": "回復 20 點魔力" },
-  "moonherb": { "name": "月光草", "key": true, "desc": "只在狼王巢穴生長的藥草，散發微光" },
-  "wooden_sword": { "name": "父親的木劍", "key": true, "desc": "十歲生日收到的木劍，握柄已被磨得光滑" }
+  "herb": {
+    "name": "暖葉",
+    "heal": 26,
+    "price": 10,
+    "desc": "揉碎後敷在傷處，回復 26 點體力。"
+  },
+  "potion": {
+    "name": "晨露膏",
+    "heal": 65,
+    "price": 28,
+    "desc": "以曦根熬出的膏藥，回復 65 點體力。"
+  },
+  "ether": {
+    "name": "潮鹽露",
+    "mp": 18,
+    "price": 18,
+    "desc": "含著鹹味，回復 18 點魔力。"
+  },
+  "moonherb": {
+    "name": "曦根",
+    "key": true,
+    "desc": "白角獸守護的根苗。根鬚間還有溫熱的泥。"
+  },
+  "wooden_sword": {
+    "name": "白蠟木劍",
+    "key": true,
+    "desc": "父親磨去毛刺的練習劍。握柄仍有木蠟香。"
+  },
+  "blue_ribbon": {
+    "name": "靛藍織帶",
+    "key": true,
+    "desc": "捲起來用一根針別好，針眼穿著兩種藍線。"
+  },
+  "ferry_whistle": {
+    "name": "渡船銅哨",
+    "key": true,
+    "desc": "紅線上打了兩道結。高音能傳得很遠。"
+  }
 }

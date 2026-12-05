@@ -1,40 +1,136 @@
 {
-  "id": "town", "name": "港町・海鷗鎮", "theme": "town", "music": "town",
+  "id": "town",
+  "name": "棲潮港",
+  "theme": "town",
+  "music": "town",
   "tiles": [
     "WWWWWWWWWWWW=WWWWWWWWWWWW",
     "W...........-...........W",
     "W..HHHHH....=....HHHHH..W",
     "W..HHHHH....=....HHHHH..W",
     "W..HHDHH....=....HHDHH..W",
-    "W....=......=......=....W",
+    "W....=...**.=......=....W",
     "W....===============....W",
-    "W...........=...........W",
-    "W....*......=......*....W",
-    "W...........=...........W",
+    "W........_=__...........W",
+    "W....*..._=_*......*....W",
+    "W.......__=___..........W",
     "============.==========~W",
-    "W...........=..........~W",
-    "W..HHHHH....=.........~~W",
-    "W..HHHHH....=.........~~W",
-    "W..HHDHH....=........~~~W",
-    "W...........=.......~~~~W",
-    "W....*......=......~~~~~W",
+    "W...........=.._=___=..~W",
+    "W..HHHHH....=.._=..=.,.~W",
+    "W..HHHHH....=...====,,~~W",
+    "W..HHDHH..=.=.......,~~~W",
+    "W.......***==...***,~~~~W",
+    "W....*....*==......~~~~~W",
     "W...........=.....,,~~~~W",
     "W...........=....,,,,~~~W",
     "WWWWWWWWWWWWWWWWWWWWWWWWW"
   ],
-  "spawn": { "x": 1, "y": 10 },
+  "spawn": {
+    "x": 1,
+    "y": 10
+  },
   "npcs": [
-    { "id": "innkeeper", "name": "旅店老闆", "sprite": "merchant", "x": 6, "y": 5, "facing": "down", "behavior": "still", "script": "inn" },
-    { "id": "shopkeeper", "name": "雜貨店老闆娘", "sprite": "merchant", "x": 18, "y": 5, "facing": "down", "behavior": "still", "script": "shop_town" },
-    { "id": "mina", "name": "米娜", "sprite": "mina", "x": 14, "y": 8, "facing": "down", "behavior": "still", "script": "town_mina", "cond": "!mina_joined" },
-    { "id": "guard", "name": "衛兵", "sprite": "guard", "x": 11, "y": 2, "facing": "down", "behavior": "still", "script": "town_guard" },
-    { "id": "townkid", "name": "鎮上的孩子", "sprite": "kid", "x": 8, "y": 11, "facing": "down", "behavior": "wander", "script": "talk_townkid" },
-    { "id": "sailor", "name": "水手", "sprite": "villager", "x": 19, "y": 9, "facing": "down", "behavior": "wander", "script": "talk_sailor" }
+    {
+      "id": "innkeeper",
+      "name": "旅店掌櫃",
+      "sprite": "innkeeper",
+      "x": 6,
+      "y": 5,
+      "facing": "down",
+      "behavior": "still",
+      "script": "inn"
+    },
+    {
+      "id": "shopkeeper",
+      "name": "潮市掌櫃",
+      "sprite": "merchant",
+      "x": 18,
+      "y": 5,
+      "facing": "down",
+      "behavior": "still",
+      "script": "shop_town"
+    },
+    {
+      "id": "mina",
+      "name": "米娜",
+      "sprite": "mina",
+      "x": 14,
+      "y": 8,
+      "facing": "down",
+      "behavior": "still",
+      "script": "town_mina",
+      "cond": "!mina_joined"
+    },
+    {
+      "id": "guard",
+      "name": "衛兵",
+      "sprite": "guard",
+      "x": 11,
+      "y": 2,
+      "facing": "down",
+      "behavior": "still",
+      "script": "town_guard"
+    },
+    {
+      "id": "townkid",
+      "name": "港童",
+      "sprite": "kid",
+      "x": 8,
+      "y": 11,
+      "facing": "down",
+      "behavior": "wander",
+      "script": "talk_townkid"
+    },
+    {
+      "id": "sailor",
+      "name": "槳匠",
+      "sprite": "villager",
+      "x": 19,
+      "y": 9,
+      "facing": "down",
+      "behavior": "wander",
+      "script": "talk_sailor"
+    }
   ],
-  "objects": [ { "id": "save_town", "kind": "save", "x": 15, "y": 9 } ],
-  "overrides": [ { "flag": "castle_open", "x": 12, "y": 1, "tile": "=" } ],
+  "objects": [
+    {
+      "id": "save_town",
+      "kind": "save",
+      "x": 15,
+      "y": 9
+    },
+    {
+      "id": "harbor_kit",
+      "kind": "chest",
+      "x": 16,
+      "y": 12,
+      "item": "ether",
+      "qty": 2
+    }
+  ],
+  "overrides": [
+    {
+      "flag": "castle_open",
+      "x": 12,
+      "y": 1,
+      "tile": "="
+    }
+  ],
   "portals": [
-    { "x": 0, "y": 10, "to": "field", "tx": 28, "ty": 12 },
-    { "x": 12, "y": 0, "to": "castle", "tx": 8, "ty": 16 }
+    {
+      "x": 0,
+      "y": 10,
+      "to": "field",
+      "tx": 28,
+      "ty": 12
+    },
+    {
+      "x": 12,
+      "y": 0,
+      "to": "cave",
+      "tx": 7,
+      "ty": 12,
+      "cond": "castle_open"
+    }
   ]
 }

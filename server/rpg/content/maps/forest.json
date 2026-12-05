@@ -1,25 +1,24 @@
 {
   "id": "forest",
-  "name": "迷霧森林",
+  "name": "眠鐘林",
   "theme": "forest",
   "music": "forest",
-  "_legend": "f 鬼火(不可走，吹熄後變地面) # 岩石 b 吊橋 ~ 河水",
   "tiles": [
     "TTTTTTTTTTTTTTTTTTTTTTTT",
-    "TTTTTTTT.......TTTTTTTTT",
-    "TTTTTTTT...*...TTTTTTTTT",
-    "TTTTTTTT.......TTTTTTTTT",
+    "TTTTTTTT*.....*TTTTTTTTT",
+    "TTTTTTTT**.*.**TTTTTTTTT",
+    "TTTTTTTT._____.TTTTTTTTT",
     "TTTTTTTTTTT#TTTTTTTTTTTT",
     "TTTTT.........TTTTTTTTTT",
-    "TTTTTT.TTTTTTTTTTTTTTTTT",
+    "TTTTTT.TTTT..TTTTTTTTTTT",
     "TTTT~~b~~TTTTTTTTTTTTTTT",
     "TTTT~~b~~TTTTTTTTTTTTTTT",
     "TTTT~~b~~TTTTTTTTTTTTTTT",
     "TTTT~~b~~TTTTTTTTTTTTTTT",
     "TTTTTT.TTTTTTTTTTTTTTTTT",
-    "TTTTT..............f...=",
-    "TTTTT.TTTTTTTTT.TTTTTTTT",
-    "TTTT...TTTTTTT...TTTTTTT",
+    "TTTTT.b..__...**...f...=",
+    "TTTTT.T......T..TTTTTTTT",
+    "TTTT._**TTTTTT...TTTTTTT",
     "TTTTTTTTTTTTTTTTTTTTTTTT"
   ],
   "spawn": {
@@ -50,8 +49,8 @@
       "kind": "chest",
       "x": 4,
       "y": 14,
-      "item": "herb",
-      "qty": 2
+      "item": "potion",
+      "qty": 1
     },
     {
       "id": "chest_forest2",
@@ -60,6 +59,12 @@
       "y": 14,
       "item": "ether",
       "qty": 1
+    },
+    {
+      "id": "forest_lantern",
+      "kind": "save",
+      "x": 10,
+      "y": 5
     }
   ],
   "overrides": [
@@ -111,19 +116,12 @@
       "enemy": "wolf",
       "x": 10,
       "y": 12,
-      "r": 2.5,
+      "r": 2,
       "respawn": 35
     },
     {
       "enemy": "bat",
       "x": 12,
-      "y": 5,
-      "r": 2,
-      "respawn": 30
-    },
-    {
-      "enemy": "bat",
-      "x": 9,
       "y": 5,
       "r": 2,
       "respawn": 30

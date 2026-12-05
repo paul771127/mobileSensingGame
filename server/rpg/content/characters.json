@@ -1,17 +1,121 @@
 {
   "_comment": "可加入隊伍的角色。stats 為 1 級數值，growth 為每升一級增加量，skills 為學會技能的等級。attack 是普通攻擊使用的感測器動作。",
   "hero": {
-    "name": "???", "title": "橡樹村的孩子", "sprite": "hero", "portrait": "hero",
-    "attack": "thrust", "weapon": "木劍",
-    "stats": { "hp": 42, "mp": 10, "atk": 9, "def": 5, "spd": 6, "mag": 4 },
-    "growth": { "hp": 7, "mp": 2, "atk": 2, "def": 1.5, "spd": 1, "mag": 1 },
-    "skills": [ { "lv": 1, "id": "slash" }, { "lv": 2, "id": "focus" }, { "lv": 3, "id": "warcry" }, { "lv": 5, "id": "whirlwind" } ]
+    "name": "旅人",
+    "title": "霧鐘村的霧族孩子",
+    "sprite": "hero",
+    "portrait": "hero",
+    "attack": "thrust",
+    "weapon": "白蠟木劍",
+    "stats": {
+      "hp": 48,
+      "mp": 13,
+      "atk": 9,
+      "spd": 6,
+      "mag": 6,
+      "def": 5
+    },
+    "growth": {
+      "hp": 7,
+      "mp": 2,
+      "atk": 2,
+      "def": 1.5,
+      "spd": 1,
+      "mag": 1
+    },
+    "skills": [
+      {
+        "lv": 1,
+        "id": "slash"
+      },
+      {
+        "lv": 2,
+        "id": "focus"
+      },
+      {
+        "lv": 3,
+        "id": "warcry"
+      },
+      {
+        "lv": 4,
+        "id": "fireball"
+      },
+      {
+        "lv": 4,
+        "id": "healsong"
+      },
+      {
+        "lv": 4,
+        "id": "whirlwind"
+      }
+    ]
   },
   "mina": {
-    "name": "米娜", "title": "見習風術士", "sprite": "mina", "portrait": "mina",
-    "attack": "swing", "weapon": "短杖",
-    "stats": { "hp": 32, "mp": 24, "atk": 5, "def": 4, "spd": 7, "mag": 10 },
-    "growth": { "hp": 5, "mp": 4, "atk": 1, "def": 1, "spd": 1.2, "mag": 2 },
-    "skills": [ { "lv": 1, "id": "fireball" }, { "lv": 1, "id": "healsong" }, { "lv": 4, "id": "windblade" } ]
+    "name": "米娜",
+    "title": "以星象推算潮汐的觀星師",
+    "sprite": "mina",
+    "portrait": "mina",
+    "attack": "swing",
+    "weapon": "星盤杖",
+    "stats": {
+      "hp": 36,
+      "mp": 17,
+      "atk": 5,
+      "def": 4,
+      "spd": 7,
+      "mag": 7
+    },
+    "growth": {
+      "hp": 5,
+      "mp": 2,
+      "atk": 1,
+      "def": 1,
+      "spd": 1.2,
+      "mag": 1.3
+    },
+    "skills": [
+      {
+        "lv": 1,
+        "id": "fireball"
+      },
+      {
+        "lv": 1,
+        "id": "healsong"
+      },
+      {
+        "lv": 4,
+        "id": "windblade"
+      }
+    ]
+  },
+  "ferryman": {
+    "name": "洛岑",
+    "title": "最後一班渡船的船夫",
+    "sprite": "ferryman",
+    "portrait": "ferryman",
+    "attack": "thrust",
+    "weapon": "白礫長槳",
+    "stats": {
+      "hp": 50,
+      "mp": 10,
+      "atk": 8,
+      "def": 7,
+      "spd": 5,
+      "mag": 4
+    },
+    "growth": {
+      "hp": 7,
+      "mp": 1,
+      "atk": 1.3,
+      "def": 1.4,
+      "spd": 0.7,
+      "mag": 0.5
+    },
+    "skills": [
+      {
+        "lv": 1,
+        "id": "pierce"
+      }
+    ]
   }
 }

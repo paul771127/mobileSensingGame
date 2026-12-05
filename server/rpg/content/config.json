@@ -1,7 +1,7 @@
 {
   "_comment": "全域參數。Codex 可調數值；鍵名由 server/rpg/game.js 讀取。",
-  "title": "手機體感 RPG（佔位標題，待 Codex 命名）",
-  "subtitle": "傾斜手機移動・揮動手機戰鬥・對著手機吶喊",
+  "title": "把黎明還給你",
+  "subtitle": "霧鐘紀行",
   "startScript": "prologue",
   "startMap": "hero_house",
   "startPos": {
@@ -14,11 +14,11 @@
     "price": 8
   },
   "ending": {
-    "title": "試玩版　完",
+    "title": "把黎明還給你",
     "lines": [
-      "你打倒了魔王（佔位結局）。",
-      "完整的劇情、章節、城鎮與夥伴由 Codex 規劃後補上。",
-      "感謝遊玩！"
+      "霧鐘村的屋簷下，芮芽第一次看見自己的影子。",
+      "洛岑把渡船漆成朝霞的顏色。米娜的星圖上，多了一條返鄉的航線。",
+      "你端平引路盤，和母親在門檻前看完第一個清晨。"
     ]
   },
   "mpRegen": 0.6

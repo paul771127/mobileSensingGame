@@ -1,8 +1,4 @@
-// 手機體感 RPG 無頭模擬測試：用腳本玩家把佔位劇情從誕生玩到打倒魔王。
-//   誕生（喊叫）→ 取名 → 五歲走到門口 → 十歲刺三下 → 村長任務 → 存檔 → 平原（野外敵人即時戰鬥）→ 森林（吹熄鬼火、過吊橋、叫醒石像）
-//   → 狼王 → 交付月光草 → 港町 → 米娜加入 → 城堡（影之騎士、星圖門、魔王）→ 結局
-// 戰鬥是 ARPG 即時制：腳本玩家看到敵人蓄力就格擋 / 走開，空檔向前刺；血低喝藥。
-// 另外驗證：存檔 / 讀檔、全滅後復活、挑戰判定、試玩戰鬥。執行：node test/rpg-loop.test.mjs
+// 以正常入口模擬《把黎明還給你》的主線、兩條支線與即時戰鬥。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -84,7 +80,7 @@ function threats(g) {
   // 野外敵人：靠得夠近、而且走得到（隔著牆 / 水的不算，真人會直接走開）
   return g.combat.enemies.filter((e) => e.alive && (e.encounterId || (Math.hypot(e.x - h.x, e.y - h.y) < e.aggro + 0.6 && bfs(g, from, [Math.floor(e.x), Math.floor(e.y)]))));
 }
-const fights = { kills: 0, guards: 0, dodges: 0, potions: 0, skills: 0 };
+const fights = { guards: 0, dodges: 0, potions: 0, skills: 0 };
 function fightTick(g, quality) {
   const ts = threats(g); if (!ts.length) return false;
   const h = g.world.hero, hero = g.world.party[0], H = g.combat.hero;
@@ -109,8 +105,14 @@ function fightTick(g, quality) {
   }
   else {
     g.setMove('A', 0, 0);
-    if (hero.skills.includes('fireball') && hero.mp >= 4 && g.combat.view().skills.find((s) => s.id === 'fireball')?.ready) { g.button('B'); g.heading(Math.atan2(dx, -dy) * 180 / Math.PI); g.button('B', false); fights.skills++; }
-    else if (H.attackCd <= 0 && !H.attack) g.gesture('thrust', 0.95);
+    if (g.combat.view().skills.find((s) => s.id === 'fireball')?.ready) {
+      const mpBefore = hero.mp;
+      g.button('B');
+      g.heading(Math.atan2(dx, -dy) * 180 / Math.PI);
+      g.button('B', false);
+      if (hero.mp < mpBefore) fights.skills++;
+    }
+    if (H.attackCd <= 0 && !H.attack) g.gesture('thrust', 0.72);
   }
   tick(g); return true;
 }
@@ -214,16 +216,16 @@ function pressA(g) { g.button('A'); tick(g); }
   assert.ok(fs.existsSync(path.join(SAVE_DIR, 'tester.json')), '應寫出存檔');
   assert.deepEqual(g.world.respawn, { mapId: 'home', x: 9, y: 8 });
   // 雜貨攤買藥草
-  g.world.gold = 30;
+  const goldBeforeShop = g.world.gold;
+  const herbsBeforeShop = g.itemCount('herb');
   talk(g, 18, 12, 'up');
   // settle 把對話按掉後商店選單打開
   assert.equal(g.menu?.kind, 'shop');
   g.menuPick(0); tick(g);
-  assert.equal(g.itemCount('herb'), 1); assert.equal(g.world.gold, 20);
+  assert.equal(g.itemCount('herb'), herbsBeforeShop + 1);
+  assert.equal(g.world.gold, goldBeforeShop - 10);
   g.menuCancel(); tick(g); settle(g);
   assert.equal(g.menu, null);
-  // 測試用補給，避免野外敵人把 1 級主角打死
-  g.giveItem('potion', 6);
 
   // 選單：道具 → 狀態 → 關閉
   g.button('M'); tick(g); assert.equal(g.menu.kind, 'main');
@@ -236,14 +238,16 @@ function pressA(g) { g.button('A'); tick(g); }
   assert.equal(g.world.mapId, 'field');
   assert.ok(g.combat.enemies.length >= 5, '平原應有野外敵人在遊蕩');
   const killsBefore = g.world.flags.kills || 0;
+  talk(g, 10, 3, 'left');
+  assert.equal(g.itemCount('blue_ribbon'), 1);
   walkTo(g, 0, 12); settle(g);
   assert.equal(g.world.mapId, 'forest');
   assert.ok((g.world.flags.kills || 0) > killsBefore, '穿過平原應打倒幾隻敵人');
   log('平原打倒', (g.world.flags.kills || 0) - killsBefore, '隻', fights);
-  // 鬼火擋路：站在東邊面向西吹熄
-  assert.equal(bfs(g, [22, 12], [15, 14]), null, '鬼火熄滅前走不過去');
+  // 引魂火擋路：站在東邊面向西吹熄
+  assert.equal(bfs(g, [22, 12], [15, 14]), null, '引魂火熄滅前走不過去');
   talk(g, 20, 12, 'left');
-  assert.equal(g.world.flags.wisp_out, 1, '鬼火應被吹熄');
+  assert.equal(g.world.flags.wisp_out, 1, '引魂火應被吹熄');
   assert.ok(seen.has('blow'));
   assert.equal(g.tileAt(19, 12), '.');
   // 寶箱
@@ -254,30 +258,34 @@ function pressA(g) { g.button('A'); tick(g); }
   walkTo(g, 6, 11);
   assert.ok(seen.has('steady'), '吊橋應有保持平衡挑戰');
   assert.equal(g.world.flags.bridge_done, 1);
-  // 石像門
+  // 回聲鐘門
   talk(g, 11, 5, 'up');
   assert.equal(g.world.flags.golem_open, 1);
-  // 狼王
+  // 白角守林獸
   const wonBeforeBoss = g.world.flags.battlesWon || 0;
   walkTo(g, 11, 2);
-  assert.equal(g.phase, 'world', `狼王戰後應仍在世界，現在 ${g.phase}`);
-  assert.equal(g.world.flags.boss_wolf, 1, '應打倒狼王');
+  assert.equal(g.phase, 'world', `守林獸戰後應仍在世界，現在 ${g.phase}`);
+  assert.equal(g.world.flags.boss_wolf, 1, '應擊敗白角守林獸');
   assert.ok((g.world.flags.battlesWon || 0) > wonBeforeBoss);
   assert.equal(g.combat.encounter, null, '遭遇戰結束後應清掉');
-  assert.equal(g.itemCount('moonherb'), 1, '打倒狼王應獲得月光草');
+  assert.equal(g.itemCount('moonherb'), 1, '擊敗白角守林獸應獲得曦根');
   assert.ok(g.world.party[0].lv >= 3, `主角應升級，現在 Lv${g.world.party[0].lv}`);
 
   // 回村交任務
   walkTo(g, 23, 12); settle(g); assert.equal(g.world.mapId, 'field');
   walkTo(g, 15, 0); settle(g); assert.equal(g.world.mapId, 'home');
+  talk(g, 16, 3, 'up');
+  assert.equal(g.itemCount('blue_ribbon'), 0);
+  assert.equal(g.world.flags.ribbon_done, 1);
   talk(g, 10, 8, 'up');
   assert.equal(g.world.flags.road_open, 1); assert.equal(g.world.flags.chapter, 2); assert.equal(g.itemCount('moonherb'), 0);
-  // 港町
+  // 棲潮港
   walkTo(g, 12, 15); settle(g);
   assert.equal(g.tileAt(28, 12), '=', '道路應已修好');
   walkTo(g, 29, 12); settle(g); assert.equal(g.world.mapId, 'town');
   // 旅店（錢夠）
-  g.world.gold = Math.max(g.world.gold, 20); g.world.party[0].hp = 5;
+  assert.ok(g.world.gold >= 8);
+  g.world.party[0].hp = 5;
   talk(g, 6, 6, 'up');
   assert.equal(g.world.party[0].hp, g.world.party[0].maxHp, '旅店應回滿血');
   assert.deepEqual(g.world.respawn.mapId, 'town');
@@ -285,27 +293,54 @@ function pressA(g) { g.button('A'); tick(g); }
   talk(g, 14, 9, 'up');
   assert.equal(g.world.party.length, 2); assert.equal(g.world.party[1].id, 'mina');
   assert.ok(!g.visibleNpcs().some((n) => n.id === 'mina'), '加入後廣場上的米娜消失');
-  // 衛兵開門 → 城堡
+  // 潮骨洞：高音支線與必經的四向水盤。
   talk(g, 11, 3, 'up');
   assert.equal(g.world.flags.castle_open, 1);
-  walkTo(g, 12, 0); settle(g); assert.equal(g.world.mapId, 'castle');
-  assert.equal(g.party?.length ?? g.snapshot().party.length, 2);
-  // 影之騎士
+  walkTo(g, 12, 0); settle(g);
+  assert.equal(g.world.mapId, 'cave');
+  assert.equal(bfs(g, [7, 12], [7, 1]), null, '洩洪門關著時不能穿越潮骨洞');
+  talk(g, 3, 9, 'up');
+  assert.equal(g.itemCount('ferry_whistle'), 1);
+  assert.ok(seen.has('pitch'));
+  talk(g, 7, 6, 'up');
+  assert.equal(g.world.flags.sluice_open, 1);
+  assert.ok(seen.has('tiltseq'));
+  talk(g, 12, 3, 'down');
+  walkTo(g, 7, 0); settle(g);
+  assert.equal(g.world.mapId, 'pass');
+
+  talk(g, 5, 7, 'up');
+  assert.deepEqual(g.world.party.map((c) => c.id), ['hero', 'mina', 'ferryman']);
+  assert.equal(g.world.flags.whistle_returned, 1);
+  assert.equal(g.itemCount('ferry_whistle'), 0);
+  talk(g, 4, 5, 'up');
+  talk(g, 7, 3, 'up');
+  assert.equal(g.world.flags.keep_open, 1);
+  walkTo(g, 8, 0); settle(g);
+  assert.equal(g.world.mapId, 'castle');
+  // 鐘衛
   walkTo(g, 8, 9); settle(g);
-  assert.equal(g.world.flags.knight_down, 1, '影之騎士應被打倒');
+  assert.equal(g.world.flags.knight_down, 1, '鐘衛應被打倒');
   // 星圖門（aim）
   talk(g, 8, 6, 'up');
   assert.equal(g.world.flags.star_open, 1);
   assert.ok(seen.has('aim'));
-  // 魔王 → 結局
+  // 晦冕王 → 以四向傾斜放出晨光 → 回到家門前
+  seen.delete('tiltseq');
   walkTo(g, 8, 3); settle(g);
+  assert.ok(seen.has('tiltseq'), '終章必須重用潮骨洞學到的四向傾斜');
+  assert.equal(g.world.flags.dawn_released, 1, '完成終章傾斜機關後才放出晨光');
+  assert.equal(g.world.mapId, 'hero_house');
+  assert.equal(g.phase, 'world', '回家後應由玩家自己走到門前');
+  walkTo(g, 5, 6); settle(g);
   assert.equal(g.phase, 'ending', `應進入結局，現在 ${g.phase}`);
   const snap = g.snapshot();
-  assert.equal(snap.ending.title, '試玩版　完');
+  assert.equal(snap.ending.title, '把黎明還給你');
+  assert.equal(g.world.flags.chapter, 5);
   g.button('A'); tick(g); // 太快按不理
   seconds(g, 2); g.button('A'); tick(g);
   assert.equal(g.phase, 'title');
-  assert.ok(fights.guards > 0 && fights.dodges > 0, '腳本玩家應有格擋與走開');
+  assert.ok(fights.guards > 0 && fights.dodges > 0 && fights.skills > 0, '腳本玩家應有格擋、走位與瞄準施法');
   console.log(`✓ 完整流程：${frames} 幀，玩了 ${(frames / 60 / 60).toFixed(1)} 分鐘遊戲時間；戰鬥統計 ${JSON.stringify(fights)}`);
 }
 
@@ -363,6 +398,21 @@ function pressA(g) { g.button('A'); tick(g); }
   killAll(g);
   assert.equal(g.combat.encounter, null);
   assert.ok((g.world.flags.kills || 0) >= 3);
+  const hero = g.world.party[0];
+  g.healParty();
+  g.setMove('A', 0, 0);
+  g.mic(0.9);
+  assert.ok(hero.buffs.atk, '喊聲應觸發應鐘攻擊強化');
+  hero.hp = Math.floor(hero.maxHp / 2);
+  const hp = hero.hp;
+  g.still(0);
+  for (let i = 0; i < 80; i++) { g.mic(0.4); tick(g); }
+  assert.ok(hero.hp > hp, '持續發聲應觸發返潮歌');
+  g.spin(360);
+  assert.equal(g.combat.view().skills.find((skill) => skill.id === 'whirlwind').ready, false, '轉動應觸發渡風輪');
+  g.still(1);
+  seconds(g, 3);
+  assert.equal(g.combat.view().skills.find((skill) => skill.id === 'focus').ready, false, '持續靜止應觸發聽息');
   g.button('M'); tick(g); assert.equal(g.menu.kind, 'main');
   g.menuPick(3); tick(g);
   assert.equal(g.phase, 'title', '回到標題');

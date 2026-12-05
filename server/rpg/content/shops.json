@@ -1,5 +1,25 @@
 {
-  "_comment": "商店清單：items 為可買的道具 id（價格取 items.json 的 price）。",
-  "village_general": { "name": "村裡的雜貨攤", "items": [ "herb" ] },
-  "town_general": { "name": "港町雜貨店", "items": [ "herb", "potion", "ether" ] }
+  "village_general": {
+    "name": "霧鐘雜貨攤",
+    "items": [
+      "herb",
+      "ether"
+    ]
+  },
+  "town_general": {
+    "name": "棲潮潮市",
+    "items": [
+      "herb",
+      "potion",
+      "ether"
+    ]
+  },
+  "pass_general": {
+    "name": "白礫關補給棧",
+    "items": [
+      "potion",
+      "ether",
+      "herb"
+    ]
+  }
 }

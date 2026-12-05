@@ -1,0 +1,122 @@
+{
+  "id": "pass",
+  "name": "白礫關",
+  "theme": "town",
+  "music": "pass",
+  "tiles": [
+    "WWWWWWWW=WWWWWWWW",
+    "W.......-.......W",
+    "W..HH...=...HH..W",
+    "W..HD...=...DH..W",
+    "W...=========...W",
+    "W...=...=...=...W",
+    "W...=...=...=...W",
+    "W...=========...W",
+    "W..*....=....*..W",
+    "W.......=.......W",
+    "W...HH..=..HH...W",
+    "W...HD..=..DH...W",
+    "WWWWWWWW=WWWWWWWW"
+  ],
+  "spawn": {
+    "x": 8,
+    "y": 11
+  },
+  "npcs": [
+    {
+      "id": "pass_inn",
+      "name": "旅店掌櫃",
+      "sprite": "innkeeper",
+      "x": 4,
+      "y": 4,
+      "facing": "down",
+      "behavior": "still",
+      "script": "inn"
+    },
+    {
+      "id": "pass_shop",
+      "name": "關市掌櫃",
+      "sprite": "merchant",
+      "x": 12,
+      "y": 4,
+      "facing": "down",
+      "behavior": "still",
+      "script": "shop_pass"
+    },
+    {
+      "id": "ferryman",
+      "name": "洛岑",
+      "sprite": "ferryman",
+      "x": 5,
+      "y": 6,
+      "facing": "down",
+      "behavior": "still",
+      "script": "pass_ferryman",
+      "cond": "!ferryman_joined"
+    },
+    {
+      "id": "pass_guard",
+      "name": "衛兵",
+      "sprite": "guard",
+      "x": 7,
+      "y": 2,
+      "facing": "down",
+      "behavior": "still",
+      "script": "pass_guard"
+    },
+    {
+      "id": "lampkeeper",
+      "name": "守燈人",
+      "sprite": "villager",
+      "x": 12,
+      "y": 7,
+      "facing": "down",
+      "behavior": "still",
+      "script": "pass_weaver"
+    }
+  ],
+  "objects": [
+    {
+      "id": "save_pass",
+      "kind": "save",
+      "x": 9,
+      "y": 8
+    }
+  ],
+  "overrides": [
+    {
+      "flag": "keep_open",
+      "x": 8,
+      "y": 1,
+      "tile": "="
+    }
+  ],
+  "portals": [
+    {
+      "x": 8,
+      "y": 12,
+      "to": "cave",
+      "tx": 7,
+      "ty": 1
+    },
+    {
+      "x": 8,
+      "y": 0,
+      "to": "castle",
+      "tx": 8,
+      "ty": 16,
+      "cond": "keep_open"
+    }
+  ],
+  "triggers": [
+    {
+      "id": "whistle_return",
+      "x": 1,
+      "y": 10,
+      "w": 15,
+      "h": 1,
+      "script": "pass_return_whistle",
+      "cond": "party:ferryman && has:ferry_whistle"
+    }
+  ]
+}

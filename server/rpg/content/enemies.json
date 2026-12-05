@@ -1,14 +1,13 @@
 {
-  "_comment": "敵人（即時戰鬥）。speed 格/秒、aggro 發現主角的距離、range 普通攻擊距離、windup 普通攻擊蓄力秒、cooldown 出招後的硬直秒。moves 隨機抽招（w 權重；只抽距離 / 狀況合適的招）。boss 的 phases 在血量低於 hpBelow 時觸發一次：說話、換招、提高攻擊。sprite 對應 public/assets/rpg/enemies/<sprite>.png，缺檔時程式畫佔位圖。",
   "slime": {
-    "name": "史萊姆",
+    "name": "蜜蠟靈",
     "sprite": "slime",
-    "hp": 30,
-    "atk": 7,
+    "hp": 28,
+    "atk": 6,
     "def": 2,
     "spd": 3,
     "mag": 2,
-    "exp": 6,
+    "exp": 8,
     "gold": 4,
     "size": 1.0,
     "moves": [
@@ -32,13 +31,14 @@
     "aggro": 4,
     "range": 0.9,
     "windup": 0.7,
-    "cooldown": 1.4
+    "cooldown": 1.4,
+    "appearance": "暖琥珀色的蠟滴，兩點藍火像眼睛。"
   },
   "bat": {
-    "name": "洞穴蝙蝠",
+    "name": "晶簷蝠",
     "sprite": "bat",
-    "hp": 24,
-    "atk": 8,
+    "hp": 34,
+    "atk": 7,
     "def": 1,
     "spd": 9,
     "mag": 4,
@@ -60,14 +60,15 @@
     "speed": 3.2,
     "aggro": 5,
     "range": 0.9,
-    "windup": 0.45,
-    "cooldown": 1.0
+    "windup": 0.65,
+    "cooldown": 1.0,
+    "appearance": "紫晶翼蝠，翅緣有半透明碎光。"
   },
   "goblin": {
-    "name": "哥布林",
+    "name": "銅釜童",
     "sprite": "goblin",
-    "hp": 60,
-    "atk": 11,
+    "hp": 68,
+    "atk": 10,
     "def": 4,
     "spd": 6,
     "mag": 2,
@@ -99,13 +100,14 @@
     "aggro": 5,
     "range": 1.1,
     "windup": 0.6,
-    "cooldown": 1.2
+    "cooldown": 1.2,
+    "appearance": "矮小的赤銅爐妖，拖著比手臂長的鐘舌。"
   },
   "wolf": {
-    "name": "灰狼",
+    "name": "月角狼",
     "sprite": "wolf",
     "hp": 55,
-    "atk": 12,
+    "atk": 10,
     "def": 4,
     "spd": 10,
     "mag": 2,
@@ -126,18 +128,19 @@
     "speed": 3.4,
     "aggro": 6,
     "range": 1.1,
-    "windup": 0.5,
-    "cooldown": 1.1
+    "windup": 0.68,
+    "cooldown": 1.1,
+    "appearance": "銀灰色的瘦狼，額前彎角泛霜。"
   },
   "wolf_king": {
-    "name": "狼王・銀牙",
+    "name": "白角守林獸",
     "sprite": "wolf_king",
-    "hp": 300,
-    "atk": 15,
+    "hp": 375,
+    "atk": 13,
     "def": 6,
     "spd": 9,
     "mag": 4,
-    "exp": 80,
+    "exp": 105,
     "gold": 60,
     "size": 2.0,
     "boss": true,
@@ -160,13 +163,18 @@
     "phases": [
       {
         "hpBelow": 0.5,
-        "say": "嗚喔喔喔——！你這小鬼…竟敢在我的森林撒野！",
-        "atkMul": 1.25,
+        "say": "守林獸的鹿角裂開了。白霜沿著呼氣擴散！",
+        "atkMul": 1.15,
         "moves": [
           {
             "kind": "skill",
             "id": "bite",
-            "w": 3
+            "w": 2
+          },
+          {
+            "kind": "skill",
+            "id": "bodyslam",
+            "w": 1
           },
           {
             "kind": "attack",
@@ -185,17 +193,18 @@
     "aggro": 9,
     "range": 1.5,
     "windup": 0.6,
-    "cooldown": 1.0
+    "cooldown": 1.3,
+    "appearance": "長著鹿角的白鬃巨狼，頸圈上垂著銅葉。"
   },
   "shadow_knight": {
-    "name": "影之騎士",
+    "name": "鐘衛",
     "sprite": "shadow_knight",
-    "hp": 350,
+    "hp": 610,
     "atk": 18,
     "def": 9,
     "spd": 8,
     "mag": 8,
-    "exp": 90,
+    "exp": 115,
     "gold": 70,
     "size": 1.5,
     "boss": true,
@@ -219,18 +228,43 @@
     "aggro": 9,
     "range": 1.6,
     "windup": 0.7,
-    "cooldown": 1.1
+    "cooldown": 1.35,
+    "appearance": "青銅重甲裡沒有面孔，架著一柄音叉長戟。",
+    "phases": [
+      {
+        "hpBelow": 0.5,
+        "say": "鐘衛：王在鐘底等到了第十六個年頭。我聽得見他每一聲咳嗽。",
+        "atkMul": 1.1,
+        "moves": [
+          {
+            "kind": "skill",
+            "id": "dark_slash",
+            "w": 2
+          },
+          {
+            "kind": "skill",
+            "id": "screech",
+            "w": 2
+          },
+          {
+            "kind": "skill",
+            "id": "dark_bolt",
+            "w": 1
+          }
+        ]
+      }
+    ]
   },
   "demon_lord": {
-    "name": "魔王（佔位）",
+    "name": "晦冕王",
     "sprite": "demon_lord",
-    "hp": 900,
-    "atk": 22,
-    "def": 10,
+    "hp": 835,
+    "atk": 21,
+    "def": 9,
     "spd": 9,
-    "mag": 16,
+    "mag": 15,
     "exp": 500,
-    "gold": 999,
+    "gold": 120,
     "size": 2.6,
     "boss": true,
     "moves": [
@@ -245,25 +279,25 @@
       },
       {
         "kind": "skill",
-        "id": "hellfire",
-        "w": 1
-      },
-      {
-        "kind": "skill",
         "id": "dark_bolt",
-        "w": 1
+        "w": 3
       }
     ],
     "phases": [
       {
-        "hpBelow": 0.6,
-        "say": "哼…有點意思。那麼，讓你見識真正的黑暗吧！",
-        "atkMul": 1.2,
+        "hpBelow": 0.63,
+        "say": "晦冕王：她說天亮了就去看海。把窗關上……把窗關上！",
+        "atkMul": 1.13,
         "moves": [
           {
             "kind": "skill",
+            "id": "summon_bats",
+            "w": 1
+          },
+          {
+            "kind": "skill",
             "id": "hellfire",
-            "w": 2
+            "w": 3
           },
           {
             "kind": "skill",
@@ -272,19 +306,15 @@
           },
           {
             "kind": "skill",
-            "id": "summon_bats",
-            "w": 1
-          },
-          {
-            "kind": "attack",
+            "id": "dark_bolt",
             "w": 1
           }
         ]
       },
       {
         "hpBelow": 0.25,
-        "say": "不可能…我可是…魔王啊啊啊！",
-        "atkMul": 1.4,
+        "say": "晦冕王：我聽見了。她在叫我拉開窗簾。",
+        "atkMul": 1.25,
         "moves": [
           {
             "kind": "skill",
@@ -294,11 +324,15 @@
           {
             "kind": "skill",
             "id": "hellfire",
-            "w": 1
+            "w": 2
           },
           {
             "kind": "skill",
             "id": "dark_bolt",
+            "w": 2
+          },
+          {
+            "kind": "attack",
             "w": 1
           }
         ]
@@ -308,6 +342,32 @@
     "aggro": 12,
     "range": 1.9,
     "windup": 0.8,
-    "cooldown": 0.9
+    "cooldown": 1.35,
+    "appearance": "銀髮黑鎧的巨人，背後懸著碎缺的日環，披風內側像紫色的夜空。"
+  },
+  "moth": {
+    "name": "鐘灰蛾",
+    "sprite": "moth",
+    "hp": 31,
+    "atk": 7,
+    "def": 1,
+    "spd": 9,
+    "mag": 4,
+    "exp": 2,
+    "gold": 0,
+    "size": 0.7,
+    "fly": true,
+    "moves": [
+      {
+        "kind": "attack",
+        "w": 1
+      }
+    ],
+    "speed": 2.4,
+    "aggro": 5,
+    "range": 0.9,
+    "windup": 0.65,
+    "cooldown": 1.0,
+    "appearance": "一小片飄動的鐘灰，有紫色的眼與碎裂的翅。"
   }
 }

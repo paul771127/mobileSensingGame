@@ -1,14 +1,13 @@
 {
-  "_comment": "技能。kind: phys 物理 / mag 魔法 / heal 治療 / buff 強化。玩家技能用感測器即時觸發：trigger = swing 橫揮手機 / thrust 向前刺 / shout 大喊 / chant 持續哼唱 1.2 秒 / spin 原地轉一圈 / steady 靜止 2 秒 / shake 搖晃 6 下 / aim 按住 B 轉身對準再放開。shape: cone（前方扇形，angle/range）/ circle（以自己為中心，radius）/ projectile（飛行物，speed/range）/ self / allies。cooldown 秒。敵人招式用 type：strike 直擊（range）/ slam 範圍（radius）/ charge 衝撞 / projectile 投射 / buff / summon；windup 蓄力秒數（畫面會預告，玩家可格擋或走開）。onoma 是漫畫擬聲字。",
   "slash": {
-    "name": "斬擊",
+    "name": "割霧",
     "kind": "phys",
-    "power": 1.3,
-    "mp": 3,
+    "power": 1.2,
+    "mp": 2,
     "target": "enemy",
     "fx": "slash",
     "onoma": "ズバッ",
-    "desc": "橫向揮動手機，大力一斬",
+    "desc": "橫揮手機，掃過面前一片敵人。",
     "trigger": "swing",
     "shape": "cone",
     "range": 1.7,
@@ -16,27 +15,27 @@
     "cooldown": 1.2
   },
   "focus": {
-    "name": "集中",
+    "name": "聽息",
     "kind": "heal",
-    "power": 0.35,
+    "power": 0.27,
     "mp": 2,
     "target": "self",
     "fx": "glow",
     "onoma": "スゥ…",
-    "desc": "保持手機靜止，調整呼吸回復體力",
+    "desc": "脫離敵方攻勢後，持手機不動兩秒回復自身體力。",
     "trigger": "steady",
     "shape": "self",
     "cooldown": 6
   },
   "warcry": {
-    "name": "戰吼",
+    "name": "應鐘",
     "kind": "buff",
     "power": 0.4,
-    "mp": 4,
+    "mp": 3,
     "target": "enemies",
     "fx": "wave",
     "onoma": "ドォン！",
-    "desc": "對著手機大喊：全隊攻擊力上升並震傷所有敵人",
+    "desc": "大喊，震傷近處敵人並提高全隊攻擊。",
     "buff": {
       "stat": "atk",
       "mul": 1.3,
@@ -49,28 +48,28 @@
     "cooldown": 8
   },
   "whirlwind": {
-    "name": "旋風斬",
+    "name": "渡風輪",
     "kind": "phys",
-    "power": 0.85,
-    "mp": 6,
+    "power": 1.05,
+    "mp": 4,
     "target": "enemies",
     "fx": "spin",
     "onoma": "ギュルル",
-    "desc": "原地轉動手機，攻擊全部敵人",
+    "desc": "轉動手機一圈，清開四周的敵群。",
     "trigger": "spin",
     "shape": "circle",
     "radius": 2.2,
     "cooldown": 3
   },
   "fireball": {
-    "name": "火球",
+    "name": "引航星",
     "kind": "mag",
-    "power": 1.6,
-    "mp": 4,
+    "power": 1.25,
+    "mp": 3,
     "target": "enemy",
     "fx": "fire",
     "onoma": "ボッ！",
-    "desc": "轉身把手機對準目標方向，命中越準威力越大",
+    "desc": "按住 B 對準敵人再放開，將火星送往遠處。",
     "element": "fire",
     "trigger": "aim",
     "shape": "projectile",
@@ -79,27 +78,27 @@
     "cooldown": 2
   },
   "healsong": {
-    "name": "治癒之歌",
+    "name": "返潮歌",
     "kind": "heal",
-    "power": 0.45,
-    "mp": 5,
+    "power": 0.32,
+    "mp": 4,
     "target": "ally",
     "fx": "glow",
     "onoma": "♪",
-    "desc": "對著手機持續哼唱，唱得越穩回復越多",
+    "desc": "持續哼唱，為一位受傷隊員恢復體力。",
     "trigger": "chant",
     "shape": "ally",
     "cooldown": 5
   },
   "windblade": {
-    "name": "風刃",
+    "name": "斜帆風",
     "kind": "mag",
     "power": 0.9,
     "mp": 6,
     "target": "enemies",
     "fx": "wind",
     "onoma": "シュッ",
-    "desc": "揮動手機放出風刃攻擊全體",
+    "desc": "引導海風掃擊前方的敵人。",
     "element": "wind",
     "trigger": "swing",
     "shape": "cone",
@@ -108,7 +107,7 @@
     "cooldown": 1.8
   },
   "bodyslam": {
-    "name": "撞擊",
+    "name": "蠟潮撲擊",
     "kind": "phys",
     "power": 1.2,
     "target": "ally",
@@ -116,10 +115,11 @@
     "fx": "hit",
     "onoma": "ドン",
     "type": "charge",
-    "windup": 0.9
+    "windup": 0.9,
+    "range": 4
   },
   "bite": {
-    "name": "啃咬",
+    "name": "攔路咬",
     "kind": "phys",
     "power": 1.1,
     "target": "ally",
@@ -128,22 +128,22 @@
     "onoma": "ガブッ",
     "type": "strike",
     "range": 1.1,
-    "windup": 0.5
+    "windup": 0.69
   },
   "screech": {
-    "name": "尖嘯",
+    "name": "碎晶回音",
     "kind": "mag",
     "power": 0.7,
     "target": "allies",
-    "defend": "raise",
+    "defend": "dodge",
     "fx": "wave",
     "onoma": "キィィ",
     "type": "slam",
-    "radius": 2.0,
-    "windup": 1.0
+    "radius": 1.65,
+    "windup": 1.1
   },
   "howl": {
-    "name": "嚎叫",
+    "name": "白角低鳴",
     "kind": "buff",
     "power": 0,
     "target": "self",
@@ -156,26 +156,27 @@
       "who": "self"
     },
     "type": "buff",
-    "windup": 1.2
+    "windup": 1.45,
+    "defend": "dodge"
   },
   "dark_slash": {
-    "name": "暗影斬",
+    "name": "斷鐘刃",
     "kind": "phys",
     "power": 1.5,
     "target": "ally",
-    "defend": "dodge",
+    "defend": "raise",
     "fx": "slash",
     "onoma": "ザシュ",
     "type": "strike",
     "range": 1.6,
-    "windup": 0.7
+    "windup": 0.9
   },
   "hellfire": {
-    "name": "獄炎",
+    "name": "熔鐘火",
     "kind": "mag",
     "power": 1.2,
     "target": "allies",
-    "defend": "raise",
+    "defend": "dodge",
     "fx": "fire",
     "onoma": "ゴォォ",
     "element": "fire",
@@ -184,7 +185,7 @@
     "windup": 1.4
   },
   "doom_claw": {
-    "name": "滅爪",
+    "name": "拖日衝鋒",
     "kind": "phys",
     "power": 2.0,
     "target": "ally",
@@ -192,32 +193,49 @@
     "fx": "slash",
     "onoma": "ズガァン",
     "type": "charge",
-    "windup": 1.0
+    "windup": 1.2,
+    "range": 5
   },
   "dark_bolt": {
-    "name": "暗影彈",
+    "name": "暮星",
     "kind": "mag",
     "power": 1.0,
     "target": "ally",
     "type": "projectile",
     "range": 7,
-    "windup": 0.8,
+    "windup": 1,
     "fx": "orb",
     "onoma": "ヒュン",
     "defend": "raise"
   },
   "summon_bats": {
-    "name": "黑暗召喚",
+    "name": "灰蛾出鐘",
     "kind": "buff",
     "power": 0,
     "target": "self",
     "type": "summon",
     "summon": [
-      "bat",
-      "bat"
+      "moth",
+      "moth"
     ],
-    "windup": 1.3,
+    "windup": 1.55,
     "fx": "wave",
-    "onoma": "ゾワ…"
+    "onoma": "ゾワ…",
+    "defend": "dodge"
+  },
+  "pierce": {
+    "name": "破潮刺",
+    "kind": "phys",
+    "power": 1.22,
+    "mp": 2,
+    "target": "enemy",
+    "fx": "slash",
+    "onoma": "スッ",
+    "trigger": "thrust",
+    "shape": "cone",
+    "range": 1.75,
+    "angle": 60,
+    "cooldown": 3.3,
+    "desc": "向前短推手機，刺進狹窄的空檔。"
   }
 }
