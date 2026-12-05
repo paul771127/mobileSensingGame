@@ -411,8 +411,11 @@ function imageEntity(key, kind, id, w, h, url) {
 }
 function destroyEntity(key) { const e = entities.get(key); if (!e) return; e.group.remove(e.sprite); e.group.remove(e.shadow); e.mat.dispose(); e.sprite.geometry.dispose(); entities.delete(key); }
 function pruneEntities(keep) { for (const k of [...entities.keys()]) if (!keep.has(k)) destroyEntity(k); }
-const camQuat = new THREE.Quaternion();
-function faceCamera(mesh) { mesh.quaternion.copy(camQuat); }
+const camQuat = new THREE.Quaternion(), camYawQuat = new THREE.Quaternion(), Y_AXIS = new THREE.Vector3(0, 1, 0);
+let billK = 1;
+// 立牌保持直立、只左右轉向鏡頭，高度依鏡頭俯角拉長（1 / cos 俯角）：畫面上比例和完全朝向鏡頭時一樣，
+// 但上半身不會往後倒，站在建築或牆正前方時頭不會插進牆裡。sy = 這一幀要額外套的垂直縮放
+function faceCamera(mesh, sy = 1) { mesh.quaternion.copy(camYawQuat); mesh.scale.y = sy * billK; }
 
 // ---------- 鏡頭 ----------
 const camPos = new THREE.Vector3(10, 9, 14), camLook = new THREE.Vector3(10, 0.5, 8);
@@ -433,6 +436,9 @@ function updateCamera(dt) {
   if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake = Math.max(0, shake - dt * 1.6); }
   camera.lookAt(camLook);
   camera.updateMatrixWorld(); camQuat.copy(camera.quaternion);
+  { const dx = camPos.x - camLook.x, dz = camPos.z - camLook.z, dy = camPos.y - camLook.y;
+    camYawQuat.setFromAxisAngle(Y_AXIS, Math.atan2(dx, dz));
+    billK = Math.min(1.8, 1 / Math.cos(Math.atan2(dy, Math.hypot(dx, dz)))); }
   // 陽光 / 陰影範圍跟著主角
   sun.target.position.copy(camLook); sun.position.set(camLook.x - 7, 13, camLook.z + 5);
   // 景深對焦在主角
@@ -552,7 +558,7 @@ function syncEntities(dt, t) {
     const flip = en.facing && en.facing.includes('right') ? -1 : 1;
     e.sprite.scale.set(flip * sx / e.baseScale[0], sy / e.baseScale[1], 1);
     e.sprite.position.set(e.pos.x, y, e.pos.y + 0.12); e.shadow.position.set(e.pos.x, 0.012, e.pos.y); e.shadow.material.opacity = 0.28 * alpha; e.shadow.scale.setScalar(sz * 0.9 * (en.fly ? 0.7 : 1));
-    faceCamera(e.sprite); e.sprite.visible = alpha > 0.02; e.shadow.visible = alpha > 0.02;
+    faceCamera(e.sprite, sy / e.baseScale[1]); e.sprite.visible = alpha > 0.02; e.shadow.visible = alpha > 0.02;
     e.sprite.castShadow = en.alive;
   }
   // 投射物：發光球
@@ -582,7 +588,7 @@ function syncEntities(dt, t) {
   } else { guardMesh.visible = aimMesh.visible = aimTip.visible = heroRing.visible = false; chargeLight.intensity = 0; }
   // 水波 / 火光
   for (const wm of waterMats) { wm.map.offset.x += dt * 0.015; wm.map.offset.y += dt * 0.008; }
-  for (const f of flames) { f.sp.scale.y = 1 + 0.12 * Math.sin(t * 9 + f.sp.position.x); f.light.intensity = 2.0 + Math.sin(t * 7 + f.sp.position.z) * 0.5; faceCamera(f.sp); }
+  for (const f of flames) { f.light.intensity = 2.0 + Math.sin(t * 7 + f.sp.position.z) * 0.5; faceCamera(f.sp, 1 + 0.12 * Math.sin(t * 9 + f.sp.position.x)); }
   syncTelegraphs(dt, t); updateTransients(dt);
 }
 
