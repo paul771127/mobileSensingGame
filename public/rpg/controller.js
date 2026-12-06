@@ -186,8 +186,11 @@ let lastMoveSent = 0, lastSent = { x: 9, y: 9 };
 function updateMove() {
   if (!joined) return;
   const now = performance.now();
-  if (bursting || now - lastGestureAt < 250) return;
-  let mx = -curve(rollDeg - baseRoll), my = curve(pitchDeg - basePitch);
+  if (atkMode !== 'button' && (bursting || now - lastGestureAt < 250)) return;   // 體感模式：揮手機時不算走路
+  // 圓形死區：兩軸合起來算傾斜量，方向保持手機實際傾斜的角度（各軸分開算會把斜向壓成上下左右）
+  let rx = -(rollDeg - baseRoll), ry = pitchDeg - basePitch;
+  const tilt = Math.hypot(rx, ry), amt = Math.abs(curve(tilt));
+  let mx = tilt ? rx / tilt * amt : 0, my = tilt ? ry / tilt * amt : 0;
   if (flipX) mx = -mx; if (flipY) my = -my;
   moveX = mx; moveY = my;
   $('tilt').firstElementChild.style.transform = `translate(${-50 + mx * 160}%, ${-50 + my * 160}%)`;

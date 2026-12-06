@@ -474,8 +474,9 @@ function pressA(g) { g.button('A'); tick(g); }
 // ======================================================================
 {
   assert.equal(facingOf(1, 0), 'right'); assert.equal(facingOf(0, 1), 'down'); assert.equal(facingOf(-1, -1), 'upleft'); assert.equal(facingOf(0.7, 0.7), 'downright'); assert.equal(facingOf(-1, 0.3), 'left');
-  assert.equal(facingOf(1, 0.45, 'right'), 'right', '扇區邊界附近應保留原方向（遲滯）');
-  assert.equal(facingOf(1, 0.6, 'right'), 'downright');
+  assert.equal(facingOf(1, 0.6, 'right'), 'right', '扇區邊界附近應保留原方向（遲滯；角度以畫面上看起來的為準）');
+  assert.equal(facingOf(1, 0.85, 'right'), 'downright');
+  assert.equal(facingOf(0.5, -0.866, 'up'), 'upright', '地面上偏 30° 在畫面上已接近斜向，要用斜向圖');
   assert.equal(opposite('upleft'), 'downright'); assert.equal(opposite('down'), 'up');
   assert.equal(Object.keys(DIRS).length, 8);
   const cells = frontCells(5.5, 5.5, 'downright'); assert.deepEqual(cells, [[6, 6], [6, 5], [5, 6]]);
@@ -484,6 +485,11 @@ function pressA(g) { g.button('A'); tick(g); }
   const g = newGame({ cid: 'dir8' }); g.menuPick(0); tick(g);
   for (let i = 0; i < 60; i++) { handleInterrupts(g); if (g.phase === 'world' && !g.paused()) g.setMove('A', 0.7, 0.7); tick(g); }
   assert.ok(DIRS[g.world.hero.facing], '主角朝向必須是 8 方向之一');
+  // 放開時兩軸不同時歸零：傾斜量變小途中不改朝向
+  g.setMove('A', 0.7, 0.7); tick(g, 5); const f0 = g.world.hero.facing;
+  g.setMove('A', 0.4, 0.05); tick(g, 3); g.setMove('A', 0.2, 0); tick(g, 3); g.setMove('A', 0, 0); tick(g);
+  assert.equal(g.world.hero.facing, f0, '回正途中不該轉成側面');
+  g.setMove('A', 0, 0.8); tick(g, 3); assert.equal(g.world.hero.facing, 'down', '重新推下去要轉向');
   g.setMove('A', 0, 0);
   // 外觀：preset → appearance 覆寫；款式一定合法；驗證器會抓錯的款式
   const c = loadContent();

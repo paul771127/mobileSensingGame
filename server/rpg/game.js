@@ -242,7 +242,7 @@ export class RpgGame {
       if (this.heroCanStand(h.x + vx * dt, h.y)) h.x += vx * dt;
       if (this.heroCanStand(h.x, h.y + vy * dt)) h.y += vy * dt;
       const moved = Math.hypot(h.x - x0, h.y - y0);
-      h.facing = facingOf(mv.x, mv.y, h.facing);   // 8 方向，含遲滯
+      if (!this.input.moveEasing) h.facing = facingOf(mv.x, mv.y, h.facing);   // 8 方向，含遲滯；回正途中不改
       if (moved > 1e-4) {
         h.moving = true; h.anim += moved;
         w.steps += moved;
@@ -585,6 +585,9 @@ export class RpgGame {
   // ---------- 輸入 ----------
   setMove(side, x, y) {
     const mx = clamp(Number(x) || 0, -1, 1), my = clamp(Number(y) || 0, -1, 1);
+    // 放開搖桿 / 手機回正時，兩軸不會同時歸零：傾斜量正在變小就不改朝向，停下來才不會突然轉成正面或側面
+    const prev = Math.hypot(this.input.move.x, this.input.move.y), mag = Math.hypot(mx, my);
+    this.input.moveEasing = mag < prev - 0.02 && mag < 0.6;
     this.input.move = { x: mx, y: my };
     if (this.challenge) this.challenge.input({ type: 'move', x: mx, y: my });
   }

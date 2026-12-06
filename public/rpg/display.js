@@ -158,7 +158,7 @@ const DIR_ROW = { down: 0, downleft: 1, left: 2, upleft: 3, up: 4, upright: 5, r
 // 舊的 4 列整張圖（下、左、右、上）：斜向就用左右那一列
 const DIR_ROW4 = { down: 0, left: 1, right: 2, up: 3, downleft: 1, upleft: 1, downright: 2, upright: 2 };
 const DIR_BY_ANGLE = ['right', 'downright', 'down', 'downleft', 'left', 'upleft', 'up', 'upright'];
-function facingOf(vx, vy) { if (!vx && !vy) return 'down'; return DIR_BY_ANGLE[((Math.round(Math.atan2(vy, vx) / (Math.PI / 4)) % 8) + 8) % 8]; }
+function facingOf(vx, vy) { if (!vx && !vy) return 'down'; return DIR_BY_ANGLE[((Math.round(Math.atan2(vy * 0.74, vx) / (Math.PI / 4)) % 8) + 8) % 8]; }   // 0.74 = 鏡頭俯角造成的上下壓縮，與伺服器 dir.js VIEW_SQUASH 相同
 // 零件圖：parts/<層>/<款式>.png（4 欄 × 8 列）。載到時 partsVersion++，角色貼圖會重新合成
 const partImgs = new Map(); let partsVersion = 0;
 function partImg(layer, variant) {
@@ -371,7 +371,7 @@ const blobGeo = new THREE.CircleGeometry(0.34, 20);
 function makeShadow(k = 1) { const s = new THREE.Mesh(blobGeo, new THREE.MeshBasicMaterial({ color: 0x1a1020, transparent: true, opacity: 0.28, depthWrite: false })); s.rotation.x = -Math.PI / 2; s.position.y = 0.012; s.scale.set(k, k, 1); return s; }
 function billboardMat(tex) { return new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, toneMapped: true }); }
 function billboard(mat, w, h) {
-  const geo = new THREE.PlaneGeometry(w, h); geo.translate(0, h / 2, 0);
+  const geo = new THREE.PlaneGeometry(w, h, 1, 8); geo.translate(0, h / 2, 0);   // 直向切 8 段：待機呼吸要讓腰部以上單獨伸縮
   const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.receiveShadow = false;
   mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: mat.map, alphaTest: 0.5 });
   return mesh;
@@ -416,6 +416,24 @@ function charEntity(key, spriteId, look = null, expr = 'neutral', group = entity
   else setTex(charSheetTex(look, expr));
   group.add(sp); group.add(shadow); entities.set(key, e);
   return e;
+}
+// 待機呼吸：腳不動，腰部以上隨呼吸微微變高、胸口微微變寬（頭只跟著上下，不變寬）。
+// amt 0 = 不呼吸（走路 / 攻擊 / 倒下），1 = 完整呼吸；中間平滑過渡，不會一停下來就跳。
+function breathe(e, amt, t, waist = 0.42, period = 2.8, depth = 1) {
+  const pos = e.sprite.geometry.attributes.position;
+  if (!e.basePos) { e.basePos = Float32Array.from(pos.array); let H = 0; for (let i = 1; i < e.basePos.length; i += 3) H = Math.max(H, e.basePos[i]); e.baseH = H; e.phase = Math.random(); e.breath = 0; }
+  e.breath += (amt - e.breath) * 0.12;
+  if (e.breath < 0.003) { if (!e.flat) { pos.array.set(e.basePos); pos.needsUpdate = true; e.flat = true; } return; }
+  e.flat = false;
+  const s = 0.5 - 0.5 * Math.cos((t / period + e.phase) * Math.PI * 2), k = s * e.breath * depth, H = e.baseH, wy = waist * H;
+  for (let i = 0; i < pos.count; i++) {
+    const x = e.basePos[i * 3], y = e.basePos[i * 3 + 1];
+    if (y <= wy) { pos.array[i * 3] = x; pos.array[i * 3 + 1] = y; continue; }
+    const u = (y - wy) / (H - wy), chest = Math.sin(Math.min(1, u * 1.4) * Math.PI);
+    pos.array[i * 3 + 1] = y + (y - wy) * 0.026 * k;
+    pos.array[i * 3] = x * (1 + 0.02 * k * chest);
+  }
+  pos.needsUpdate = true;
 }
 function applyFrame(e) { if (!e.tex) return; const rows = e.rows || 8, row = (rows === 4 ? DIR_ROW4 : DIR_ROW)[e.facing] ?? 0; e.tex.offset.set(e.frame / 4, 1 - (row + 1) / rows); }
 function imageEntity(key, kind, id, w, h, url) {
@@ -540,6 +558,7 @@ function syncEntities(dt, t) {
     const lunge = i === 0 && C?.attack ? Math.sin(Math.min(1, C.attack.t / C.attack.dur) * Math.PI) * 0.25 : 0;
     e.sprite.position.set(e.pos.x + (C?.attack?.dx || 0) * lunge, (c.moving ? Math.abs(Math.sin(t * 14 + i)) * 0.04 : 0) + (dead ? -0.25 : 0), e.pos.y + 0.18 + (C?.attack?.dy || 0) * lunge);
     e.shadow.position.set(e.pos.x, 0.012, e.pos.y); faceCamera(e.sprite); e.sprite.visible = true;
+    breathe(e, c.moving || dead || (i === 0 && C?.attack) ? 0 : 1, t + i * 0.7);
   });
   // NPC
   for (const n of state.npcs) {
@@ -547,6 +566,7 @@ function syncEntities(dt, t) {
     const e = charEntity(key, n.sprite, n.look, n.expr || 'neutral');
     e.facing = n.facing; e.frame = n.moving ? [0, 1, 0, 3][Math.floor(t * 6) % 4] : 0; applyFrame(e);
     e.sprite.position.set(n.x, 0, n.y + 0.18); e.shadow.position.set(n.x, 0.012, n.y); faceCamera(e.sprite); e.sprite.visible = true;
+    breathe(e, n.moving ? 0 : 1, t);
   }
   // 物件
   for (const o of state.objects) {
@@ -581,6 +601,8 @@ function syncEntities(dt, t) {
     e.sprite.scale.set(flip * sx / e.baseScale[0], sy / e.baseScale[1], 1);
     e.sprite.position.set(e.pos.x, y, e.pos.y + 0.12); e.shadow.position.set(e.pos.x, 0.012, e.pos.y); e.shadow.material.opacity = 0.28 * alpha; e.shadow.scale.setScalar(sz * 0.9 * (en.fly ? 0.7 : 1));
     faceCamera(e.sprite, sy / e.baseScale[1]); e.sprite.visible = alpha > 0.02; e.shadow.visible = alpha > 0.02;
+    // 敵人也會呼吸（立繪只有一張，用整體起伏表現）：蓄力 / 衝撞 / 倒下時停，體型越大呼吸越慢
+    breathe(e, en.alive && !en.windup && !en.charging ? 1 : 0, t, 0.22, 1.9 + 0.6 * (en.size || 1), 1.3);
     e.sprite.castShadow = en.alive;
   }
   // 投射物：發光球
@@ -870,10 +892,14 @@ addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) e.preventDefault();
 });
 addEventListener('keyup', (e) => { keys.delete(e.key); const k = e.key.toLowerCase(); if (k === 'x' || k === 'escape') ws.send({ type: 'btn', k: 'B', down: false }); });
-let kbHeading = 0;
+let kbHeading = 0, kbDiag = null;
 setInterval(() => {
   if (!kbMode) return;
-  const x = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), y = (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0);
+  let x = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), y = (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0);
+  // 斜走放開時兩個鍵很難同時放：剛從斜向變成單一方向的 0.12 秒內仍算斜向，停下來才不會轉成側面
+  const now = performance.now();
+  if (x && y) { kbDiag = { x, y, at: now }; }
+  else if ((x || y) && kbDiag && now - kbDiag.at < 120 && (x === kbDiag.x || y === kbDiag.y)) { x = kbDiag.x; y = kbDiag.y; }
   ws.send({ type: 'move', x, y });
   if (keys.has('q') || keys.has('e')) { const d = (keys.has('e') ? 1 : 0) - (keys.has('q') ? 1 : 0); kbHeading += d * 6; ws.send({ type: 'head', deg: kbHeading }); ws.send({ type: 'spin', deg: 24 }); }
   if (keys.has('v')) ws.send({ type: 'mic', level: 0.9, pitch: 440 });

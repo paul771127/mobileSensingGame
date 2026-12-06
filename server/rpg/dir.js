@@ -11,9 +11,12 @@ export const DIRS = {
 const BY_ANGLE = ['right', 'downright', 'down', 'downleft', 'left', 'upleft', 'up', 'upright'];
 const SECTOR = Math.PI / 4;
 // 把移動向量量化成 8 方向。給 current 時在扇區邊界加 ±6° 的遲滯，避免傾斜輸入抖動時朝向閃爍
+// 鏡頭從斜上方約 48° 俯看：地面上的上下距離在畫面上只剩約 0.74 倍。
+// 朝向依「畫面上看起來的方向」判斷，斜著走時才會換成斜向圖，不會看起來斜走卻是正面 / 背面圖。
+export const VIEW_SQUASH = 0.74;
 export function facingOf(vx, vy, current = 'down') {
   if (!vx && !vy) return DIRS[current] ? current : 'down';
-  const a = Math.atan2(vy, vx);
+  const a = Math.atan2(vy * VIEW_SQUASH, vx);
   if (DIRS[current]) {
     const ci = BY_ANGLE.indexOf(current), center = ci * SECTOR;
     let diff = Math.abs(a - center); if (diff > Math.PI) diff = 2 * Math.PI - diff;
