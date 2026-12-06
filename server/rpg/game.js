@@ -51,7 +51,7 @@ export class RpgGame {
     this.script = null; this.challenge = null; this.challengeCb = null;
     this.menu = null; this.dialog = null; this.dialogSeq = 0; this.titleCard = null; this.fade = null; this.prompt = null;
     this.fx = []; this.fxSeq = 0; this.logs = []; this.logSeq = 0; this.music = 'title';
-    this.input = { move: { x: 0, y: 0 }, mic: { level: 0, pitch: null, at: -9 }, heading: 0, still: 1 };
+    this.input = { move: { x: 0, y: 0 }, mic: { level: 0, pitch: null, at: -9 }, heading: 0, still: 1, attackMode: 'button' };
     this.nav = { dir: null, nextAt: 0 };
     this.mapRev = 0; this.insideTriggers = new Set(); this.ending = null;
     this.combat?.onMapLoaded();
@@ -599,7 +599,7 @@ export class RpgGame {
     if (this.dialog) { if (k === 'A') this.dialogAdvance(); return; }
     if (this.menu) { if (k === 'A') this.menuPick(); else if (k === 'B' || k === 'M') this.menuCancel(); return; }
     if (this.phase !== 'world' || this.paused()) return;
-    if (k === 'A') { if (!this.interact()) this.combat.thrust(0.6); }
+    if (k === 'A') { if (!this.interact()) this.combat.attackButton(); }
     else if (k === 'B') { if (!this.combat.aimStart()) this.combat.guard(); }
     else if (k === 'M') this.openMainMenu();
   }
@@ -609,6 +609,8 @@ export class RpgGame {
     if (this.visibleNpcs().some((n) => !n.move && front.some(([c, r]) => n.x === c && n.y === r))) return true;
     return this.visibleObjects().some((o) => front.some(([c, r]) => o.x === c && o.y === r) || (o.x === hc && o.y === hr));
   }
+  // 手機設定的攻擊方式：button = 按 A 攻擊（預設）；motion = 向前推 / 側揮手機攻擊。只影響提示文字，兩種輸入都照收
+  setAttackMode(mode) { this.input.attackMode = mode === 'motion' ? 'motion' : 'button'; }
   // 手勢（手機 DeviceMotion 判斷出來的）：thrust 向前刺、swing 橫揮、raise 上抬、shake 搖晃
   gesture(kind, v = 0.6, extra = {}) {
     if (this.challenge) { this.challenge.input({ type: 'gest', kind, v, deg: extra.deg }); return; }
@@ -690,7 +692,12 @@ export class RpgGame {
       map: null, hero: null, party: [], npcs: [], objects: [], hud: null, enemies: [], projectiles: [], combat: null, encounter: null, skills: [],
     };
     if (this.dialog) { const d = this.dialog; s.dialog = { id: d.id, speaker: d.speaker, text: d.text, portrait: d.portrait, look: this.lookForPortrait(d.portrait), expr: d.expr || (d.speakerKey ? this.exprOf(d.speakerKey) : 'neutral'), choices: d.choices, cursor: d.cursor, at: r2(d.at), ready: this.now >= d.readyAt || d.skip }; }
-    if (this.challenge) s.challenge = { ...this.challenge.view(), doneAt: this.challenge.doneAt == null ? null : r2(this.challenge.doneAt) };
+    if (this.challenge) {
+      s.challenge = { ...this.challenge.view(), doneAt: this.challenge.doneAt == null ? null : r2(this.challenge.doneAt) };
+      const ch = s.challenge;
+      if (this.input.attackMode === 'button' && (ch.kind === 'thrust' || ch.kind === 'swing') && !this.challenge.params.hint)
+        ch.hint = ch.target > 1 ? `按 A 鍵 ${ch.target} 下` : '圓圈縮到最小的瞬間按 A 鍵';
+    }
     if (w) {
       const m = this.map(), pos = this.partyPositions();
       s.map = { id: m.id, rev: this.mapRev, name: this.template(m.name || m.id), theme: m.theme || 'field', w: m.w, h: m.h };

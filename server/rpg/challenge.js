@@ -115,6 +115,7 @@ export class Challenge {
       }
       case 'btn': {
         if (!ev.down) return false;
+        if ((k === 'thrust' || k === 'swing') && ev.k === 'A') return this.input({ type: 'gest', kind: this.def.gest, v: 0.75 });   // 按鍵攻擊模式
         if (k === 'mash' && ev.k === 'A') { this.count++; this.value = Math.min(1, this.count / this.target); if (this.count >= this.target) this.finish(1); return true; }
         if (k === 'aim' && ev.k === 'A') { this.finish(Math.max(0, 1 - Math.abs(angleDiff(this.heading, this.targetDeg)) / this.tol)); return true; }
         return false;

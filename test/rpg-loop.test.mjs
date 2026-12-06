@@ -542,5 +542,37 @@ function pressA(g) { g.button('A'); tick(g); }
   console.log('✓ 體型專屬零件');
 }
 
+// ======================================================================
+// 9. 按鍵攻擊：A 連按 = 刺 → 刺 → 橫掃；冷卻中先記住；不吃技能 MP；挑戰也收 A
+// ======================================================================
+{
+  const g = newGame({ cid: 'btnatk' });
+  g.menuPick(2); tick(g);
+  assert.equal(g.phase, 'world'); assert.ok(!g.facingInteractable(), '面前要沒有可調查的東西');
+  const H = g.combat.hero, hero = g.world.party[0];
+  const waitCd = () => { for (let i = 0; i < 120 && (H.attackCd > 0 || H.attack); i++) tick(g); };
+  const swingSkill = g.combat.heroSkills().find((s) => s.trigger === 'swing');
+  const kinds = [];
+  for (let i = 0; i < 4; i++) { waitCd(); g.button('A'); kinds.push(`${H.combo}:${H.attack?.kind}`); }
+  assert.deepEqual(kinds, ['1:thrust', '2:thrust', '3:swing', '1:thrust'], `連段順序不對：${kinds}`);
+  if (swingSkill) assert.equal(g.combat.skillCd[`${hero.id}:${swingSkill.id}`] || 0, 0, '按鍵攻擊不該觸發揮類技能');
+  // 停太久連段重來
+  waitCd(); g.button('A'); seconds(g, 1.5); g.button('A'); assert.equal(H.combo, 1, '超過連段時間要從第一下開始');
+  // 冷卻中按下：記住，冷卻一好自動出手
+  const before = H.comboAt; g.button('A'); assert.ok(H.buffered != null, '冷卻中的按鍵要先記著');
+  waitCd(); assert.ok(H.comboAt > before && H.buffered == null, '冷卻結束應自動出手');
+  // 劇情挑戰：按 A 也算刺；提示文字依攻擊方式切換
+  const run = (kind, params, feed, sec = 9) => { const ch = new Challenge(kind, params, 0); for (let t = 0; t < sec && !ch.done; t += DT) { feed(ch, t); ch.update(DT); } return ch; };
+  let ch = run('thrust', { count: 3 }, (c, t) => { if (!c._l || t - c._l > 0.3) { c._l = t; c.input({ type: 'btn', k: 'A', down: true }); } });
+  assert.equal(ch.count, 3, '按 A 三下要算刺三下');
+  ch = run('thrust', {}, (c, t) => { if (t >= 1.6 && !c.done) c.input({ type: 'btn', k: 'A', down: true }); });
+  assert.ok(ch.result >= 0.85, `準時按 A 應該 perfect，得到 ${ch.result}`);
+  g.challenge = new Challenge('thrust', { count: 3 }, g.now);
+  assert.match(g.snapshot().challenge.hint, /按 A/, '按鍵模式提示要說按 A');
+  g.setAttackMode('motion'); assert.doesNotMatch(g.snapshot().challenge.hint, /按 A/, '體感模式維持原提示');
+  g.setAttackMode('button'); g.challenge = null;
+  console.log('✓ 按鍵攻擊連段');
+}
+
 fs.rmSync(SAVE_DIR, { recursive: true, force: true });
 console.log('\n全部通過 ✓');

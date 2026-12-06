@@ -317,6 +317,7 @@ function handleRpgMessage(ws, room, msg) {
     case 'head':  if (isCtrl || kbOK) game.heading(msg.deg); return true;
     case 'still': if (isCtrl || kbOK) game.still(msg.v); return true;
     case 'spin':  if (isCtrl || kbOK) game.spin(msg.deg); return true;
+    case 'cfg':   if (isCtrl) game.setAttackMode(msg.attack); return true;
     case 'ui':    if (isCtrl || kbOK) { touch(); game.ui(String(msg.action || ''), msg.index, msg.text); } return true;
     case 'kb': {  // 顯示端鍵盤玩家上場 / 離場（只在沒有手機時）
       if (!isDisplay || room.controllers.A || room.controllers.B) return true;

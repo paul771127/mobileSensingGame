@@ -11,6 +11,7 @@ const ATTACKS = {
   swing:  { range: 1.2, angle: 160, power: 0.8, dur: 0.35, cd: 0.5, onoma: 'ブン！', fx: 'slash' },
 };
 const BASIC_ENEMY_MOVE = { name: '攻擊', type: 'strike', power: 1.0, onoma: 'ドカッ', fx: 'hit', defend: 'raise' };
+const COMBO_WINDOW = 0.9, ATTACK_BUFFER = 0.6;   // 按鍵連段：上一擊出手後 0.9 秒內再按算連段；冷卻中按下會記住（最多 0.6 秒，涵蓋整段冷卻）
 const IFRAMES = 0.6, GUARD_DUR = 0.7, PERFECT_GUARD = 0.25, COMPANION_DOWN = 12;
 
 export class Combat {
@@ -18,7 +19,7 @@ export class Combat {
     this.game = game; this.rng = game.rng;
     this.enemies = []; this.projectiles = []; this.respawns = []; this.seq = 0;
     this.encounter = null;
-    this.hero = { attack: null, attackCd: 0, guardT: 0, guardAge: 9, hurtT: 0, charged: false, aim: null };
+    this.hero = { attack: null, attackCd: 0, guardT: 0, guardAge: 9, hurtT: 0, charged: false, aim: null, combo: 0, comboAt: -9, buffered: null };
     this.skillCd = {}; this.compCd = {};
     this.sensor = { spinAcc: 0, spinT: 0, shakeN: 0, shakeT: 0, stillT: 0, chantT: 0, micLevel: 0, micAt: -9 };
     this.lastDangerAt = -9;
@@ -117,6 +118,7 @@ export class Combat {
     // 主角計時器
     H.attackCd = Math.max(0, H.attackCd - dt);
     if (H.attack) { H.attack.t += dt; if (H.attack.t >= H.attack.dur) H.attack = null; }
+    if (H.buffered != null) { if (now - H.buffered > ATTACK_BUFFER) H.buffered = null; else if (H.attackCd <= 0 && !H.attack) { H.buffered = null; this.comboAttack(); } }
     H.guardT = Math.max(0, H.guardT - dt); H.guardAge += dt; H.hurtT = Math.max(0, H.hurtT - dt);
     for (const c of g.world.party) {
       if (c.alive) c.mp = Math.min(c.maxMp, c.mp + (g.content.config.mpRegen ?? 0.6) * dt);
@@ -358,6 +360,20 @@ export class Combat {
     const H = this.hero; if (!this.game.world.party[0].alive) return;
     if (H.guardT > 0 && H.guardAge < 0.3) return;
     H.guardT = GUARD_DUR; H.guardAge = 0; this.game.pushFx('guardup', { x: this.heroPos().x, y: this.heroPos().y });
+  }
+  // 按鍵攻擊（A）：連按 = 刺 → 刺 → 橫掃（第三下範圍大、必定會心，可打斷敵人蓄力）。
+  // 不會觸發「揮 / 刺」類技能，技能另用手機技能鈕或對應的感測動作。
+  attackButton() {
+    const H = this.hero;
+    if (H.attackCd > 0 || H.attack) { H.buffered = this.game.now; return true; }
+    return this.comboAttack();
+  }
+  comboAttack() {
+    const H = this.hero, now = this.game.now;
+    const step = now - H.comboAt <= COMBO_WINDOW ? (H.combo % 3) + 1 : 1;
+    const ok = step === 3 ? this.heroAttack('swing', 0.9) : this.heroAttack('thrust', 0.6);
+    if (ok) { H.combo = step; H.comboAt = now; }
+    return ok;
   }
   swing(v) { if (!this.triggerSkill('swing', v)) this.heroAttack('swing', v); }
   thrust(v) { if (!this.triggerSkill('thrust', v)) this.heroAttack('thrust', v); }

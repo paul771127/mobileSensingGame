@@ -833,7 +833,7 @@ function onState(s) {
   const logOn = world && s.log?.length;
   $('log').style.display = logOn ? 'block' : 'none';
   if (logOn) { const sig = s.log.map((l) => l.id).join(','); if (sig !== lastLogSig) { lastLogSig = sig; $('logText').innerHTML = s.log.slice(-4).map((l) => `<div>${esc(l.text)}</div>`).join(''); } }
-  $('kbHint').textContent = kbMode ? '鍵盤：方向鍵 走　Z/Enter = A（調查 / 刺）　X = B（按住瞄準 / 格擋）　M 選單　空白 刺　S 揮　W 舉起格擋　Q/E 轉身　H 搖　V 喊　C 靜止　1–9 技能 / 選項' : '';
+  $('kbHint').textContent = kbMode ? '鍵盤：方向鍵 走　Z/Enter = A（調查 / 攻擊，連按三下第三擊橫掃）　X = B（按住瞄準 / 格擋）　M 選單　空白 刺　S 揮　W 舉起格擋　Q/E 轉身　H 搖　V 喊　C 靜止　1–9 技能 / 選項' : '';
 }
 const portraitCache = new Map();
 function portraitUrl(id, look, expr = 'neutral') {

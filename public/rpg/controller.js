@@ -8,6 +8,8 @@ const joinScreen = $('join'), playScreen = $('play'), calibScreen = $('calibScre
 const show = (sec) => { for (const x of [joinScreen, calibScreen, playScreen]) x.classList.toggle('on', x === sec); };
 
 let room = (qs('room') || '').toUpperCase();
+// 攻擊方式：button = 按 A 攻擊（預設，走路傾斜不會誤觸）；motion = 向前推 / 側揮手機攻擊
+let atkMode = 'button'; try { if (localStorage.getItem('rpgAtk') === 'motion') atkMode = 'motion'; } catch {}
 let joined = false, motionOK = false, vibrate = true, flipY = false, flipX = false, sensIdx = 1, showDebug = false;
 const SENS = [{ label: '低', th: 9.5 }, { label: '中', th: 7.5 }, { label: '高', th: 5.8 }];
 let cid = null;
@@ -16,7 +18,7 @@ $('room').value = room;
 
 // ---------- 連線 ----------
 const ws = connect(onMessage, () => { $('conn').textContent = '已連線'; if (joined) sendJoin(); });
-function sendJoin() { ws.send({ type: 'join', role: 'controller', game: 'rpg', room, cid }); }
+function sendJoin() { ws.send({ type: 'join', role: 'controller', game: 'rpg', room, cid }); ws.send({ type: 'cfg', attack: atkMode }); }
 let state = null;
 function onMessage(msg) {
   if (msg.type === 'joined') {
@@ -82,12 +84,13 @@ function renderState(s) {
   if (qsig !== lastQuick) {
     lastQuick = qsig;
     $("quick").style.display = sk.length || qitems.length ? 'grid' : 'none';
-    $('quick').innerHTML = sk.map((k, i) => `<button class="qbtn skill ${k.ready ? '' : 'cd'}" data-skill="${i}" ${k.ready ? '' : 'disabled'}><b>${esc(k.name)}</b><small>${esc(TRIG[k.trigger] || k.trigger)}${k.cd > 0 ? ` · ${k.cd.toFixed(1)}s` : ''}</small></button>`).join('')
+    $('quick').innerHTML = sk.map((k, i) => `<button class="qbtn skill ${k.ready ? '' : 'cd'}" data-skill="${i}" ${k.ready ? '' : 'disabled'}><b>${esc(k.name)}</b><small>${esc(trigLabel(k.trigger))}${k.cd > 0 ? ` · ${k.cd.toFixed(1)}s` : ''}</small></button>`).join('')
       + qitems.map((it) => `<button class="qbtn item" data-item="${esc(it.id)}"><b>${esc(it.name)}</b><small>×${it.n}</small></button>`).join('');
   }
   $('hpRow').style.display = quick && s.party?.length ? 'flex' : 'none';
   if (quick && s.party?.length) { const h = s.party[0]; $('hpBar').firstElementChild.style.width = `${100 * h.hp / h.maxHp}%`; $('mpBar').firstElementChild.style.width = `${h.maxMp ? 100 * h.mp / h.maxMp : 0}%`; $('hpTxt').textContent = `HP ${h.hp}/${h.maxHp}`; }
 }
+function trigLabel(t) { return atkMode === 'button' && (t === 'swing' || t === 'thrust') ? '👆 點這裡' : TRIG[t] || t; }
 const TRIG = { swing: '↔ 橫揮', thrust: '→ 刺', shout: '📣 大喊', chant: '♪ 哼唱', spin: '↻ 轉圈', steady: '… 靜止', shake: '≋ 搖晃', aim: '◎ 按住 B 瞄準' };
 let lastQuick = '';
 $('quick').addEventListener('click', (e) => {
@@ -269,6 +272,8 @@ function classify(now, th) {
   else if (Math.abs(lat) > 1.1 * Math.abs(up) && Math.abs(lat) > 1.2 * Math.abs(fwd)) kind = 'swing';
   lastClass = `${kind || '-'} up ${up.toFixed(0)} fwd ${fwd.toFixed(0)} lat ${lat.toFixed(0)}`;
   if (!kind) return;
+  // 按鍵攻擊模式：刺 / 揮手勢不送（劇情挑戰中照送，兩種都能過）
+  if (atkMode === 'button' && (kind === 'thrust' || kind === 'swing') && !state?.challenge) return;
   lastGestureAt = now;
   const v = clamp((peak - th) / (th * 2.2), 0, 1);
   ws.send({ type: 'gest', kind, v: +v.toFixed(2) });
@@ -330,6 +335,16 @@ function flash(kind, text) {
 }
 function buzz(p) { if (vibrate && navigator.vibrate) navigator.vibrate(p); }
 $('sens').onclick = () => { sensIdx = (sensIdx + 1) % SENS.length; $('sens').textContent = `手勢靈敏度：${SENS[sensIdx].label}`; };
+function setAtkMode(m) {
+  atkMode = m; try { localStorage.setItem('rpgAtk', m); } catch {}
+  $('atkMode').textContent = `攻擊：${m === 'button' ? '按 A 鍵' : '揮動手機'}`;
+  $('btnA').innerHTML = `A<small>${m === 'button' ? '確定 / 調查 / 攻擊' : '確定 / 調查 / 刺'}</small>`;
+  if (joined) ws.send({ type: 'cfg', attack: m });
+  lastQuick = '';
+  if (state) renderState(state);
+}
+$('atkMode').onclick = () => setAtkMode(atkMode === 'button' ? 'motion' : 'button');
+setAtkMode(atkMode);
 $('flipY').onclick = () => { flipY = !flipY; $('flipY').textContent = `前後反轉：${flipY ? '開' : '關'}`; };
 $('flipX').onclick = () => { flipX = !flipX; $('flipX').textContent = `左右反轉：${flipX ? '開' : '關'}`; };
 $('vib').onclick = () => { vibrate = !vibrate; $('vib').textContent = `震動：${vibrate ? '開' : '關'}`; };
