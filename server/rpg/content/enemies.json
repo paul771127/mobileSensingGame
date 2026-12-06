@@ -2,7 +2,7 @@
   "slime": {
     "name": "蜜蠟靈",
     "sprite": "slime",
-    "hp": 28,
+    "hp": 34,
     "atk": 6,
     "def": 2,
     "spd": 3,
@@ -135,7 +135,7 @@
   "wolf_king": {
     "name": "白角守林獸",
     "sprite": "wolf_king",
-    "hp": 375,
+    "hp": 435,
     "atk": 13,
     "def": 6,
     "spd": 9,

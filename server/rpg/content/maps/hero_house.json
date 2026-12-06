@@ -30,6 +30,17 @@
       "script": "talk_mother"
     },
     {
+      "id": "mina",
+      "name": "米娜",
+      "sprite": "mina",
+      "x": 4,
+      "y": 6,
+      "facing": "down",
+      "behavior": "still",
+      "script": "meet_mina",
+      "cond": "chapter==1 && !party:mina"
+    },
+    {
       "id": "father",
       "name": "父親",
       "sprite": "father",

@@ -51,15 +51,14 @@
       "script": "shop_town"
     },
     {
-      "id": "mina",
-      "name": "米娜",
-      "sprite": "mina",
+      "id": "tide_keeper",
+      "name": "守簿人",
+      "sprite": "elder",
       "x": 14,
       "y": 8,
       "facing": "down",
       "behavior": "still",
-      "script": "town_mina",
-      "cond": "!mina_joined"
+      "script": "town_mina"
     },
     {
       "id": "guard",
