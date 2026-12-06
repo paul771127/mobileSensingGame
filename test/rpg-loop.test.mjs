@@ -577,6 +577,22 @@ function pressA(g) { g.button('A'); tick(g); }
   assert.match(g.snapshot().challenge.hint, /按 A/, '按鍵模式提示要說按 A');
   g.setAttackMode('motion'); assert.doesNotMatch(g.snapshot().challenge.hint, /按 A/, '體感模式維持原提示');
   g.setAttackMode('button'); g.challenge = null;
+  // 刀光特效：fx 的種類不能被資料欄位蓋掉（swipe 帶的是 atk = thrust / swing）
+  waitCd(); seconds(g, 1.5); g.fx = []; g.button('A');
+  const sw = g.fx.find((f) => f.kind === 'swipe');
+  assert.ok(sw && sw.atk === 'thrust' && sw.range === 1.4 && sw.angle === 70 && sw.side === 'A', '普攻要送出 swipe 特效（含招式 / 範圍）');
+  g.pushFx('x', { kind: 'oops', id: -1 }); assert.equal(g.fx.at(-1).kind, 'x', 'pushFx 的 kind 不能被蓋掉');
+  // 攻擊範圍預告：附近沒敵人不給；有敵人時指向自動瞄準的方向，第三下預告橫掃
+  for (const e of g.combat.enemies) e.alive = false;
+  waitCd(); assert.equal(g.snapshot().combat.next, null, '附近沒敵人不顯示範圍');
+  const h = g.world.hero, foe = g.combat.spawnEnemy(Object.keys(g.content.enemies)[0], h.x + 1.2, h.y);
+  const freeze = () => { foe.x = h.x + 1.2; foe.y = h.y; foe.state = 'idle'; foe.t = 0; foe.hp = foe.maxHp = 99999; };
+  freeze(); H.buffered = null; H.comboAt = -9; waitCd(); freeze();
+  let nx = g.snapshot().combat.next;
+  assert.ok(nx && nx.kind === 'thrust' && nx.step === 1 && nx.lock && nx.ready && nx.dx > 0.9, `範圍預告要鎖定右邊的敵人：${JSON.stringify(nx)}`);
+  g.combat.hero.combo = 2; g.combat.hero.comboAt = g.now; freeze();
+  nx = g.snapshot().combat.next; assert.equal(nx.kind, 'swing', '連段第三下預告橫掃'); assert.equal(nx.angle, 160);
+  foe.alive = false;
   console.log('✓ 按鍵攻擊連段');
 }
 

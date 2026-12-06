@@ -172,6 +172,22 @@ function startCalibration() {
 }
 $('calibDone').onclick = () => { clearInterval(calibTimer); captureBase(); joined = true; sendJoin(); };
 $('calib').onclick = () => { captureBase(); flash('g', '已重新校正'); };
+// 角度歸零鈕：長按 0.6 秒（外圈跑滿）→ 把現在的握姿當成「不動」；短按只提示
+{
+  const z = $('zero'), HOLD = 600; let t0 = 0, raf = 0;
+  const stop = () => { cancelAnimationFrame(raf); raf = 0; z.style.setProperty('--p', 0); };
+  const tick = () => {
+    const p = Math.min(1, (performance.now() - t0) / HOLD); z.style.setProperty('--p', p);
+    if (p < 1) { raf = requestAnimationFrame(tick); return; }
+    stop(); t0 = 0;
+    if (!orient) { flash('g', '沒有姿態感測器'); return; }
+    captureBase(); buzz([30, 40, 30]); flash('g', '角度已歸零');
+    z.classList.add('done'); setTimeout(() => z.classList.remove('done'), 500);
+  };
+  z.addEventListener('pointerdown', (e) => { e.preventDefault(); z.setPointerCapture?.(e.pointerId); t0 = performance.now(); buzz(10); stop(); raf = requestAnimationFrame(tick); });
+  const up = () => { if (t0 && performance.now() - t0 < HOLD) flash('g', '長按歸零'); t0 = 0; stop(); };
+  z.addEventListener('pointerup', up); z.addEventListener('pointercancel', up); z.addEventListener('contextmenu', (e) => e.preventDefault());
+}
 $('leave').onclick = () => { joined = false; ws.send({ type: 'leave' }); location.href = '/rpg/controller'; };
 
 async function enableMotion() {

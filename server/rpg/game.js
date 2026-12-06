@@ -491,7 +491,7 @@ export class RpgGame {
     this.challengeCb = cb;
     // 用最近一次的感測狀態初始化（朝向、靜止度）
     this.challenge.input({ type: 'head', deg: this.input.heading });
-    this.pushFx('challenge', { kind });
+    this.pushFx('challenge', { ch: kind });
   }
 
   // ---------- 即時戰鬥（規則在 combat.js；這裡只有和劇情 / 流程的接點） ----------
@@ -736,7 +736,7 @@ export class RpgGame {
   }
 
   // ---------- 事件 / 快照 ----------
-  pushFx(kind, data = {}) { this.fx.push({ id: ++this.fxSeq, kind, t: this.now, ...data }); }
+  pushFx(kind, data = {}) { this.fx.push({ ...data, id: ++this.fxSeq, kind, t: this.now }); }   // kind / id / t 不會被資料欄位蓋掉
   pushLog(text) { this.logs.push({ id: ++this.logSeq, text, t: this.now }); if (this.logs.length > 40) this.logs.shift(); }
   menuView() {
     const m = this.currentMenu(); if (!m) return null;
@@ -745,7 +745,7 @@ export class RpgGame {
   snapshot() {
     const w = this.world, cfg = this.content.config;
     const s = {
-      game: 'rpg', phase: this.phase, now: r2(this.now), title: cfg.title, subtitle: cfg.subtitle, music: this.music,
+      game: 'rpg', phase: this.phase, now: r3(this.now), title: cfg.title, subtitle: cfg.subtitle, music: this.music,
       players: { A: pv(this.players.A), B: pv(this.players.B) },
       wantMic: !!(this.challenge?.def.mic) || (this.phase === 'world' && this.inFight()),
       menu: this.menuView(), dialog: null, challenge: null, titleCard: this.titleCard, prompt: this.prompt, ending: this.ending,

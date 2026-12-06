@@ -327,11 +327,8 @@ export class Combat {
     const g = this.game, H = f.st, h = f.pos, hero = f.char;
     if (!hero.alive || H.attackCd > 0 || H.attack) return false;
     const A = ATTACKS[kind] || ATTACKS.thrust;
-    // 瞄準輔助：附近有敵人就轉向最近的那隻
-    const near = this.nearestEnemy(h.x, h.y, 1.8);
-    let fx, fy;
-    if (near) { fx = near.x - h.x; fy = near.y - h.y; const L = Math.hypot(fx, fy) || 1; fx /= L; fy /= L; h.facing = facingOf(fx, fy, h.facing); }
-    else [fx, fy] = DIRV[h.facing] || [0, 1];
+    const [fx, fy, near] = this.aimOf(h);
+    if (near) h.facing = facingOf(fx, fy, h.facing);
     H.attack = { kind, t: 0, dur: A.dur, dx: fx, dy: fy, range: A.range, angle: A.angle };
     H.attackCd = A.cd;
     let mult = (0.7 + 0.6 * Math.min(1, v)) * A.power * (H.charged ? 2 : 1);
@@ -340,10 +337,24 @@ export class Combat {
     H.charged = false;
     const hits = this.enemiesInCone(h.x, h.y, fx, fy, A.range, A.angle);
     for (const e of hits) this.hitEnemy(e, this.damage(hero, e, { kind: 'phys', power: 1 }, mult), crit, h, { fx: A.fx, onoma: A.onoma });
-    g.pushFx('swipe', { x: h.x, y: h.y, dx: fx, dy: fy, kind, hit: hits.length > 0, crit, side: f.side });
+    g.pushFx('swipe', { x: h.x, y: h.y, dx: fx, dy: fy, atk: kind, range: A.range, angle: A.angle, hit: hits.length > 0, crit, side: f.side });
     if (!hits.length) g.pushFx('whiff', { x: h.x + fx, y: h.y + fy });
     return true;
   }
+  // 瞄準輔助：附近（1.8 格內）有敵人就轉向最近的那隻，否則朝面向
+  aimOf(h) {
+    const near = this.nearestEnemy(h.x, h.y, 1.8);
+    if (near) { const fx = near.x - h.x, fy = near.y - h.y, L = Math.hypot(fx, fy) || 1; return [fx / L, fy / L, true]; }
+    const [fx, fy] = DIRV[h.facing] || [0, 1]; const L = Math.hypot(fx, fy) || 1; return [fx / L, fy / L, false];
+  }
+  // 下一擊的預告（畫面上的攻擊範圍）：附近 5 格內有活著的敵人才給
+  nextView(f) {
+    if (!f || !f.char.alive || !this.nearestEnemy(f.pos.x, f.pos.y, 5)) return null;
+    const H = f.st, step = this.game.now - H.comboAt <= COMBO_WINDOW ? (H.combo % 3) + 1 : 1;
+    const kind = step === 3 ? 'swing' : 'thrust', A = ATTACKS[kind], [dx, dy, lock] = this.aimOf(f.pos);
+    return { kind, step, dx: r2(dx), dy: r2(dy), lock, range: A.range, angle: A.angle, ready: H.attackCd <= 0 && !H.attack };
+  }
+  attackView(H) { return H.attack ? { kind: H.attack.kind, t: r2(H.attack.t), dur: H.attack.dur, dx: r2(H.attack.dx), dy: r2(H.attack.dy), range: H.attack.range, angle: H.attack.angle, skill: H.attack.skill || null } : null; }
   enemiesInCone(x, y, fx, fy, range, angleDeg) {
     const cos = Math.cos(angleDeg / 2 * Math.PI / 180), out = [];
     for (const e of this.enemies) {
@@ -513,11 +524,11 @@ export class Combat {
         windup: e.state === 'windup' && e.move ? { type: e.move.type, t: r2(e.t), dur: e.move.windup ?? e.windup, radius: e.move.radius, range: e.move.range, dx: r2(e.dir[0]), dy: r2(e.dir[1]) } : null,
         charging: e.state === 'act', buffed: !!(e.buffs.atk && e.buffs.atk.until > g.now) })),
       projectiles: this.projectiles.map((p) => ({ id: p.id, x: r3(p.x), y: r3(p.y), kind: p.kind, owner: p.owner })),
-      hero: { attack: H.attack ? { kind: H.attack.kind, t: r2(H.attack.t), dur: H.attack.dur, dx: r2(H.attack.dx), dy: r2(H.attack.dy), range: H.attack.range, angle: H.attack.angle, skill: H.attack.skill || null } : null,
+      hero: { attack: this.attackView(H), next: this.nextView(this.fighter('A')),
         guard: H.guardT > 0, hurt: H.hurtT > 0, charged: H.charged, aim: H.aim ? { deg: r2(H.aim.deg) } : null },
       encounter: enc ? { boss: boss ? { name: boss.name, hp: boss.hp, maxHp: boss.maxHp } : null, remaining: this.enemies.filter((e) => e.alive && e.encounterId === enc.id).length } : null,
       skills: this.skillView('A'),
-      p2: (() => { const f = this.fighter('B'); if (!f) return null; const P = f.st; return { attack: P.attack ? { kind: P.attack.kind, t: r2(P.attack.t), dur: P.attack.dur, dx: r2(P.attack.dx), dy: r2(P.attack.dy), range: P.attack.range, angle: P.attack.angle, skill: P.attack.skill || null } : null, guard: P.guardT > 0, hurt: P.hurtT > 0, charged: P.charged }; })(),
+      p2: (() => { const f = this.fighter('B'); if (!f) return null; const P = f.st; return { attack: this.attackView(P), next: this.nextView(f), guard: P.guardT > 0, hurt: P.hurtT > 0, charged: P.charged }; })(),
       skills2: this.skillView('B'),
     };
   }

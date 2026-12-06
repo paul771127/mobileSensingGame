@@ -16,6 +16,8 @@ const $ = (id) => document.getElementById(id);
 let roomCode = (qs('room') || '').toUpperCase();
 let joinedMsg = null, state = null, prevState = null, stateAt = 0, map = null;
 window.rpgState = () => state;   // 除錯 / 自動化測試用
+window.rpgEntity = (key) => { const e = entities.get(key); return e && { x: e.sprite.position.x, z: e.sprite.position.z }; };
+window.rpgInterp = () => ({ n: snaps.length, renderT, clockOff, jitter, t0: snaps[0]?.t, t1: snaps.at(-1)?.t, delay: interpDelay() });
 let kbCid = null;
 try { kbCid = localStorage.getItem('rpgkb'); if (!kbCid) { kbCid = Math.random().toString(36).slice(2, 10); localStorage.setItem('rpgkb', kbCid); } } catch { kbCid = 'kb'; }
 const LOW_FX = qs('fx') === 'low';     // ?fx=low 關閉景深 / 泛光（低階電腦）
@@ -41,7 +43,7 @@ function onMessage(msg) {
     $('roomCode').textContent = roomCode; $('roomBig').textContent = roomCode;
     loadQr(); buildHostPicker();
   } else if (msg.type === 'state') {
-    prevState = state; state = msg.state; stateAt = performance.now();
+    prevState = state; state = msg.state; stateAt = performance.now(); pushSnap(state);
     if (state.map && (!map || map.id !== state.map.id || map.rev !== state.map.rev)) { const want = `${state.map.id}:${state.map.rev}`; if (mapRequested !== want) { mapRequested = want; ws.send({ type: 'getmap' }); } }
     onState(state);
   } else if (msg.type === 'map') {
@@ -468,7 +470,8 @@ function updateCamera(dt) {
   if (state?.hero) {
     let h = interpHero();
     // 雙人：鏡頭往 2P 偏三成，兩個人都在畫面裡
-    const q = state.p2?.active && state.party?.[1];
+    let q = state.p2?.active && state.party?.[1];
+    if (q) q = ipos(`pc:${q.id}`, q.x, q.y);
     if (q) h = { x: h.x * 0.7 + q.x * 0.3, y: h.y * 0.7 + q.y * 0.3 };
     wantLook = new THREE.Vector3(h.x, 0.5, h.y - 0.3);
     wantPos = new THREE.Vector3(h.x, 8.4 * zoomK, h.y + 6.9 * zoomK);
@@ -487,13 +490,65 @@ function updateCamera(dt) {
   // 景深對焦在主角
   bokeh.uniforms.focus.value = camPos.distanceTo(camLook);
 }
-function interpHero() {
-  if (!state?.hero) return { x: 0, y: 0 };
-  const a = prevState?.hero, b = state.hero;
-  if (!a || prevState.map?.id !== state.map?.id) return { x: b.x, y: b.y };
-  const k = Math.min(1.2, (performance.now() - stateAt) / 33);
-  return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+// ---------- 平滑移動：快照緩衝 + 伺服器時間內插 ----------
+// 伺服器每秒送 30 次位置，但經過 Wi-Fi / 通道時常常幾包擠在一起到、又停一下，直接用最新位置會一格一格跳。
+// 做法：每包記下伺服器時間 now，畫面固定「慢一點點」（約 60~200ms，看網路抖動自動調）播放，
+// 在前後兩包之間線性內插；主角、隊友、NPC、敵人、投射物都一樣。換地圖或瞬移（一次差 2 格以上）直接跳過去。
+const snaps = [];                 // { t, map, P: Map(key -> [x, y]) }
+let clockOff = null, lateN = 0, jitter = 0.03, renderT = null;
+function snapPositions(s) {
+  const P = new Map();
+  if (s.hero) P.set('hero', [s.hero.x, s.hero.y]);
+  for (const c of s.party || []) P.set(`pc:${c.id}`, [c.x, c.y]);
+  for (const n of s.npcs || []) P.set(`npc:${n.id}`, [n.x, n.y]);
+  for (const e of s.enemies || []) P.set(`en:${e.uid}`, [e.x, e.y]);
+  for (const p of s.projectiles || []) P.set(`pr:${p.id}`, [p.x, p.y]);
+  return P;
 }
+function pushSnap(s) {
+  if (s.now == null) return;
+  const mapId = s.map?.id ?? null, last = snaps[snaps.length - 1];
+  if (last && (last.map !== mapId || s.now <= last.t - 0.001 || s.now - last.t > 1)) { snaps.length = 0; renderT = null; }
+  if (last && s.now === last.t && snaps.length) snaps.pop();
+  snaps.push({ t: s.now, map: mapId, P: snapPositions(s) });
+  while (snaps.length > 3 && snaps[1].t < s.now - 1.2) snaps.shift();
+  // 時鐘：本地時間 - 伺服器時間；取「最早到」的那包當基準（慢慢往上漂，跟得上時鐘飄移），
+  // 連續很多包都比基準晚很多（伺服器卡過一次）才整個重設
+  const o = performance.now() / 1000 - s.now;
+  if (clockOff == null) clockOff = o;
+  const late = o - clockOff;
+  if (late < 0) { clockOff = o; lateN = 0; }
+  else { clockOff += 0.0005; lateN = late > 0.35 ? lateN + 1 : 0; if (lateN > 20) { clockOff = o; lateN = 0; renderT = null; } }
+  // 抖動估計：晚到量快升慢降；畫面延遲 = 基本 45ms + 抖動
+  const j = Math.max(0, late); jitter += (j - jitter) * (j > jitter ? 0.3 : 0.02);
+}
+function interpDelay() { return Math.min(0.22, Math.max(0.06, 0.045 + jitter * 1.2)); }
+function updateRenderClock(dt) {
+  if (clockOff == null || !snaps.length) return;
+  const want = performance.now() / 1000 - clockOff - interpDelay();
+  if (renderT == null || Math.abs(want - renderT) > 0.4) renderT = want;
+  else renderT += dt + (want - renderT) * Math.min(1, dt * 3);   // 播放時間平滑追上，不會倒退或忽快忽慢
+}
+// key 在 renderT 的內插位置；緩衝不夠時退回最新快照的 (x, y)
+function ipos(key, x, y) {
+  const L = snaps.length;
+  if (L < 2 || renderT == null) return { x, y };
+  const pt = (a) => ({ x: a[0], y: a[1] });
+  if (renderT >= snaps[L - 1].t) {          // 播放追到最新一包了：沿最後的速度最多再推 50ms，之後停住
+    const A = snaps[L - 2], B = snaps[L - 1], a = A.P.get(key), b = B.P.get(key);
+    if (!b) return { x, y }; if (!a || Math.hypot(b[0] - a[0], b[1] - a[1]) > 2) return pt(b);
+    const k = Math.min(renderT - B.t, 0.05) / Math.max(0.001, B.t - A.t);
+    return { x: b[0] + (b[0] - a[0]) * k, y: b[1] + (b[1] - a[1]) * k };
+  }
+  let i = L - 2; while (i > 0 && snaps[i].t > renderT) i--;
+  const A = snaps[i], B = snaps[i + 1], a = A.P.get(key), b = B.P.get(key);
+  if (!a && !b) { for (let j = i + 2; j < L; j++) { const c = snaps[j].P.get(key); if (c) return pt(c); } return { x, y }; }
+  if (!a) return pt(b); if (!b) return pt(a);
+  if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 2) return pt(renderT - A.t < (B.t - A.t) / 2 ? a : b);
+  const k = Math.max(0, Math.min(1, (renderT - A.t) / Math.max(0.001, B.t - A.t)));
+  return { x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k };
+}
+function interpHero() { return state?.hero ? ipos('hero', state.hero.x, state.hero.y) : { x: 0, y: 0 }; }
 
 // ---------- 戰鬥用 3D 特效（地面預告、揮擊弧、格擋、瞄準、技能範圍） ----------
 const telegraphs = new Map();   // uid -> mesh
@@ -522,11 +577,12 @@ function syncTelegraphs(dt, t) {
       tg = { mesh, type: w.type }; telegraphs.set(en.uid, tg);
     }
     const prog = Math.min(1, w.t / (w.dur || 1)), mesh = tg.mesh;
+    const ep = ipos(`en:${en.uid}`, en.x, en.y);
     const ang = Math.atan2(w.dx || 0, -(w.dy || 1));
-    if (w.type === 'slam') { mesh.position.set(en.x, 0.03, en.y); mesh.scale.set(1, 1, 1); mesh.material.opacity = 0.2 + 0.35 * prog + 0.1 * Math.sin(t * 20); }
-    else if (w.type === 'charge' || w.type === 'projectile') { const L = w.type === 'charge' ? 5.5 : (w.range || 7); mesh.position.set(en.x + (w.dx || 0) * L / 2, 0.03, en.y + (w.dy || 1) * L / 2); mesh.rotation.set(-Math.PI / 2, 0, -ang); mesh.material.opacity = 0.15 + 0.3 * prog; }
-    else if (w.type === 'strike') { mesh.position.set(en.x, 0.03, en.y); mesh.rotation.set(-Math.PI / 2, 0, -ang); mesh.material.opacity = 0.2 + 0.4 * prog; }
-    else { mesh.position.set(en.x, 0.03, en.y); mesh.scale.setScalar(1 + prog * 1.5); }
+    if (w.type === 'slam') { mesh.position.set(ep.x, 0.03, ep.y); mesh.scale.set(1, 1, 1); mesh.material.opacity = 0.2 + 0.35 * prog + 0.1 * Math.sin(t * 20); }
+    else if (w.type === 'charge' || w.type === 'projectile') { const L = w.type === 'charge' ? 5.5 : (w.range || 7); mesh.position.set(ep.x + (w.dx || 0) * L / 2, 0.03, ep.y + (w.dy || 1) * L / 2); mesh.rotation.set(-Math.PI / 2, 0, -ang); mesh.material.opacity = 0.15 + 0.3 * prog; }
+    else if (w.type === 'strike') { mesh.position.set(ep.x, 0.03, ep.y); mesh.rotation.set(-Math.PI / 2, 0, -ang); mesh.material.opacity = 0.2 + 0.4 * prog; }
+    else { mesh.position.set(ep.x, 0.03, ep.y); mesh.scale.setScalar(1 + prog * 1.5); }
   }
   for (const [uid, tg] of telegraphs) if (!keep.has(uid)) { fxGroup.remove(tg.mesh); disposeObj(tg.mesh); telegraphs.delete(uid); }
 }
@@ -545,35 +601,36 @@ function syncEntities(dt, t) {
   if (state.map?.id !== lastMapId) { lastMapId = state.map?.id; jumpCam = true; for (const [uid, tg] of telegraphs) { fxGroup.remove(tg.mesh); telegraphs.delete(uid); } }
   const fight = !!state.encounter, C = state.combat;
   const hero = interpHero();
+  for (const R of Object.values(rangeInd)) R.g.visible = false;
   // 隊伍
   state.party.forEach((c, i) => {
     const key = `pc:${c.id}`; keep.add(key);
     const e = charEntity(key, c.sprite, c.look, c.expr || 'neutral'); prewarmExpr(c.look);
-    const p = i === 0 ? hero : { x: c.x, y: c.y };
-    if (!e.pos || Math.hypot(e.pos.x - p.x, e.pos.y - p.y) > 3) e.pos = { x: p.x, y: p.y };
-    const k = i === 0 ? 1 : 1 - Math.pow(0.0001, dt);
-    e.pos.x += (p.x - e.pos.x) * k; e.pos.y += (p.y - e.pos.y) * k;
+    e.pos = i === 0 ? hero : ipos(key, c.x, c.y);
     e.facing = c.facing; e.frame = c.moving ? [0, 1, 0, 3][Math.floor(t * 7 + i) % 4] : 0;
     const CC = i === 0 ? C : i === 1 && state.p2?.active ? state.combat2 : null;   // 1P / 2P 的出招、受傷
-    if (CC?.attack) { const A = CC.attack; e.facing = facingOf(A.dx, A.dy); e.frame = A.t < A.dur * 0.5 ? 1 : 3; }
+    const atk = trackAttack(e, CC?.attack);
+    if (atk) { e.facing = facingOf(atk.dx, atk.dy); e.frame = atk.p < 0.3 ? 1 : 3; }
     applyFrame(e);
     const hurt = CC?.hurt; const dead = !c.alive;
     e.mat.color.setRGB(1, hurt ? 0.55 : 1, hurt ? 0.55 : 1); if (dead) e.mat.color.setRGB(0.5, 0.5, 0.6);
-    const lunge = CC?.attack ? Math.sin(Math.min(1, CC.attack.t / CC.attack.dur) * Math.PI) * 0.25 : 0;
-    e.sprite.position.set(e.pos.x + (CC?.attack?.dx || 0) * lunge, (c.moving ? Math.abs(Math.sin(t * 14 + i)) * 0.04 : 0) + (dead ? -0.25 : 0), e.pos.y + 0.18 + (CC?.attack?.dy || 0) * lunge);
+    const pose = attackPose(atk);
+    e.sprite.position.set(e.pos.x + pose.ox, (c.moving ? Math.abs(Math.sin(t * 14 + i)) * 0.04 : 0) + (dead ? -0.25 : 0) + pose.oy, e.pos.y + 0.18 + pose.oz);
     // 雙人時腳下有 1P（金）/ 2P（藍）光圈，一眼分得出誰是誰
     const showRing = !!state.p2?.active && i < 2;
     if (showRing && !e.ring) { e.ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: i === 0 ? 0xffd34d : 0x6fc8ff, transparent: true, opacity: 0.85, depthWrite: false })); e.ring.rotation.x = -Math.PI / 2; e.group.add(e.ring); }
     if (e.ring) { e.ring.visible = showRing; e.ring.position.set(e.pos.x, 0.02, e.pos.y); e.ring.material.opacity = (dead ? 0.35 : 0.85) * (0.8 + 0.2 * Math.sin(t * 4)); }
-    e.shadow.position.set(e.pos.x, 0.012, e.pos.y); faceCamera(e.sprite); e.sprite.visible = true;
-    breathe(e, c.moving || dead || CC?.attack ? 0 : 1, t + i * 0.7);
+    e.shadow.position.set(e.pos.x, 0.012, e.pos.y); faceCamera(e.sprite, pose.sy); e.sprite.scale.x = pose.sx; if (pose.lean) e.sprite.rotateZ(pose.lean); e.sprite.visible = true;
+    breathe(e, c.moving || dead || atk ? 0 : 1, t + i * 0.7);
+    if (i < 2) rangeIndicator(i === 0 ? 'A' : 'B', i === 0 || state.p2?.active ? CC?.next : null, e.pos, dead, t);
   });
   // NPC
   for (const n of state.npcs) {
     const key = `npc:${n.id}`; keep.add(key);
     const e = charEntity(key, n.sprite, n.look, n.expr || 'neutral');
     e.facing = n.facing; e.frame = n.moving ? [0, 1, 0, 3][Math.floor(t * 6) % 4] : 0; applyFrame(e);
-    e.sprite.position.set(n.x, 0, n.y + 0.18); e.shadow.position.set(n.x, 0.012, n.y); faceCamera(e.sprite); e.sprite.visible = true;
+    const np = ipos(key, n.x, n.y);
+    e.sprite.position.set(np.x, 0, np.y + 0.18); e.shadow.position.set(np.x, 0.012, np.y); faceCamera(e.sprite); e.sprite.visible = true;
     breathe(e, n.moving ? 0 : 1, t);
   }
   // 物件
@@ -592,8 +649,7 @@ function syncEntities(dt, t) {
     const key = `en:${en.uid}`; keep.add(key);
     const sz = 1.25 * (en.size || 1);
     const e = imageEntity(key, 'enemy', en.sprite, sz, sz, `/assets/rpg/enemies/${en.sprite}.png`);
-    if (!e.pos || Math.hypot(e.pos.x - en.x, e.pos.y - en.y) > 3) e.pos = { x: en.x, y: en.y };
-    const k = 1 - Math.pow(0.00005, dt); e.pos.x += (en.x - e.pos.x) * k; e.pos.y += (en.y - e.pos.y) * k;
+    e.pos = ipos(key, en.x, en.y);
     e.deadT = en.alive ? 0 : (e.deadT || 0) + dt;
     const alpha = en.alive ? 1 : Math.max(0, 1 - e.deadT / 0.8);
     e.mat.opacity = alpha; e.mat.transparent = true;
@@ -625,7 +681,7 @@ function syncEntities(dt, t) {
       e = { key, spriteId: 'proj', kind: 'proj', sprite: mesh, mat: mesh.material, shadow: makeShadow(0.5), group: entityGroup, pos: { x: p.x, y: p.y } };
       entityGroup.add(mesh); entityGroup.add(e.shadow); entities.set(key, e);
     }
-    const k = 1 - Math.pow(0.00005, dt); e.pos.x += (p.x - e.pos.x) * k; e.pos.y += (p.y - e.pos.y) * k;
+    e.pos = ipos(key, p.x, p.y);
     e.sprite.position.set(e.pos.x, 0.6 + Math.sin(t * 12) * 0.03, e.pos.y); e.shadow.position.set(e.pos.x, 0.012, e.pos.y);
   }
   // 清掉消失的實體（連帶燈）
@@ -658,12 +714,117 @@ function sparkBurst(x, y, color, n = 10, h = 0.6) {
   g.position.set(x, h, y);
   addTransient(g, 0.6, (m, k) => { m.children.forEach((s, i) => { s.position.set(dirs[i][0] * k, dirs[i][1] * k - 4 * k * k, dirs[i][2] * k); s.material.opacity = 1 - k; s.material.transparent = true; }); });
 }
+// 平放在地上 / 半空的特效：外層 group 只轉水平朝向（yaw），內層躺平再微微抬起前緣。
+// 本地 +Y = 前方；(dx, dy) 是地圖上的方向（y 向下）
+function yawOf(dx, dy) { return Math.atan2(-dx, -dy); }
+function flatGroup(x, h, y, dx, dy, tilt = 0) { const g = new THREE.Group(); g.position.set(x, h, y); g.rotation.y = yawOf(dx, dy); g.userData.tilt = tilt; return g; }
+function flatMesh(geo, mat, tilt = 0) { const m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2 + tilt; m.renderOrder = 5; return m; }
+function fxMat(color, opacity, add = false) { return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending }); }
 function slashArc(x, y, dx, dy, range, angle, color, crit) {
-  const mesh = new THREE.Mesh(sectorGeo(range, angle), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-  mesh.position.set(x, 0.45, y); mesh.rotation.set(-Math.PI / 2 + 0.35, 0, -Math.atan2(dx, -dy)); mesh.rotation.order = 'ZXY';
-  const m2 = new THREE.Mesh(new THREE.RingGeometry(range * 0.75, range, 24, 1, -angle * Math.PI / 360 + Math.PI / 2, angle * Math.PI / 180), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-  mesh.add(m2);
-  addTransient(mesh, crit ? 0.35 : 0.25, (m, k) => { m.material.opacity = 0.6 * (1 - k); m2.material.opacity = (1 - k); m.scale.setScalar(0.8 + 0.3 * k); });
+  const g = flatGroup(x, 0.45, y, dx, dy), a = angle * Math.PI / 180;
+  const fill = flatMesh(sectorGeo(range, angle), fxMat(color, 0.6), 0.3);
+  const edge = flatMesh(new THREE.RingGeometry(range * 0.75, range, 24, 1, -a / 2 + Math.PI / 2, a), fxMat(0xffffff, 0.9), 0.3);
+  g.add(fill, edge);
+  addTransient(g, crit ? 0.35 : 0.25, (m, k) => { fill.material.opacity = 0.6 * (1 - k); edge.material.opacity = 1 - k; m.scale.setScalar(0.8 + 0.3 * k); });
+}
+// 普攻的刀光：直刺 = 往前射出的一道尖光；橫揮（連段第三下）= 由一側掃到另一側的弧光
+function attackTrail(x, y, dx, dy, atk, range, angle, crit, color) {
+  if (atk === 'swing') {
+    const a = (angle || 160) * Math.PI / 180, R = (range || 1.2) + 0.2, SEG = 28;
+    const g = flatGroup(x, 0.5, y, dx, dy);
+    const core = flatMesh(new THREE.RingGeometry(R * 0.72, R, SEG, 1, Math.PI / 2 - a / 2, a), fxMat(0xffffff, 1), 0.28);
+    const glow = flatMesh(new THREE.RingGeometry(R * 0.35, R + 0.22, SEG, 1, Math.PI / 2 - a / 2, a), fxMat(color, 0.5, true), 0.28);
+    g.add(glow, core); const n = core.geometry.index.count;
+    const dur = crit ? 0.42 : 0.34;
+    addTransient(g, dur, (m, k) => {
+      const reveal = Math.min(1, k / 0.45), fade = k < 0.45 ? 1 : 1 - (k - 0.45) / 0.55;
+      const cnt = Math.max(6, Math.ceil(reveal * n / 6) * 6);
+      core.geometry.setDrawRange(0, cnt); glow.geometry.setDrawRange(0, cnt);
+      core.material.opacity = 0.95 * fade; glow.material.opacity = 0.55 * fade; m.scale.setScalar(0.9 + 0.15 * k);
+    });
+    if (crit) sparkBurst(x + dx * R * 0.8, y + dy * R * 0.8, 0xffd25a, 8, 0.5);
+    return;
+  }
+  const L = (range || 1.4) + 0.25, g = flatGroup(x, 0.55, y, dx, dy);
+  const spear = (w) => { const sh = new THREE.Shape(); sh.moveTo(-w / 2, 0); sh.lineTo(w / 2, 0); sh.lineTo(0, 1); sh.closePath(); return new THREE.ShapeGeometry(sh); };
+  const core = flatMesh(spear(0.16), fxMat(0xffffff, 1), 0.12), glow = flatMesh(spear(0.46), fxMat(color, 0.5, true), 0.12);
+  const tip = flatMesh(new THREE.RingGeometry(0.05, 0.16, 20), fxMat(0xffffff, 0.9, true), 0.12);
+  g.add(glow, core, tip);
+  addTransient(g, crit ? 0.3 : 0.22, (m, k) => {
+    const out = Math.min(1, k / 0.35), ease = 1 - (1 - out) * (1 - out), fade = k < 0.35 ? 1 : 1 - (k - 0.35) / 0.65;
+    const len = L * (0.35 + 0.65 * ease), base = 0.2 + 0.25 * ease;
+    for (const s of [core, glow]) { s.position.set(0, 0, 0); s.scale.set(1, len, 1); s.translateY(base); }
+    core.material.opacity = fade; glow.material.opacity = 0.55 * fade;
+    tip.position.set(0, 0, 0); tip.translateY(base + len); tip.scale.setScalar(0.6 + 2.2 * k); tip.material.opacity = 0.9 * (1 - k);
+  });
+}
+// 揮刀時角色本身的動作：先往後縮（蓄）→ 往前衝 + 伸展（出手）→ 收回。用本地時間播，不會跟著 30Hz 快照一格一格
+function kf(p, keys) {
+  if (p <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) if (p <= keys[i][0]) { const [p0, v0] = keys[i - 1], [p1, v1] = keys[i]; const u = (p - p0) / (p1 - p0), sm = u * u * (3 - 2 * u); return v0 + (v1 - v0) * sm; }
+  return keys[keys.length - 1][1];
+}
+const POSES = {
+  thrust: { push: [[0, 0], [0.18, -0.09], [0.42, 0.34], [0.7, 0.2], [1, 0]], lean: [[0, 0], [0.18, 0.08], [0.42, -0.14], [1, 0]], sx: [[0, 1], [0.18, 1.05], [0.42, 0.95], [1, 1]], sy: [[0, 1], [0.18, 0.95], [0.42, 1.05], [1, 1]] },
+  swing:  { push: [[0, 0], [0.28, -0.12], [0.55, 0.3], [0.8, 0.16], [1, 0]], lean: [[0, 0], [0.28, 0.2], [0.55, -0.24], [0.8, -0.1], [1, 0]], sx: [[0, 1], [0.28, 0.95], [0.55, 1.1], [1, 1]], sy: [[0, 1], [0.28, 1.03], [0.55, 0.94], [1, 1]] },
+};
+function trackAttack(e, A) {
+  const nowS = performance.now() / 1000;
+  if (A) {
+    const fresh = !e.atk || A.kind !== e.atk.kind || A.t < e.atk.lastT - 0.02 || Math.hypot(A.dx - e.atk.dx, A.dy - e.atk.dy) > 0.3;
+    if (fresh) e.atk = { kind: A.kind, skill: A.skill, dx: A.dx, dy: A.dy, dur: A.dur || 0.3, start: nowS - (A.t || 0) };
+    e.atk.lastT = A.t;
+  }
+  if (!e.atk) return null;
+  const p = (nowS - e.atk.start) / e.atk.dur;
+  if (p >= 1) { e.atk = null; return null; }
+  return { ...e.atk, p: Math.max(0, p) };
+}
+function attackPose(atk) {
+  const P = { ox: 0, oy: 0, oz: 0, sx: 1, sy: 1, lean: 0 };
+  if (!atk) return P;
+  const dx = atk.dx || 0, dy = atk.dy || 0;
+  if (atk.skill) { const l = Math.sin(atk.p * Math.PI) * 0.25; P.ox = dx * l; P.oz = dy * l; return P; }
+  const K = POSES[atk.kind] || POSES.thrust, side = Math.abs(dx) > 0.2 ? Math.sign(dx) : atk.kind === 'swing' ? 1 : 0;
+  const push = kf(atk.p, K.push);
+  P.ox = dx * push; P.oz = dy * push * 0.8; P.oy = dy < -0.5 ? 0 : Math.max(0, push) * 0.05;
+  P.lean = side * kf(atk.p, K.lean);   // rotateZ 正 = 頭往左倒：關鍵格正值 = 往攻擊方向的反側後仰，負值 = 往前壓
+  P.sx = kf(atk.p, K.sx); P.sy = kf(atk.p, K.sy);
+  return P;
+}
+// 攻擊範圍預告：附近有敵人時，1P（金）/ 2P（藍）腳前的淡色扇形 = 下一擊打得到的範圍；連段第三下（橫揮）變成橘色大扇形。
+// 指向 = 自動瞄準會轉過去的方向（1.8 格內最近的敵人），沒有就是面向。
+const rangeInd = {};
+function rangeIndicator(side, nx, pos, dead, t) {
+  let R = rangeInd[side];
+  if (!nx || dead) { if (R) R.g.visible = false; return; }
+  const key = `${nx.range}|${nx.angle}`;
+  if (!R) { R = rangeInd[side] = { g: new THREE.Group(), key: null, yaw: null }; fxGroup.add(R.g); }
+  if (R.key !== key) {
+    for (const c of [...R.g.children]) { R.g.remove(c); disposeObj(c); }
+    const a = nx.angle * Math.PI / 180;
+    R.fill = flatMesh(sectorGeo(nx.range, nx.angle), fxMat(0xffffff, 0.12));
+    R.edge = flatMesh(new THREE.RingGeometry(nx.range - 0.07, nx.range, 36, 1, Math.PI / 2 - a / 2, a), fxMat(0xffffff, 0.6));
+    // 扇形兩側的邊線：一眼看出「打得到的角度」
+    R.sides = [-1, 1].map((sg) => { const geo = new THREE.PlaneGeometry(0.05, nx.range); geo.translate(0, nx.range / 2, 0); const m = flatMesh(geo, fxMat(0xffffff, 0.6)); m.rotation.z = sg * a / 2; return m; });
+    for (const m of [R.fill, R.edge, ...R.sides]) m.renderOrder = 3;
+    R.g.add(R.fill, R.edge, ...R.sides); R.key = key;
+  }
+  const col = nx.kind === 'swing' ? 0xff9a3a : side === 'A' ? 0xffd34d : 0x6fc8ff;
+  for (const m of [R.fill, R.edge, ...R.sides]) m.material.color.setHex(col);
+  R.g.visible = true; R.g.position.set(pos.x, 0.03, pos.y);
+  const want = yawOf(nx.dx, nx.dy);
+  if (R.yaw == null) R.yaw = want; else { let d = want - R.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); R.yaw += d * 0.35; }
+  R.g.rotation.y = R.yaw;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+  R.fill.material.opacity = nx.ready ? (nx.lock ? 0.26 : 0.17) + 0.05 * pulse : 0.07;
+  R.edge.material.opacity = nx.ready ? (nx.lock ? 0.85 : 0.6) + 0.15 * pulse : 0.25;
+  for (const m of R.sides) m.material.opacity = R.edge.material.opacity * 0.7;
+}
+// 1P / 2P 畫面上（內插後）的位置：刀光跟著角色本人，不會出現在 100ms 後的位置
+function fighterPos(side) {
+  if (side === 'B') { const c = state?.party?.[1]; return c ? ipos(`pc:${c.id}`, c.x, c.y) : null; }
+  return state?.hero ? interpHero() : null;
 }
 function processFx() {
   if (!state) return;
@@ -674,7 +835,7 @@ function processFx() {
       case 'dmg': { const p = at(f.target === 'enemy' ? 1.1 : 1.3); numbers.push({ text: String(f.dmg), x: p.x + (Math.random() - 0.5) * 30, y: p.y, t: 0, color: f.target === 'enemy' ? (f.crit ? '#ffd25a' : '#fff4e0') : f.guarded ? '#8ad8ff' : '#ff6a6a', big: f.crit }); if (f.target === 'enemy') { sparkBurst(f.x, f.y, f.crit ? 0xffd25a : 0xfff0c0, f.crit ? 16 : 7); if (f.crit) { shake = 0.25; bursts.push({ text: f.onoma || 'CRITICAL', x: p.x, y: p.y - 50, t: 0, color: '#ffd25a', rot: -0.1, big: true }); } } else { shake = Math.max(shake, f.guarded ? 0.12 : 0.3); flashA = f.guarded ? 0.1 : 0.28; flashColor = f.guarded ? '140,200,255' : '255,60,60'; } break; }
       case 'guard': { const p = at(1.3); bursts.push({ text: f.perfect ? 'PERFECT GUARD' : 'GUARD', x: p.x, y: p.y - 30, t: 0, color: f.perfect ? '#ffe28a' : '#8ad8ff', rot: 0, big: f.perfect }); ringBurst(f.x, f.y, 0.4, 0x8ad8ff, 0.4); if (f.perfect) { flashA = 0.35; flashColor = '200,230,255'; sparkBurst(f.x, f.y, 0xbfe6ff, 14, 0.8); } break; }
       case 'guardup': ringBurst(f.x, f.y, 0.25, 0x8ad8ff, 0.3); break;
-      case 'swipe': slashArc(f.x, f.y, f.dx, f.dy, f.kind === 'swing' ? 1.3 : 1.5, f.kind === 'swing' ? 160 : 70, f.crit ? 0xffd25a : 0xfff4e0, f.crit); break;
+      case 'swipe': { const p = fighterPos(f.side) || f; attackTrail(p.x, p.y, f.dx, f.dy, f.atk, f.range, f.angle, f.crit, f.crit ? 0xffd25a : f.side === 'B' ? 0x8ad8ff : 0xffe9b0); if (f.hit) shake = Math.max(shake, f.crit ? 0.18 : 0.08); break; }
       case 'whiff': break;
       case 'enemyhit': ringBurst(f.x, f.y, 0.25, 0xff6a4a, 0.3); break;
       case 'slam': ringBurst(f.x, f.y, f.radius || 2, 0xff6a4a, 0.55); shake = Math.max(shake, 0.35); break;
@@ -921,6 +1082,7 @@ let last = performance.now(), tAcc = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000); last = now; tAcc += dt;
+  updateRenderClock(dt);
   updateCamera(dt);
   syncEntities(dt, tAcc);
   processFx();
