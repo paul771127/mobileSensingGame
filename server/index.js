@@ -319,7 +319,10 @@ function handleRpgMessage(ws, room, msg) {
     case 'head':  if ((isCtrl || kbOK) && p1) game.heading(msg.deg); return true;
     case 'still': if ((isCtrl || kbOK) && p1) game.still(msg.v); return true;
     case 'spin':  if ((isCtrl || kbOK) && p1) game.spin(msg.deg); return true;
-    case 'cfg':   if (isCtrl && p1) game.setAttackMode(msg.attack); return true;
+    case 'cfg':   // 1P：攻擊方式；1P / 2P 都能切單人 / 雙人（2P 自己按「加入 / 退出」）
+      if (isCtrl && p1 && msg.attack) game.setAttackMode(msg.attack);
+      if (isCtrl && typeof msg.coop === 'boolean') { touch(); game.setCoop(msg.coop, side); }
+      return true;
     case 'ui':    if (isCtrl || kbOK) { touch(); game.ui(String(msg.action || ''), msg.index, msg.text, side); } return true;
     case 'kb': {  // 顯示端鍵盤玩家上場 / 離場（只在沒有手機時）
       if (!isDisplay || room.controllers.A || room.controllers.B) return true;

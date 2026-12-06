@@ -104,6 +104,7 @@ export class Combat {
     if (g.p2Active?.()) out.push({ side: 'B', char: w.party[1], pos: w.p2, st: this.p2 });
     return out;
   }
+  resetP2() { this.p2 = freshFighter(); }   // 切回單人：清掉 2P 出招 / 格擋 / 緩衝
   fighter(side = 'A') { return this.fighters().find((f) => f.side === side) || null; }
   fighterOfChar(c) { return this.fighters().find((f) => f.char === c) || null; }
   // 敵人要打誰：活著的玩家裡最近的那個；已經鎖定的目標要近很多才換人，免得來回轉頭

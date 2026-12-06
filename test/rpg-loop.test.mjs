@@ -231,7 +231,7 @@ function pressA(g) { g.button('A'); tick(g); }
   g.button('M'); tick(g); assert.equal(g.menu.kind, 'main');
   g.menuPick(1); tick(g); assert.equal(g.menu.kind, 'status');
   g.menuCancel(); tick(g); assert.equal(g.menu.kind, 'main');
-  g.menuPick(4); tick(g); assert.equal(g.menu, null);
+  g.menuPick(5); tick(g); assert.equal(g.menu, null);
 
   // 出村 → 平原 → 森林
   walkTo(g, 12, 15); settle(g);
@@ -414,7 +414,7 @@ function pressA(g) { g.button('A'); tick(g); }
   seconds(g, 3);
   assert.equal(g.combat.view().skills.find((skill) => skill.id === 'focus').ready, false, '持續靜止應觸發聽息');
   g.button('M'); tick(g); assert.equal(g.menu.kind, 'main');
-  g.menuPick(3); tick(g);
+  g.menuPick(4); tick(g);
   assert.equal(g.phase, 'title', '回到標題');
   console.log('✓ 試玩戰鬥（即時）');
 }
@@ -633,6 +633,22 @@ function pressA(g) { g.button('A'); tick(g); }
   e.alive = false; tick(g);
   const px = g.world.p2.x; g.setMove('B', -1, 0); seconds(g, 0.3); assert.equal(g.world.p2.x, px, '倒下時不能走'); g.setMove('B', 0, 0);
   seconds(g, 13); assert.ok(c2.alive, '2P 一段時間後站起來');
+  // 隨時切換單人 / 雙人：切單人 → 第二人交回 AI、2P 輸入無效；再切雙人 → 2P 回來
+  assert.ok(g.p2Active());
+  g.button('M'); tick(g); const coopIdx = g.menu.items.findIndex((it) => /遊玩人數/.test(typeof it.text === 'function' ? it.text() : it.text));
+  assert.ok(coopIdx >= 0, '主選單要有遊玩人數'); assert.match(g.snapshot().menu.items[coopIdx].text, /雙人/);
+  g.menuPick(coopIdx); tick(g);
+  assert.equal(g.coop, false); assert.ok(!g.p2Active(), '切單人後 2P 下場'); assert.equal(g.world.p2, null);
+  assert.match(g.snapshot().menu.items[coopIdx].text, /單人/, '選單文字即時更新'); assert.equal(g.snapshot().p2.coop, false);
+  g.menuCancel(); tick(g);
+  g.button('A', true, 'B'); assert.equal(g.combat.p2.attack, null, '單人時 2P 按鍵無效');
+  tick(g, 3); const ai = g.snapshot().party[1]; assert.ok(Number.isFinite(ai.x), '第二人改由 AI 跟隨');
+  g.setCoop(true, 'B'); tick(g, 3); assert.ok(g.p2Active(), '2P 自己按加入就回到雙人');
+  // 標題選單也能切；設定跨新遊戲保留
+  g.setCoop(false); g.resetMatch(); assert.equal(g.coop, false, '回標題後保留單人設定');
+  const ti = g.menu.items.length - 1; assert.match(g.snapshot().menu.items[ti].text, /單人/);
+  g.menuPick(ti); assert.equal(g.coop, true, '標題選單切回雙人'); assert.equal(g.menu.kind, 'title', '切換後還停在標題');
+  g.menuPick(2); tick(g, 3); assert.ok(g.p2Active(), '雙人開新遊戲 2P 直接上場');
   // 2P 離線：回到 AI 跟隨
   g.setConnected('B', false); tick(g);
   assert.equal(g.p2Active(), false); assert.equal(g.world.p2, null);

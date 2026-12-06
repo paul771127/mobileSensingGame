@@ -30,6 +30,7 @@ export class RpgGame {
     this.cid = null;
     this.exprs = new Map();   // 表情：'pc:<id>' / 'npc:<id>' → { expr, until }（until = Infinity 表示直到改回）
     this.combat = new Combat(this);
+    this.coop = true;   // 遊玩人數：雙人 = 第二支手機操作隊伍第二人；單人 = 夥伴由電腦操作。整個房間共用，換新遊戲 / 讀檔也保留
     this.resetMatch();
   }
 
@@ -40,6 +41,22 @@ export class RpgGame {
     p.connected = !!on; p.kb = on ? !!kb : false; if (on && name) p.name = name;
     if (side === 'B' && !on) { if (this.world) this.world.p2 = null; this.input2 = { move: { x: 0, y: 0 }, moveEasing: false }; }
     if (on && !kb) for (const s of ['A', 'B']) if (s !== side && this.players[s].kb) { this.players[s].connected = false; this.players[s].kb = false; }
+  }
+  // 隨時切換單人 / 雙人（1P 的選單或設定、2P 自己的「加入 / 退出」都可以）
+  setCoop(on, side = 'A') {
+    on = !!on; if (this.coop === on) return false;
+    this.coop = on;
+    if (!on) { if (this.world) this.world.p2 = null; this.input2 = { move: { x: 0, y: 0 }, moveEasing: false }; this.combat.resetP2(); }
+    const c2 = this.world?.party?.[1], who = c2 ? c2.name : '隊伍第二人';
+    const p2here = this.players.B.connected && !this.players.B.kb;
+    this.pushLog(on ? (p2here ? `雙人模式：2P 操作${who}` : '雙人模式：第二支手機掃 QR 就是 2P') : `單人模式：${who}交給電腦`);
+    this.pushFx('coop', { on, by: side });
+    return true;
+  }
+  coopLabel() {
+    const c2 = this.world?.party?.[1], p2here = this.players.B.connected && !this.players.B.kb;
+    if (!this.coop) return `單人　${c2 ? `${c2.name}由電腦操作　` : ''}（選這裡切成雙人）`;
+    return `雙人　${p2here ? (c2 ? `2P 操作${c2.name}` : '2P 已連線，等夥伴加入') : '第二支手機掃 QR 加入'}　（選這裡切成單人）`;
   }
   setBot() { /* 單人 RPG 沒有電腦搭檔 */ }
   // 存檔跟著 1P 的手機；2P 的手機不改存檔對象
@@ -68,7 +85,8 @@ export class RpgGame {
       { text: '新遊戲', sub: '從誕生開始' },
       { text: '繼續冒險', sub: has ? '讀取這支手機的記錄' : '沒有記錄', disabled: !has },
       { text: '試玩戰鬥', sub: '直接在野外和敵人打一場，測試感測器' },
-    ], onPick: (i) => { if (i === 0) this.newGame(); else if (i === 1) this.loadGame(); else this.demoBattle(); } };
+      { text: () => `遊玩人數：${this.coop ? '雙人' : '單人'}`, sub: () => this.coopLabel() },
+    ], onPick: (i) => { if (i === 0) this.newGame(); else if (i === 1) this.loadGame(); else if (i === 2) this.demoBattle(); else this.setCoop(!this.coop); } };
   }
   newGame() {
     this.exprs.clear();
@@ -260,7 +278,7 @@ export class RpgGame {
   }
   // ---------- 雙人：2P 操作隊伍第二人 ----------
   // 條件：第二支手機連著（不是鍵盤）、在地圖上、隊伍至少兩人。夥伴還沒加入時 2P 等待。
-  p2Wanted() { const w = this.world; return !!(w && this.phase === 'world' && this.players.B.connected && !this.players.B.kb && w.party.length >= 2); }
+  p2Wanted() { const w = this.world; return !!(w && this.coop && this.phase === 'world' && this.players.B.connected && !this.players.B.kb && w.party.length >= 2); }
   p2Active() { return this.p2Wanted() && !!this.world.p2; }
   // 2P 能走的範圍：以主角為中心的橢圓（約一個畫面），走不出鏡頭
   p2Leash(x, y) { const h = this.world.hero; return Math.hypot((x - h.x) / 6, (y - h.y) / 3.6); }
@@ -550,13 +568,15 @@ export class RpgGame {
       { text: '道具', sub: `${Object.values(w.inventory).reduce((s, n) => s + n, 0)} 個` },
       { text: '狀態', sub: w.party.map((c) => `${c.name} Lv${c.lv}`).join('　') },
       { text: '記錄', sub: this.opts.saveDir ? '隨時可記錄；復活點只在記錄點 / 旅店更新' : '（這個環境無法寫檔）' },
+      { text: () => `遊玩人數：${this.coop ? '雙人' : '單人'}`, sub: () => this.coopLabel() },
       { text: '回到標題', sub: '未記錄的進度會消失' },
       { text: '關閉', sub: '' },
     ], onPick: (i) => {
       if (i === 0) this.openItemMenu();
       else if (i === 1) this.openStatus();
       else if (i === 2) { const ok = this.saveGame(); this.menu = null; this.showDialog('', ok ? '記錄完成。' : '無法寫入記錄檔。'); }
-      else if (i === 3) this.resetMatch();
+      else if (i === 3) this.setCoop(!this.coop);
+      else if (i === 4) this.resetMatch();
       else this.menu = null;
     } };
   }
@@ -740,12 +760,12 @@ export class RpgGame {
   pushLog(text) { this.logs.push({ id: ++this.logSeq, text, t: this.now }); if (this.logs.length > 40) this.logs.shift(); }
   menuView() {
     const m = this.currentMenu(); if (!m) return null;
-    return { kind: m.kind, title: m.title || '', sub: m.sub || '', cursor: m.cursor, canCancel: m.canCancel !== false, actor: m.actor ?? null, items: m.items.map((it) => ({ text: it.text, sub: it.sub || '', disabled: !!it.disabled, side: it.side || null, idx: it.idx ?? null })) };
+    return { kind: m.kind, title: m.title || '', sub: m.sub || '', cursor: m.cursor, canCancel: m.canCancel !== false, actor: m.actor ?? null, items: m.items.map((it) => ({ text: val(it.text), sub: val(it.sub) || '', disabled: !!it.disabled, side: it.side || null, idx: it.idx ?? null })) };
   }
   snapshot() {
     const w = this.world, cfg = this.content.config;
     const s = {
-      game: 'rpg', phase: this.phase, now: r3(this.now), title: cfg.title, subtitle: cfg.subtitle, music: this.music,
+      game: 'rpg', phase: this.phase, now: r3(this.now), coop: this.coop, title: cfg.title, subtitle: cfg.subtitle, music: this.music,
       players: { A: pv(this.players.A), B: pv(this.players.B) },
       wantMic: !!(this.challenge?.def.mic) || (this.phase === 'world' && this.inFight()),
       menu: this.menuView(), dialog: null, challenge: null, titleCard: this.titleCard, prompt: this.prompt, ending: this.ending,
@@ -771,13 +791,14 @@ export class RpgGame {
       const cv = this.combat.view();
       s.enemies = cv.enemies; s.projectiles = cv.projectiles; s.combat = cv.hero; s.encounter = cv.encounter; s.skills = cv.skills;
       s.combat2 = cv.p2; s.skills2 = cv.skills2;
-      { const c2 = w.party[1]; s.p2 = { joined: this.players.B.connected && !this.players.B.kb, active: this.p2Active(), id: c2?.id || null, name: c2?.name || null, alive: c2 ? c2.alive : null, downT: c2 && !c2.alive ? r2(Math.max(0, c2.downT || 0)) : 0 }; }
+      { const c2 = w.party[1]; s.p2 = { coop: this.coop, joined: this.players.B.connected && !this.players.B.kb, active: this.p2Active(), id: c2?.id || null, name: c2?.name || null, alive: c2 ? c2.alive : null, downT: c2 && !c2.alive ? r2(Math.max(0, c2.downT || 0)) : 0 }; }
       s.items = Object.entries(w.inventory).filter(([id, n]) => n > 0 && this.content.items[id] && (this.content.items[id].heal || this.content.items[id].mp)).map(([id, n]) => ({ id, n, name: this.content.items[id].name }));
     }
     return s;
   }
 }
 
+function val(v) { return typeof v === 'function' ? v() : v; }   // 選單文字可以是函式：每次快照重算（例：遊玩人數）
 function pv(p) { return { connected: p.connected, name: p.name, kb: p.kb }; }
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function r2(v) { return Math.round(v * 100) / 100; }

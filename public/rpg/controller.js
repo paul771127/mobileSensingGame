@@ -36,6 +36,7 @@ function onMessage(msg) {
 // ---------- 畫面鏡射 ----------
 let lastSig = '';
 function renderState(s) {
+  renderCoop(s);
   if (mySide === 'B') return renderP2(s);
   const ch = s.challenge, menu = s.menu, dlg = s.dialog;
   // 挑戰
@@ -101,7 +102,9 @@ function renderP2(s) {
   $('micBox').style.display = 'none';
   const P = s.p2, busy = s.menu || s.dialog || s.challenge || s.prompt || s.titleCard;
   let look = '你是 2P', sub = '等 1P 開始遊戲';
-  if (s.phase === 'world' && P) {
+  $('p2Join').style.display = s.coop === false ? '' : 'none';
+  if (s.coop === false) { look = '目前是單人模式'; sub = '按下面的「加入 2P」就能一起玩；1P 也能在選單切換'; }
+  else if (s.phase === 'world' && P) {
     if (!P.active) { look = '等待夥伴加入'; sub = '第二位隊友加入隊伍後，你就能操作他'; }
     else if (busy) { look = P.name; sub = '1P 操作中（對話 / 選單 / 挑戰）'; }
     else if (!P.alive) { look = `${P.name} 倒下了`; sub = `${Math.ceil(P.downT || 0)} 秒後站起來`; }
@@ -396,6 +399,14 @@ function setAtkMode(m) {
   lastQuick = ''; lastP2Sig = '';
   if (state) renderState(state);
 }
+// 遊玩人數：隨時切換。1P = 切整個房間的單人 / 雙人；2P = 自己加入 / 退出
+function renderCoop(s) {
+  const on = s?.coop !== false;
+  $('coopBtn').textContent = mySide === 'B' ? (on ? '退出 2P（切回單人）' : '加入 2P（切成雙人）') : `遊玩人數：${on ? '雙人' : '單人'}（點一下切換）`;
+}
+function sendCoop(on) { ws.send({ type: 'cfg', coop: on }); buzz(20); flash('g', on ? '切成雙人' : '切成單人'); }
+$('coopBtn').onclick = () => sendCoop(state?.coop === false);
+$('p2Join').onclick = () => sendCoop(true);
 $('atkMode').onclick = () => setAtkMode(atkMode === 'button' ? 'motion' : 'button');
 setAtkMode(atkMode);
 $('flipY').onclick = () => { flipY = !flipY; $('flipY').textContent = `前後反轉：${flipY ? '開' : '關'}`; };

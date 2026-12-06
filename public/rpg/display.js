@@ -854,6 +854,7 @@ function processFx() {
       case 'herodown': flashA = 0.8; flashColor = '255,40,40'; shake = 0.6; break;
       case 'phase': shake = 0.6; flashA = 0.5; flashColor = '180,60,220'; banner = { text: '！！', sub: '', t: 0, color: '#ff6a6a' }; break;
       case 'item': bursts.push({ text: f.text, x: innerWidth / 2, y: innerHeight * 0.4, t: 0, color: '#ffd25a', rot: 0, big: false }); break;
+      case 'coop': bursts.push({ text: f.on ? '雙人模式' : '單人模式', x: innerWidth / 2, y: innerHeight * 0.4, t: 0, color: f.on ? '#8ad8ff' : '#ffd25a', rot: 0, big: true }); break;
       case 'join': banner = { text: 'NEW PARTY MEMBER', sub: '夥伴加入', t: 0, color: '#9fe3a8' }; break;
       case 'save': bursts.push({ text: '記錄完成', x: innerWidth / 2, y: innerHeight * 0.4, t: 0, color: '#8ad8ff', rot: 0, big: false }); break;
       case 'chest': sparkBurst(state.hero?.x ?? 0, state.hero?.y ?? 0, 0xffd25a, 14, 0.6); break;
@@ -963,7 +964,7 @@ function onState(s) {
   const lobby = s.phase === 'title' && !s.players.A.connected && !s.players.B.connected;
   $('lobby').style.display = lobby ? 'flex' : 'none';
   $('qrSmall').style.display = !lobby && (s.players.A.connected || s.players.B.connected) ? 'flex' : 'none';
-  $('qrHint').textContent = s.players.A.connected && !s.players.B.connected && !s.players.A.kb ? '第二支手機掃碼 = 2P' : s.p2?.joined ? '2P 已加入' : '手機掃碼加入';
+  $('qrHint').textContent = s.coop === false && s.players.A.connected ? '單人模式 · M 選單可切雙人' : s.players.A.connected && !s.players.B.connected && !s.players.A.kb ? '第二支手機掃碼 = 2P' : s.p2?.joined ? '2P 已加入' : '手機掃碼加入';
   const world = s.phase === 'world';
   $('hud').style.display = s.hud && world ? 'flex' : 'none';
   if (s.hud) { $('mapName').textContent = s.hud.mapName; $('gold').textContent = `${s.hud.gold} G`; }
