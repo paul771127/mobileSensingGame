@@ -367,7 +367,7 @@ function addFlame(x, z, kind) {
 
 // ---------- 實體（角色、NPC、物件、敵人、投射物）：面向鏡頭的立牌，會投影子 ----------
 const entities = new Map();
-const blobGeo = new THREE.CircleGeometry(0.34, 20);
+const blobGeo = new THREE.CircleGeometry(0.34, 20), ringGeo = new THREE.RingGeometry(0.33, 0.42, 32);
 function makeShadow(k = 1) { const s = new THREE.Mesh(blobGeo, new THREE.MeshBasicMaterial({ color: 0x1a1020, transparent: true, opacity: 0.28, depthWrite: false })); s.rotation.x = -Math.PI / 2; s.position.y = 0.012; s.scale.set(k, k, 1); return s; }
 function billboardMat(tex) { return new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, toneMapped: true }); }
 function billboard(mat, w, h) {
@@ -449,7 +449,7 @@ function imageEntity(key, kind, id, w, h, url) {
   entityGroup.add(sp); entityGroup.add(shadow); entities.set(key, e);
   return e;
 }
-function destroyEntity(key) { const e = entities.get(key); if (!e) return; e.group.remove(e.sprite); e.group.remove(e.shadow); e.mat.dispose(); e.sprite.geometry.dispose(); entities.delete(key); }
+function destroyEntity(key) { const e = entities.get(key); if (!e) return; e.group.remove(e.sprite); e.group.remove(e.shadow); if (e.ring) { e.group.remove(e.ring); e.ring.material.dispose(); } e.mat.dispose(); e.sprite.geometry.dispose(); entities.delete(key); }
 function pruneEntities(keep) { for (const k of [...entities.keys()]) if (!keep.has(k)) destroyEntity(k); }
 const camQuat = new THREE.Quaternion(), camYawQuat = new THREE.Quaternion(), Y_AXIS = new THREE.Vector3(0, 1, 0);
 let billK = 1;
@@ -466,7 +466,10 @@ function updateCamera(dt) {
   const wantZoom = fight ? 1.12 : 1;
   zoomK += (wantZoom - zoomK) * (1 - Math.pow(0.02, dt));
   if (state?.hero) {
-    const h = interpHero();
+    let h = interpHero();
+    // 雙人：鏡頭往 2P 偏三成，兩個人都在畫面裡
+    const q = state.p2?.active && state.party?.[1];
+    if (q) h = { x: h.x * 0.7 + q.x * 0.3, y: h.y * 0.7 + q.y * 0.3 };
     wantLook = new THREE.Vector3(h.x, 0.5, h.y - 0.3);
     wantPos = new THREE.Vector3(h.x, 8.4 * zoomK, h.y + 6.9 * zoomK);
   } else { wantLook = new THREE.Vector3(10, 0, 8); wantPos = new THREE.Vector3(10, 10, 16); }
@@ -551,14 +554,19 @@ function syncEntities(dt, t) {
     const k = i === 0 ? 1 : 1 - Math.pow(0.0001, dt);
     e.pos.x += (p.x - e.pos.x) * k; e.pos.y += (p.y - e.pos.y) * k;
     e.facing = c.facing; e.frame = c.moving ? [0, 1, 0, 3][Math.floor(t * 7 + i) % 4] : 0;
-    if (i === 0 && C?.attack) { const A = C.attack; e.facing = facingOf(A.dx, A.dy); e.frame = A.t < A.dur * 0.5 ? 1 : 3; }
+    const CC = i === 0 ? C : i === 1 && state.p2?.active ? state.combat2 : null;   // 1P / 2P 的出招、受傷
+    if (CC?.attack) { const A = CC.attack; e.facing = facingOf(A.dx, A.dy); e.frame = A.t < A.dur * 0.5 ? 1 : 3; }
     applyFrame(e);
-    const hurt = i === 0 && C?.hurt; const dead = !c.alive;
+    const hurt = CC?.hurt; const dead = !c.alive;
     e.mat.color.setRGB(1, hurt ? 0.55 : 1, hurt ? 0.55 : 1); if (dead) e.mat.color.setRGB(0.5, 0.5, 0.6);
-    const lunge = i === 0 && C?.attack ? Math.sin(Math.min(1, C.attack.t / C.attack.dur) * Math.PI) * 0.25 : 0;
-    e.sprite.position.set(e.pos.x + (C?.attack?.dx || 0) * lunge, (c.moving ? Math.abs(Math.sin(t * 14 + i)) * 0.04 : 0) + (dead ? -0.25 : 0), e.pos.y + 0.18 + (C?.attack?.dy || 0) * lunge);
+    const lunge = CC?.attack ? Math.sin(Math.min(1, CC.attack.t / CC.attack.dur) * Math.PI) * 0.25 : 0;
+    e.sprite.position.set(e.pos.x + (CC?.attack?.dx || 0) * lunge, (c.moving ? Math.abs(Math.sin(t * 14 + i)) * 0.04 : 0) + (dead ? -0.25 : 0), e.pos.y + 0.18 + (CC?.attack?.dy || 0) * lunge);
+    // 雙人時腳下有 1P（金）/ 2P（藍）光圈，一眼分得出誰是誰
+    const showRing = !!state.p2?.active && i < 2;
+    if (showRing && !e.ring) { e.ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: i === 0 ? 0xffd34d : 0x6fc8ff, transparent: true, opacity: 0.85, depthWrite: false })); e.ring.rotation.x = -Math.PI / 2; e.group.add(e.ring); }
+    if (e.ring) { e.ring.visible = showRing; e.ring.position.set(e.pos.x, 0.02, e.pos.y); e.ring.material.opacity = (dead ? 0.35 : 0.85) * (0.8 + 0.2 * Math.sin(t * 4)); }
     e.shadow.position.set(e.pos.x, 0.012, e.pos.y); faceCamera(e.sprite); e.sprite.visible = true;
-    breathe(e, c.moving || dead || (i === 0 && C?.attack) ? 0 : 1, t + i * 0.7);
+    breathe(e, c.moving || dead || CC?.attack ? 0 : 1, t + i * 0.7);
   });
   // NPC
   for (const n of state.npcs) {
@@ -794,6 +802,7 @@ function onState(s) {
   const lobby = s.phase === 'title' && !s.players.A.connected && !s.players.B.connected;
   $('lobby').style.display = lobby ? 'flex' : 'none';
   $('qrSmall').style.display = !lobby && (s.players.A.connected || s.players.B.connected) ? 'flex' : 'none';
+  $('qrHint').textContent = s.players.A.connected && !s.players.B.connected && !s.players.A.kb ? '第二支手機掃碼 = 2P' : s.p2?.joined ? '2P 已加入' : '手機掃碼加入';
   const world = s.phase === 'world';
   $('hud').style.display = s.hud && world ? 'flex' : 'none';
   if (s.hud) { $('mapName').textContent = s.hud.mapName; $('gold').textContent = `${s.hud.gold} G`; }
@@ -801,10 +810,11 @@ function onState(s) {
   const showParty = s.party?.length && world && !s.titleCard;
   $('party').style.display = showParty ? 'flex' : 'none';
   if (showParty) {
-    const sig = s.party.map((c) => `${c.id}|${c.name}|${c.lv}|${c.hp}|${c.maxHp}|${Math.round(c.mp)}|${c.maxMp}|${c.alive}|${c.buffs.join(',')}|${c.exp}|${c.expr}`).join(';');
+    const coop = !!s.p2?.active;
+    const sig = (coop ? 'co|' : '') + s.party.map((c) => `${c.id}|${c.name}|${c.lv}|${c.hp}|${c.maxHp}|${Math.round(c.mp)}|${c.maxMp}|${c.alive}|${c.buffs.join(',')}|${c.exp}|${c.expr}`).join(';');
     if (sig !== lastPartySig) {
       lastPartySig = sig;
-      $('party').innerHTML = s.party.map((c, i) => `<div class="card ${c.alive ? '' : 'dead'} ${i === 0 ? 'lead' : ''}"><div class="face" style="background-image:url(${portraitUrl(c.portrait, c.look, c.expr)})"></div><div class="info"><div class="row"><b>${esc(c.name)}</b><span class="lv">Lv ${c.lv}${c.buffs.includes('atk') ? ' <i class="buff">攻↑</i>' : ''}</span></div><div class="bar hp"><i style="width:${100 * c.hp / c.maxHp}%"></i><span>${c.hp} / ${c.maxHp}</span></div><div class="bar mp"><i style="width:${c.maxMp ? 100 * c.mp / c.maxMp : 0}%"></i><span>${Math.floor(c.mp)} / ${c.maxMp}</span></div><div class="bar xp"><i style="width:${100 * c.exp / c.next}%"></i></div></div></div>`).join('');
+      $('party').innerHTML = s.party.map((c, i) => `<div class="card ${c.alive ? '' : 'dead'} ${i === 0 ? 'lead' : ''}"><div class="face" style="background-image:url(${portraitUrl(c.portrait, c.look, c.expr)})"></div><div class="info"><div class="row"><b>${coop && i < 2 ? `<i class="pl p${i + 1}">${i + 1}P</i>` : ''}${esc(c.name)}</b><span class="lv">Lv ${c.lv}${c.buffs.includes('atk') ? ' <i class="buff">攻↑</i>' : ''}</span></div><div class="bar hp"><i style="width:${100 * c.hp / c.maxHp}%"></i><span>${c.hp} / ${c.maxHp}</span></div><div class="bar mp"><i style="width:${c.maxMp ? 100 * c.mp / c.maxMp : 0}%"></i><span>${Math.floor(c.mp)} / ${c.maxMp}</span></div><div class="bar xp"><i style="width:${100 * c.exp / c.next}%"></i></div></div></div>`).join('');
     }
   }
   // 技能 HUD（主角技能、觸發方式、冷卻）

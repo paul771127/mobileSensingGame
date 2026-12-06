@@ -580,5 +580,51 @@ function pressA(g) { g.button('A'); tick(g); }
   console.log('✓ 按鍵攻擊連段');
 }
 
+// ======================================================================
+// 10. 雙人：2P 操作隊伍第二人
+// ======================================================================
+{
+  const g = newGame({ cid: 'coop' });
+  g.setConnected('A', true); g.setClient('A', 'coop'); g.setConnected('B', true); g.setClient('B', 'someone-else');
+  assert.equal(g.cid, 'coop', '存檔只跟 1P 的手機');
+  g.menuPick(2); tick(g, 3);
+  assert.equal(g.world.party.length, 2); assert.ok(g.p2Active(), '隊伍兩人 + 第二支手機 → 2P 上場');
+  let s = g.snapshot(); assert.ok(s.p2.active && s.p2.id === g.world.party[1].id); assert.ok(s.skills2.length >= 1, '2P 有自己的技能列');
+  for (const e of g.combat.enemies) { e.alive = false; e.deadT = 9; } g.combat.encounter = null; tick(g);
+  // 2P 自己走，主角不動
+  const h0 = { x: g.world.hero.x, y: g.world.hero.y }, x0 = g.world.p2.x;
+  g.setMove('B', 1, 0); seconds(g, 0.4);
+  assert.ok(g.world.p2.x > x0 + 0.3, '2P 要能走'); assert.equal(g.world.hero.x, h0.x, '主角不受 2P 搖桿影響');
+  assert.equal(g.snapshot().party[1].x, Math.round(g.world.p2.x * 1000) / 1000, '快照裡第二人的位置就是 2P');
+  seconds(g, 5); assert.ok(g.p2Leash(g.world.p2.x, g.world.p2.y) <= 1.05, '2P 走不出畫面');
+  g.setMove('B', 0, 0); tick(g);
+  // 2P 攻擊 / 格擋 / 技能
+  g.button('A', true, 'B'); assert.ok(g.combat.p2.attack, '2P 按 A 會攻擊'); assert.equal(g.combat.hero.attack, null, '1P 不受影響');
+  g.button('B', true, 'B'); assert.ok(g.combat.p2.guardT > 0, '2P 按 B 格擋');
+  seconds(g, 1);
+  const c2 = g.world.party[1]; c2.mp = c2.maxMp;
+  g.ui('skill', 0, null, 'B'); assert.ok(Object.keys(g.combat.skillCd).some((k) => k.startsWith(c2.id + ':') && g.combat.skillCd[k] > 0), '2P 能放自己的技能');
+  // 2P 不能動選單 / 劇情
+  g.button('M', true, 'B'); assert.equal(g.menu, null, '選單只給 1P 開');
+  // 敵人打比較近的玩家
+  const e = g.combat.spawnEnemy(Object.keys(g.content.enemies)[0], g.world.p2.x + 1, g.world.p2.y);
+  g.world.hero.x = g.world.p2.x - 4; tick(g, 2);
+  assert.equal(e.tgt, 'B', '敵人要追比較近的 2P');
+  // 2P 倒下 → 不能動 → 一段時間後站起來
+  g.combat.p2.hurtT = 0; g.combat.p2.guardT = 0; c2.hp = 1;
+  g.combat.damageSide('B', e, { type: 'strike', power: 9, kind: 'phys' }, 9);
+  assert.equal(c2.alive, false, '2P 會倒下'); assert.equal(g.phase, 'world', '2P 倒下不是全滅');
+  e.alive = false; tick(g);
+  const px = g.world.p2.x; g.setMove('B', -1, 0); seconds(g, 0.3); assert.equal(g.world.p2.x, px, '倒下時不能走'); g.setMove('B', 0, 0);
+  seconds(g, 13); assert.ok(c2.alive, '2P 一段時間後站起來');
+  // 2P 離線：回到 AI 跟隨
+  g.setConnected('B', false); tick(g);
+  assert.equal(g.p2Active(), false); assert.equal(g.world.p2, null);
+  // 夥伴還沒加入：2P 等待
+  const g2 = newGame({ cid: 'coop2' }); g2.setConnected('B', true); g2.menuPick(0); tick(g2, 3);
+  assert.equal(g2.p2Active(), false, '只有主角時 2P 等待');
+  console.log('✓ 雙人（2P 操作隊伍第二人）');
+}
+
 fs.rmSync(SAVE_DIR, { recursive: true, force: true });
 console.log('\n全部通過 ✓');

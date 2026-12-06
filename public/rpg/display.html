@@ -22,6 +22,7 @@
   #party { left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
   .card { display: flex; gap: 10px; align-items: center; padding: 8px 12px 8px 8px; min-width: 260px; background: var(--glass); border: 1px solid rgba(201,168,106,.45); border-radius: 10px; backdrop-filter: blur(8px); }
   .card.lead { border-color: rgba(232,195,90,.8); box-shadow: 0 0 18px rgba(232,195,90,.15); }
+  .card .pl { font-style: normal; font-size: 11px; font-weight: 900; padding: 0 5px; border-radius: 6px; color: #111; margin-right: 4px; } .card .pl.p1 { background: #ffd34d; } .card .pl.p2 { background: #6fc8ff; }
   .card .face { width: 48px; height: 48px; flex: none; border-radius: 8px; border: 1px solid var(--gold); background: #2a2230 center / cover; }
   .card .info { flex: 1; display: flex; flex-direction: column; gap: 3px; }
   .card .row { display: flex; justify-content: space-between; align-items: baseline; } .card b { font-size: 15px; } .card .lv { color: var(--gold); font-size: 12px; font-weight: 700; }
@@ -85,7 +86,7 @@
 <canvas id="fx"></canvas>
 
 <div id="hud" class="ui"><div class="glass serif" id="mapName">—</div><div class="glass gold serif" id="gold">0 G</div></div>
-<div id="qrSmall" class="ui"><div>手機掃碼加入<br>房號 <b id="roomCode">----</b></div><img id="qrSmallImg" alt=""></div>
+<div id="qrSmall" class="ui"><div><span id="qrHint">手機掃碼加入</span><br>房號 <b id="roomCode">----</b></div><img id="qrSmallImg" alt=""></div>
 <div id="boss" class="ui"><div id="bossName" class="serif"></div><div id="bossTrack"><div id="bossBar"></div></div></div>
 <div id="party" class="ui"></div>
 <div id="skills" class="ui"></div>

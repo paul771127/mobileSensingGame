@@ -19,12 +19,13 @@ $('room').value = room;
 // ---------- 連線 ----------
 const ws = connect(onMessage, () => { $('conn').textContent = '已連線'; if (joined) sendJoin(); });
 function sendJoin() { ws.send({ type: 'join', role: 'controller', game: 'rpg', room, cid }); ws.send({ type: 'cfg', attack: atkMode }); }
-let state = null;
+let state = null, mySide = 'A';   // A = 1P（主角）、B = 2P（隊伍第二人）
 function onMessage(msg) {
   if (msg.type === 'joined') {
-    room = msg.room; joined = true;
+    room = msg.room; joined = true; mySide = msg.side || 'A';
     show(playScreen);
-    $('roomLabel').innerHTML = `房號 <b>${room}</b>`;
+    $('roomLabel').innerHTML = `房號 <b>${room}</b>　<b class="pl ${mySide === 'B' ? 'p2' : 'p1'}">${mySide === 'B' ? '2P' : '1P'}</b>`;
+    setAtkMode(atkMode);
     const u = new URL(location.href); u.searchParams.set('room', room); history.replaceState(null, '', u);
     requestWakeLock();
   } else if (msg.type === 'error') {
@@ -35,6 +36,7 @@ function onMessage(msg) {
 // ---------- 畫面鏡射 ----------
 let lastSig = '';
 function renderState(s) {
+  if (mySide === 'B') return renderP2(s);
   const ch = s.challenge, menu = s.menu, dlg = s.dialog;
   // 挑戰
   const chOn = !!ch;
@@ -73,8 +75,8 @@ function renderState(s) {
   else if (nameOn) { look = ''; sub = ''; }
   else if (dlg) { look = dlg.choices ? '' : '…'; sub = dlg.choices ? '' : '按 A 繼續（向前推也可以）'; }
   else if (menu) { look = ''; sub = ''; }
-  else if (s.encounter) { const b = s.encounter.boss; look = b ? `${b.name}` : `敵人剩 ${s.encounter.remaining}`; sub = '向前刺攻擊 · 橫揮斬 · 上抬格擋 · 喊 / 轉 / 搖 / 靜止放技能'; }
-  else if (s.enemies?.length) { sub = '附近有敵人：刺 / 揮攻擊，上抬格擋，B 瞄準'; }
+  else if (s.encounter) { const b = s.encounter.boss; look = b ? `${b.name}` : `敵人剩 ${s.encounter.remaining}`; sub = atkMode === 'button' ? 'A 攻擊（連按三連段）· B 格擋 · 點下方技能' : '向前刺攻擊 · 橫揮斬 · 上抬格擋 · 喊 / 轉 / 搖 / 靜止放技能'; }
+  else if (s.enemies?.length) { sub = atkMode === 'button' ? '附近有敵人：A 攻擊，B 格擋' : '附近有敵人：刺 / 揮攻擊，上抬格擋，B 瞄準'; }
   else if (s.titleCard) { look = s.titleCard.text; sub = s.titleCard.sub || ''; }
   if (!gestFlashing) { $('look').innerHTML = look ? `${esc(look)}<small>${esc(sub)}</small>` : `<small>${esc(sub)}</small>`; }
   // 技能 / 道具快捷鈕（世界中、沒開選單時）
@@ -92,6 +94,34 @@ function renderState(s) {
 }
 // 按鍵模式：技能鈕直接點就施放（瞄準類自動對準最近的敵人），感測動作只是另一種選擇
 function trigLabel(t) { if (atkMode !== 'button') return TRIG[t] || t; return t === 'swing' || t === 'thrust' || t === 'aim' ? '👆 點這裡' : `👆 或 ${TRIG[t] || t}`; }
+// 2P 畫面：只顯示自己角色的狀態、技能；對話 / 選單 / 劇情挑戰由 1P 操作
+let lastP2Sig = '';
+function renderP2(s) {
+  for (const id of ['chBox', 'nameBox', 'listTitle', 'list']) $(id).style.display = 'none';
+  $('micBox').style.display = 'none';
+  const P = s.p2, busy = s.menu || s.dialog || s.challenge || s.prompt || s.titleCard;
+  let look = '你是 2P', sub = '等 1P 開始遊戲';
+  if (s.phase === 'world' && P) {
+    if (!P.active) { look = '等待夥伴加入'; sub = '第二位隊友加入隊伍後，你就能操作他'; }
+    else if (busy) { look = P.name; sub = '1P 操作中（對話 / 選單 / 挑戰）'; }
+    else if (!P.alive) { look = `${P.name} 倒下了`; sub = `${Math.ceil(P.downT || 0)} 秒後站起來`; }
+    else { look = `2P · ${P.name}`; sub = atkMode === 'button' ? '傾斜走路 · A 攻擊（連按三連段）· B 格擋 · 點技能' : '傾斜走路 · 刺 / 揮攻擊 · 上抬格擋 · 點技能'; }
+  } else if (s.phase === 'gameover') { look = '全員倒下…'; sub = '等 1P 選擇'; }
+  else if (s.phase === 'ending') { look = '完'; sub = ''; }
+  if (!gestFlashing) $('look').innerHTML = `${esc(look)}<small>${esc(sub)}</small>`;
+  const quick = s.phase === 'world' && P?.active && !busy;
+  const sk = quick ? (s.skills2 || []) : [], qitems = quick ? (s.items || []) : [];
+  const qsig = `${sk.map((k) => `${k.id}|${k.ready}|${Math.ceil(k.cd)}`).join(';')}#${qitems.map((it) => `${it.id}|${it.n}`).join(';')}`;
+  if (qsig !== lastP2Sig) {
+    lastP2Sig = qsig;
+    $('quick').style.display = sk.length || qitems.length ? 'grid' : 'none';
+    $('quick').innerHTML = sk.map((k, i) => `<button class="qbtn skill ${k.ready ? '' : 'cd'}" data-skill="${i}" ${k.ready ? '' : 'disabled'}><b>${esc(k.name)}</b><small>👆 點這裡${k.cd > 0 ? ` · ${k.cd.toFixed(1)}s` : ''}</small></button>`).join('')
+      + qitems.map((it) => `<button class="qbtn item" data-item="${esc(it.id)}"><b>${esc(it.name)}</b><small>×${it.n}</small></button>`).join('');
+  }
+  const c = P?.active ? s.party?.[1] : null;
+  $('hpRow').style.display = c ? 'flex' : 'none';
+  if (c) { $('hpBar').firstElementChild.style.width = `${100 * c.hp / c.maxHp}%`; $('mpBar').firstElementChild.style.width = `${c.maxMp ? 100 * c.mp / c.maxMp : 0}%`; $('hpTxt').textContent = `${c.name} HP ${c.hp}/${c.maxHp}`; }
+}
 const TRIG = { swing: '↔ 橫揮', thrust: '→ 刺', shout: '📣 大喊', chant: '♪ 哼唱', spin: '↻ 轉圈', steady: '… 靜止', shake: '≋ 搖晃', aim: '◎ 按住 B 瞄準' };
 let lastQuick = '';
 $('quick').addEventListener('click', (e) => {
@@ -342,9 +372,12 @@ $('sens').onclick = () => { sensIdx = (sensIdx + 1) % SENS.length; $('sens').tex
 function setAtkMode(m) {
   atkMode = m; try { localStorage.setItem('rpgAtk', m); } catch {}
   $('atkMode').textContent = `操作：${m === 'button' ? '按鍵（傾斜只用來走路）' : '體感（揮 / 刺 / 舉手機）'}`;
-  $('btnA').innerHTML = `A<small>${m === 'button' ? '確定 / 調查 / 攻擊' : '確定 / 調查 / 刺'}</small>`;
+  $('btnA').innerHTML = mySide === 'B' ? `A<small>攻擊</small>` : `A<small>${m === 'button' ? '確定 / 調查 / 攻擊' : '確定 / 調查 / 刺'}</small>`;
+  $('btnB').innerHTML = mySide === 'B' ? 'B<small>格擋</small>' : 'B<small>格擋 / 按住瞄準</small>';
+  $('btnM').style.display = mySide === 'B' ? 'none' : '';
+  document.body.classList.toggle('p2', mySide === 'B');
   if (joined) ws.send({ type: 'cfg', attack: m });
-  lastQuick = '';
+  lastQuick = ''; lastP2Sig = '';
   if (state) renderState(state);
 }
 $('atkMode').onclick = () => setAtkMode(atkMode === 'button' ? 'motion' : 'button');

@@ -39,6 +39,8 @@
   #tilt i { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); left: 50%; top: 50%; transform: translate(-50%, -50%); transition: transform .05s linear; }
   #gest { font-size: 18px; font-weight: 800; min-height: 24px; color: var(--gold); }
   #pad { flex: none; display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 10px; padding: 8px 14px 10px; }
+  body.p2 #pad { grid-template-columns: 1fr 2fr; }
+  .pl { display: inline-block; padding: 1px 7px; border-radius: 8px; font-size: 12px; color: #111; } .pl.p1 { background: #ffd34d; } .pl.p2 { background: #6fc8ff; }
   .pbtn { padding: 18px 8px; font-size: 20px; font-weight: 900; border-radius: 18px; border: 0; color: #111; }
   #btnA { background: var(--gold); box-shadow: 0 6px 0 #a3831a; font-size: 26px; } #btnB { background: #ff5f6d; box-shadow: 0 6px 0 #a33642; color: #fff; } #btnM { background: #3aa0ff; box-shadow: 0 6px 0 #1f5a94; color: #fff; }
   .pbtn:active { transform: translateY(5px); box-shadow: none !important; }

@@ -38,10 +38,12 @@ export class RpgGame {
   setConnected(side, on, name, kb = false) {
     const p = this.players[side]; if (!p) return;
     p.connected = !!on; p.kb = on ? !!kb : false; if (on && name) p.name = name;
+    if (side === 'B' && !on) { if (this.world) this.world.p2 = null; this.input2 = { move: { x: 0, y: 0 }, moveEasing: false }; }
     if (on && !kb) for (const s of ['A', 'B']) if (s !== side && this.players[s].kb) { this.players[s].connected = false; this.players[s].kb = false; }
   }
   setBot() { /* 單人 RPG 沒有電腦搭檔 */ }
-  setClient(side, cid) { if (cid) { this.cid = String(cid).slice(0, 40); if (this.phase === 'title') this.openTitleMenu(); } }
+  // 存檔跟著 1P 的手機；2P 的手機不改存檔對象
+  setClient(side, cid) { if (side === 'B') return; if (cid) { this.cid = String(cid).slice(0, 40); if (this.phase === 'title') this.openTitleMenu(); } }
   hasController() { return this.players.A.connected || this.players.B.connected; }
 
   resetMatch() {
@@ -52,6 +54,7 @@ export class RpgGame {
     this.menu = null; this.dialog = null; this.dialogSeq = 0; this.titleCard = null; this.fade = null; this.prompt = null;
     this.fx = []; this.fxSeq = 0; this.logs = []; this.logSeq = 0; this.music = 'title';
     this.input = { move: { x: 0, y: 0 }, mic: { level: 0, pitch: null, at: -9 }, heading: 0, still: 1, attackMode: 'button' };
+    this.input2 = { move: { x: 0, y: 0 }, moveEasing: false };   // 2P 的手機輸入
     this.nav = { dir: null, nextAt: 0 };
     this.mapRev = 0; this.insideTriggers = new Set(); this.ending = null;
     this.combat?.onMapLoaded();
@@ -166,7 +169,7 @@ export class RpgGame {
     if (!m) throw new Error(`地圖 ${mapId} 不存在`);
     w.mapId = mapId;
     w.hero.x = x + 0.5; w.hero.y = y + 0.5; w.hero.moving = false;
-    w.trail = [];
+    w.trail = []; w.p2 = null;   // 2P 換地圖後重新出現在主角身後
     this.npcs = (m.npcs || []).map((n) => {
       const saved = w.npcState[`${mapId}:${n.id}`];
       return { def: n, id: n.id, x: saved?.x ?? n.x, y: saved?.y ?? n.y, facing: normalizeFacing(saved?.facing ?? n.facing), move: null, nextMoveAt: this.now + 1 + this.rng() * 3, emote: null };
@@ -230,7 +233,7 @@ export class RpgGame {
   inFight() { return !!this.combat.encounter; }
   updateWorld(dt) {
     const w = this.world, h = w.hero;
-    if (this.paused()) { h.moving = false; this.updateNpcs(dt, true); return; }
+    if (this.paused()) { h.moving = false; this.updateP2(dt, true); this.updateNpcs(dt, true); return; }
     const mv = this.input.move;
     const mag = Math.hypot(mv.x, mv.y);
     h.moving = false;
@@ -252,7 +255,41 @@ export class RpgGame {
         this.checkTriggers();
       }
     } else this.insideTriggersRefresh();
+    this.updateP2(dt, false);
     this.updateNpcs(dt, false);
+  }
+  // ---------- 雙人：2P 操作隊伍第二人 ----------
+  // 條件：第二支手機連著（不是鍵盤）、在地圖上、隊伍至少兩人。夥伴還沒加入時 2P 等待。
+  p2Wanted() { const w = this.world; return !!(w && this.phase === 'world' && this.players.B.connected && !this.players.B.kb && w.party.length >= 2); }
+  p2Active() { return this.p2Wanted() && !!this.world.p2; }
+  // 2P 能走的範圍：以主角為中心的橢圓（約一個畫面），走不出鏡頭
+  p2Leash(x, y) { const h = this.world.hero; return Math.hypot((x - h.x) / 6, (y - h.y) / 3.6); }
+  updateP2(dt, paused) {
+    const w = this.world;
+    if (!this.p2Wanted()) { w.p2 = null; return; }
+    if (!w.p2) { const at = this.partyPositions(true)[1]; w.p2 = { x: at.x, y: at.y, facing: at.facing || w.hero.facing, moving: false, anim: 0 }; }
+    const p = w.p2, c = w.party[1];
+    p.moving = false;
+    if (paused) return;
+    const mv = this.input2.move, mag = Math.hypot(mv.x, mv.y);
+    if (c.alive && mag > 0.08) {
+      const speed = (this.content.config.walkSpeed || 3.6) * Math.min(1, mag);
+      const vx = mv.x / mag * speed * dt, vy = mv.y / mag * speed * dt, x0 = p.x, y0 = p.y;
+      const ok = (x, y) => this.heroCanStand(x, y) && (this.p2Leash(x, y) <= 1 || this.p2Leash(x, y) < this.p2Leash(p.x, p.y));
+      if (ok(p.x + vx, p.y)) p.x += vx;
+      if (ok(p.x, p.y + vy)) p.y += vy;
+      if (!this.input2.moveEasing) p.facing = facingOf(mv.x, mv.y, p.facing);
+      const moved = Math.hypot(p.x - x0, p.y - y0);
+      if (moved > 1e-4) { p.moving = true; p.anim += moved; }
+    }
+    // 主角走遠了：把 2P 拉回畫面內；被牆擋住或差太遠就直接傳到主角身後
+    const L = this.p2Leash(p.x, p.y);
+    if (L > 1) {
+      const h = w.hero, dx = h.x - p.x, dy = h.y - p.y, d = Math.hypot(dx, dy) || 1, step = (this.content.config.walkSpeed || 3.6) * 1.2 * dt;
+      const nx = p.x + dx / d * step, ny = p.y + dy / d * step;
+      if (L < 1.8 && this.heroCanStand(nx, ny)) { p.x = nx; p.y = ny; p.moving = true; p.anim += step; p.facing = facingOf(dx, dy, p.facing); }
+      else { const at = this.partyPositions(true)[1]; p.x = at.x; p.y = at.y; }
+    }
   }
   checkPortal() {
     const m = this.map(), h = this.world.hero;
@@ -311,10 +348,11 @@ export class RpgGame {
     this.world.npcState[`${this.world.mapId}:${n.id}`] = { x: n.x, y: n.y, facing: n.facing };
   }
   emote(who, mark) { const n = this.npcs.find((x) => x.id === who); if (n) n.emote = { mark, until: this.now + 1.5 }; this.pushFx('emote', { who, mark }); }
-  partyPositions() {
+  partyPositions(ignoreP2 = false) {
     const w = this.world, out = [];
     out.push({ x: w.hero.x, y: w.hero.y, facing: w.hero.facing, moving: w.hero.moving });
     for (let i = 1; i < w.party.length; i++) {
+      if (i === 1 && !ignoreP2 && this.p2Active()) { const p = w.p2; out.push({ x: p.x, y: p.y, facing: p.facing, moving: p.moving }); continue; }
       const want = i * 0.85; let acc = 0, prev = { x: w.hero.x, y: w.hero.y }, got = null;
       for (const p of w.trail) { const d = Math.hypot(p.x - prev.x, p.y - prev.y); if (acc + d >= want) { const k = d ? (want - acc) / d : 0; got = { x: prev.x + (p.x - prev.x) * k, y: prev.y + (p.y - prev.y) * k, facing: p.facing }; break; } acc += d; prev = p; }
       if (!got) {   // 還沒有足跡（剛進地圖）：站在主角背後
@@ -585,6 +623,7 @@ export class RpgGame {
   // ---------- 輸入 ----------
   setMove(side, x, y) {
     const mx = clamp(Number(x) || 0, -1, 1), my = clamp(Number(y) || 0, -1, 1);
+    if (side === 'B') { const I = this.input2, prev = Math.hypot(I.move.x, I.move.y), mag = Math.hypot(mx, my); I.moveEasing = mag < prev - 0.02 && mag < 0.6; I.move = { x: mx, y: my }; return; }
     // 放開搖桿 / 手機回正時，兩軸不會同時歸零：傾斜量正在變小就不改朝向，停下來才不會突然轉成正面或側面
     const prev = Math.hypot(this.input.move.x, this.input.move.y), mag = Math.hypot(mx, my);
     this.input.moveEasing = mag < prev - 0.02 && mag < 0.6;
@@ -592,7 +631,8 @@ export class RpgGame {
     if (this.challenge) this.challenge.input({ type: 'move', x: mx, y: my });
   }
   // 按鍵：A = 調查 / 對話 / 確定（戰鬥中沒有東西可調查就是刺擊）；B 按住 = 瞄準技能（有的話）/ 放開施放，否則格擋；M = 選單
-  button(k, down = true) {
+  button(k, down = true, side = 'A') {
+    if (side === 'B') return this.buttonP2(k, down);
     if (!down) { if (k === 'B' && this.phase === 'world') this.combat.aimEnd(); return; }
     if (this.challenge) { this.challenge.input({ type: 'btn', k, down: true }); return; }
     if (this.fade) return;
@@ -606,6 +646,12 @@ export class RpgGame {
     else if (k === 'B') { if (!this.combat.aimStart()) this.combat.guard(); }
     else if (k === 'M') this.openMainMenu();
   }
+  // 2P：A 攻擊（連段）、B 格擋。對話、選單、調查、劇情挑戰都由 1P 操作
+  buttonP2(k, down) {
+    if (!down || this.phase !== 'world' || this.paused() || !this.p2Active()) return;
+    if (k === 'A') this.combat.attackButton('B');
+    else if (k === 'B') this.combat.guard('B');
+  }
   // 面前有 NPC / 物件可以互動嗎（向前刺的時候用來分辨「調查」還是「攻擊」）
   facingInteractable() {
     const h = this.world.hero, front = frontCells(h.x, h.y, h.facing), hc = Math.floor(h.x), hr = Math.floor(h.y);
@@ -615,7 +661,13 @@ export class RpgGame {
   // 手機設定的攻擊方式：button = 按 A 攻擊（預設）；motion = 向前推 / 側揮手機攻擊。只影響提示文字，兩種輸入都照收
   setAttackMode(mode) { this.input.attackMode = mode === 'motion' ? 'motion' : 'button'; }
   // 手勢（手機 DeviceMotion 判斷出來的）：thrust 向前刺、swing 橫揮、raise 上抬、shake 搖晃
-  gesture(kind, v = 0.6, extra = {}) {
+  gesture(kind, v = 0.6, extra = {}, side = 'A') {
+    if (side === 'B') {   // 2P 體感模式：刺 / 揮 = 普通攻擊、舉 = 格擋
+      if (this.phase !== 'world' || this.paused() || !this.p2Active()) return;
+      if (kind === 'thrust' || kind === 'swing') this.combat.attackBy(this.combat.fighter('B'), kind, v);
+      else if (kind === 'raise') this.combat.guard('B');
+      return;
+    }
     if (this.challenge) { this.challenge.input({ type: 'gest', kind, v, deg: extra.deg }); return; }
     if (this.phase !== 'world') return;
     if (kind === 'thrust' && (this.dialog || this.titleCard)) { this.button('A'); return; }
@@ -635,7 +687,13 @@ export class RpgGame {
   heading(deg) { this.input.heading = Number(deg) || 0; if (this.challenge) this.challenge.input({ type: 'head', deg: this.input.heading }); else this.combat.aimUpdate(this.input.heading); }
   still(v) { this.input.still = clamp(Number(v) ?? 1, 0, 1); if (this.challenge) this.challenge.input({ type: 'still', v: this.input.still }); }
   spin(deg) { if (this.challenge) this.challenge.input({ type: 'spin', deg: Number(deg) || 0 }); else if (this.phase === 'world' && !this.paused()) this.combat.spin(Number(deg) || 0); }
-  ui(action, index, text) {
+  ui(action, index, text, side = 'A') {
+    if (side === 'B') {   // 2P 只能放自己的技能、用道具給自己
+      if (this.phase !== 'world' || this.paused() || !this.p2Active()) return;
+      if (action === 'skill') this.combat.useSkill(Number(index) || 0, 0.7, 'B');
+      else if (action === 'item') this.useItem(String(text || index), 1);
+      return;
+    }
     switch (action) {
       case 'pick': if (this.dialog?.choices) { this.dialog.cursor = clamp(Number(index) || 0, 0, this.dialog.choices.length - 1); this.dialogAdvance(); } else this.menuPick(Number(index)); break;
       case 'cursor': this.menuCursor(Number(index)); break;
@@ -712,6 +770,8 @@ export class RpgGame {
       s.hud = { gold: w.gold, mapName: s.map.name, chapter: w.flags.chapter || 0, age: w.flags.age ?? null, playTime: Math.floor(w.playTime), steps: Math.floor(w.steps), demo: this.demo, wild: !!(m.spawns?.length) };
       const cv = this.combat.view();
       s.enemies = cv.enemies; s.projectiles = cv.projectiles; s.combat = cv.hero; s.encounter = cv.encounter; s.skills = cv.skills;
+      s.combat2 = cv.p2; s.skills2 = cv.skills2;
+      { const c2 = w.party[1]; s.p2 = { joined: this.players.B.connected && !this.players.B.kb, active: this.p2Active(), id: c2?.id || null, name: c2?.name || null, alive: c2 ? c2.alive : null, downT: c2 && !c2.alive ? r2(Math.max(0, c2.downT || 0)) : 0 }; }
       s.items = Object.entries(w.inventory).filter(([id, n]) => n > 0 && this.content.items[id] && (this.content.items[id].heal || this.content.items[id].mp)).map(([id, n]) => ({ id, n, name: this.content.items[id].name }));
     }
     return s;

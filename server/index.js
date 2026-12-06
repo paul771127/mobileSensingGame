@@ -309,16 +309,18 @@ function handleRpgMessage(ws, room, msg) {
   // 顯示端鍵盤：沒有手機時才接受
   const kbOK = isDisplay && !room.controllers.A && !room.controllers.B;
   const touch = () => { room.lastActivity = Date.now(); };
+  // 雙人：A 位置的手機 = 1P（主角，負責對話 / 選單 / 劇情挑戰 / 感測技能），B 位置 = 2P（隊伍第二人）
+  const side = isCtrl ? (ws.meta.side || 'A') : 'A', p1 = side === 'A';
   switch (msg.type) {
-    case 'move':  if (isCtrl || kbOK) game.setMove('A', msg.x, msg.y); return true;
-    case 'btn':   if (isCtrl || kbOK) { touch(); game.button(String(msg.k || 'A').toUpperCase(), msg.down !== false); } return true;
-    case 'gest':  if (isCtrl || kbOK) { touch(); game.gesture(String(msg.kind || ''), Number(msg.v), { deg: msg.deg }); } return true;
-    case 'mic':   if (isCtrl || kbOK) game.mic(msg.level, msg.pitch); return true;
-    case 'head':  if (isCtrl || kbOK) game.heading(msg.deg); return true;
-    case 'still': if (isCtrl || kbOK) game.still(msg.v); return true;
-    case 'spin':  if (isCtrl || kbOK) game.spin(msg.deg); return true;
-    case 'cfg':   if (isCtrl) game.setAttackMode(msg.attack); return true;
-    case 'ui':    if (isCtrl || kbOK) { touch(); game.ui(String(msg.action || ''), msg.index, msg.text); } return true;
+    case 'move':  if (isCtrl || kbOK) game.setMove(side, msg.x, msg.y); return true;
+    case 'btn':   if (isCtrl || kbOK) { touch(); game.button(String(msg.k || 'A').toUpperCase(), msg.down !== false, side); } return true;
+    case 'gest':  if (isCtrl || kbOK) { touch(); game.gesture(String(msg.kind || ''), Number(msg.v), { deg: msg.deg }, side); } return true;
+    case 'mic':   if ((isCtrl || kbOK) && p1) game.mic(msg.level, msg.pitch); return true;
+    case 'head':  if ((isCtrl || kbOK) && p1) game.heading(msg.deg); return true;
+    case 'still': if ((isCtrl || kbOK) && p1) game.still(msg.v); return true;
+    case 'spin':  if ((isCtrl || kbOK) && p1) game.spin(msg.deg); return true;
+    case 'cfg':   if (isCtrl && p1) game.setAttackMode(msg.attack); return true;
+    case 'ui':    if (isCtrl || kbOK) { touch(); game.ui(String(msg.action || ''), msg.index, msg.text, side); } return true;
     case 'kb': {  // 顯示端鍵盤玩家上場 / 離場（只在沒有手機時）
       if (!isDisplay || room.controllers.A || room.controllers.B) return true;
       game.setConnected('A', msg.on !== false, '鍵盤', true);

@@ -13,13 +13,15 @@ const ATTACKS = {
 const BASIC_ENEMY_MOVE = { name: '攻擊', type: 'strike', power: 1.0, onoma: 'ドカッ', fx: 'hit', defend: 'raise' };
 const COMBO_WINDOW = 0.9, ATTACK_BUFFER = 0.6;   // 按鍵連段：上一擊出手後 0.9 秒內再按算連段；冷卻中按下會記住（最多 0.6 秒，涵蓋整段冷卻）
 const IFRAMES = 0.6, GUARD_DUR = 0.7, PERFECT_GUARD = 0.25, COMPANION_DOWN = 12;
+// 玩家操作中的角色（1P = 主角、2P = 隊伍第二人）的戰鬥狀態
+const freshFighter = () => ({ attack: null, attackCd: 0, guardT: 0, guardAge: 9, hurtT: 0, charged: false, aim: null, combo: 0, comboAt: -9, buffered: null });
 
 export class Combat {
   constructor(game) {
     this.game = game; this.rng = game.rng;
     this.enemies = []; this.projectiles = []; this.respawns = []; this.seq = 0;
     this.encounter = null;
-    this.hero = { attack: null, attackCd: 0, guardT: 0, guardAge: 9, hurtT: 0, charged: false, aim: null, combo: 0, comboAt: -9, buffered: null };
+    this.hero = freshFighter(); this.p2 = freshFighter();
     this.skillCd = {}; this.compCd = {};
     this.sensor = { spinAcc: 0, spinT: 0, shakeN: 0, shakeT: 0, stillT: 0, chantT: 0, micLevel: 0, micAt: -9 };
     this.lastDangerAt = -9;
@@ -28,7 +30,7 @@ export class Combat {
   // ---------- 地圖 / 生成 ----------
   onMapLoaded() {
     this.enemies = []; this.projectiles = []; this.respawns = [];
-    this.hero.attack = null; this.hero.guardT = 0; this.hero.hurtT = 0; this.hero.aim = null;
+    for (const st of [this.hero, this.p2]) { st.attack = null; st.guardT = 0; st.hurtT = 0; st.aim = null; st.buffered = null; }
     if (this.encounter) { this.encounter = null; }
     const m = this.game.map();
     for (const sp of m?.spawns || []) if (evalCond(sp.cond, this.game)) this.spawnEnemy(sp.enemy, sp.x + 0.5, sp.y + 0.5, { spawn: sp });
@@ -95,6 +97,26 @@ export class Combat {
     return true;
   }
   heroPos() { return this.game.world.hero; }
+  // 雙人：fighter = { side, char（隊伍裡的角色）, pos（地圖座標 / 朝向）, st（戰鬥狀態）}；2P 沒上場時只有 1P
+  fighters() {
+    const g = this.game, w = g.world; if (!w) return [];
+    const out = [{ side: 'A', char: w.party[0], pos: w.hero, st: this.hero }];
+    if (g.p2Active?.()) out.push({ side: 'B', char: w.party[1], pos: w.p2, st: this.p2 });
+    return out;
+  }
+  fighter(side = 'A') { return this.fighters().find((f) => f.side === side) || null; }
+  fighterOfChar(c) { return this.fighters().find((f) => f.char === c) || null; }
+  // 敵人要打誰：活著的玩家裡最近的那個；已經鎖定的目標要近很多才換人，免得來回轉頭
+  targetFor(e) {
+    const fs = this.fighters().filter((f) => f.char.alive);
+    if (!fs.length) return this.fighters()[0];
+    const dist = (f) => Math.hypot(f.pos.x - e.x, f.pos.y - e.y);
+    let best = fs.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+    const cur = fs.find((f) => f.side === e.tgt);
+    if (cur && cur !== best && dist(cur) - dist(best) < 1.5) best = cur;
+    e.tgt = best.side;
+    return best;
+  }
   partyPositions() { return this.game.partyPositions(); }
   statOf(c, k) { const base = k === 'atk' ? c.atk * (c.atkMul || 1) : k === 'def' ? (c.defense ?? c.def) : c[k]; const b = c.buffs?.[k]; return base * (b && b.until > this.game.now ? b.mul : 1); }
   damage(attacker, target, skill, mult) {
@@ -114,12 +136,14 @@ export class Combat {
   update(dt) {
     const g = this.game;
     if (!g.world || g.phase !== 'world' || g.paused()) return;
-    const now = g.now, H = this.hero, hero = g.world.party[0];
-    // 主角計時器
-    H.attackCd = Math.max(0, H.attackCd - dt);
-    if (H.attack) { H.attack.t += dt; if (H.attack.t >= H.attack.dur) H.attack = null; }
-    if (H.buffered != null) { if (now - H.buffered > ATTACK_BUFFER) H.buffered = null; else if (H.attackCd <= 0 && !H.attack) { H.buffered = null; this.comboAttack(); } }
-    H.guardT = Math.max(0, H.guardT - dt); H.guardAge += dt; H.hurtT = Math.max(0, H.hurtT - dt);
+    const now = g.now, hero = g.world.party[0];
+    // 1P / 2P 計時器
+    for (const H of [this.hero, this.p2]) {
+      H.attackCd = Math.max(0, H.attackCd - dt);
+      if (H.attack) { H.attack.t += dt; if (H.attack.t >= H.attack.dur) H.attack = null; }
+      H.guardT = Math.max(0, H.guardT - dt); H.guardAge += dt; H.hurtT = Math.max(0, H.hurtT - dt);
+    }
+    for (const f of this.fighters()) { const H = f.st; if (H.buffered != null) { if (now - H.buffered > ATTACK_BUFFER) H.buffered = null; else if (H.attackCd <= 0 && !H.attack) { H.buffered = null; this.comboAttack(f); } } }
     for (const c of g.world.party) {
       if (c.alive) c.mp = Math.min(c.maxMp, c.mp + (g.content.config.mpRegen ?? 0.6) * dt);
       else if (c !== hero) { c.downT = (c.downT || 0) - dt; if (c.downT <= 0) { c.alive = true; c.hp = Math.max(1, Math.round(c.maxHp * 0.3)); g.pushLog(`${c.name} 站起來了`); } }
@@ -151,7 +175,7 @@ export class Combat {
   // ---------- 敵人 AI ----------
   updateEnemy(e, dt) {
     if (!e.alive) return;
-    const g = this.game, now = g.now, h = this.heroPos();
+    const g = this.game, now = g.now, tg = this.targetFor(e), h = tg.pos;
     e.hitT = Math.max(0, e.hitT - dt); e.specialCd = Math.max(0, e.specialCd - dt);
     const dx = h.x - e.x, dy = h.y - e.y, d = Math.hypot(dx, dy) || 0.001;
     const faceTo = (vx, vy) => { e.facing = facingOf(vx, vy, e.facing); };
@@ -169,14 +193,14 @@ export class Combat {
         const c = e.charge;
         const step = 11 * dt;
         const ok = this.moveEntity(e, c.dx * step, c.dy * step, e.fly, 0.3);
-        if (!c.hit && d < 0.8) { c.hit = true; this.damageHero(e, e.move, 1); }
+        if (!c.hit && d < 0.8) { c.hit = true; this.damageSide(tg.side, e, e.move, 1); }
         if (!ok || e.t > 0.55) { e.state = 'recover'; e.t = 0; e.charge = null; }
         return;
       }
       case 'recover': e.t += dt; if (e.t >= e.cooldown) { e.state = 'idle'; e.t = 0; } return;
     }
     const aggro = e.scripted ? 99 : e.aggro;
-    if (d <= aggro && g.world.party[0].alive) {
+    if (d <= aggro && tg.char.alive) {
       e.state = 'chase';
       const mv = this.pickUsableMove(e, d);
       if (mv) { e.move = mv; e.state = 'windup'; e.t = 0; e.dir = [dx / d, dy / d]; faceTo(dx, dy); if (mv.type === 'buff' || mv.type === 'summon') e.specialCd = 8; g.pushFx('telegraph', { uid: e.uid, type: mv.type }); return; }
@@ -208,7 +232,7 @@ export class Combat {
       range: sk.range ?? e.range, radius: sk.radius ?? 2.2, windup: sk.windup ?? e.windup, buff: sk.buff, summon: sk.summon, id: mv.id };
   }
   pickUsableMove(e, d) {
-    const cands = [], h = this.heroPos();
+    const cands = [], h = (this.fighter(e.tgt) || this.fighter('A')).pos;
     for (const mv of e.moves) {
       const md = this.moveDef(e, mv);
       let ok = false;
@@ -228,19 +252,19 @@ export class Combat {
     return cands[0].md;
   }
   executeMove(e) {
-    const g = this.game, md = e.move, h = this.heroPos();
+    const g = this.game, md = e.move, side = this.fighter(e.tgt) ? e.tgt : 'A', h = this.fighter(side).pos;
     const d = Math.hypot(h.x - e.x, h.y - e.y);
     e.state = 'recover'; e.t = 0;
     switch (md.type) {
       case 'strike': {
         const [fx, fy] = e.dir, dot = ((h.x - e.x) * fx + (h.y - e.y) * fy) / (d || 1);
-        if (d <= md.range + 0.45 && dot > 0.2) this.damageHero(e, md, 1); else g.pushFx('whiff', { x: e.x, y: e.y });
+        if (d <= md.range + 0.45 && dot > 0.2) this.damageSide(side, e, md, 1); else g.pushFx('whiff', { x: e.x, y: e.y });
         g.pushFx('enemyhit', { x: e.x + e.dir[0] * 0.7, y: e.y + e.dir[1] * 0.7, onoma: md.onoma, fx: md.fx });
         break;
       }
       case 'slam': {
         const pos = this.partyPositions();
-        g.world.party.forEach((c, i) => { if (!c.alive) return; const cd = Math.hypot(pos[i].x - e.x, pos[i].y - e.y); if (cd <= md.radius) { if (i === 0) this.damageHero(e, md, 1); else this.damageCompanion(c, pos[i], e, md); } });
+        g.world.party.forEach((c, i) => { if (!c.alive) return; const cd = Math.hypot(pos[i].x - e.x, pos[i].y - e.y); if (cd <= md.radius) { const f = this.fighterOfChar(c); if (f) this.damageSide(f.side, e, md, 1); else this.damageCompanion(c, pos[i], e, md); } });
         g.pushFx('slam', { x: e.x, y: e.y, radius: md.radius, onoma: md.onoma, fx: md.fx });
         break;
       }
@@ -250,8 +274,10 @@ export class Combat {
       case 'summon': { const ids = md.summon || ['slime']; ids.forEach((id, i) => { const p = this.findSpawnSpot(e.x, e.y, ['left', 'right', 'up', 'down'][i % 4], 1.4, i); const m = this.spawnEnemy(id, p.x, p.y, { scripted: e.scripted, encounterId: e.encounterId }); if (m) { m.summonedBy = e.uid; m.state = 'chase'; if (this.encounter && m.encounterId === this.encounter.id) this.encounter.uids.push(m.uid); } }); g.pushFx('summon', { x: e.x, y: e.y, onoma: md.onoma }); g.pushLog(`${e.name} 召喚了手下！`); break; }
     }
   }
-  damageHero(e, md, mult) {
-    const g = this.game, hero = g.world.party[0], H = this.hero, h = this.heroPos();
+  damageHero(e, md, mult) { return this.damageSide('A', e, md, mult); }
+  damageSide(side, e, md, mult) {
+    const g = this.game, f = this.fighter(side); if (!f) return;
+    const hero = f.char, H = f.st, h = f.pos;
     if (!hero.alive || H.hurtT > 0) return;
     let m = mult;
     let guarded = false, perfect = false;
@@ -261,11 +287,15 @@ export class Combat {
       hero.hp = Math.max(0, hero.hp - dmg); H.hurtT = IFRAMES;
       const dx = h.x - e.x, dy = h.y - e.y, d = Math.hypot(dx, dy) || 1;
       if (g.heroCanStand(h.x + dx / d * 0.4, h.y + dy / d * 0.4)) { h.x += dx / d * 0.4; h.y += dy / d * 0.4; }
-      g.pushFx('dmg', { x: h.x, y: h.y, dmg, target: 'hero', guarded, onoma: guarded ? 'ガキン' : md.onoma });
-      g.pushLog(`${guarded ? '格擋！' : ''}受到 ${dmg} 傷害`);
-      if (hero.hp <= 0) { hero.alive = false; g.heroDown(); }
+      g.pushFx('dmg', { x: h.x, y: h.y, dmg, target: side === 'A' ? 'hero' : 'party', guarded, onoma: guarded ? 'ガキン' : md.onoma });
+      g.pushLog(`${side === 'B' ? `${hero.name} ` : ''}${guarded ? '格擋！' : ''}受到 ${dmg} 傷害`);
+      if (hero.hp <= 0) {
+        hero.alive = false;
+        if (side === 'A') g.heroDown();
+        else { hero.downT = COMPANION_DOWN; H.attack = null; H.buffered = null; g.pushLog(`${hero.name} 倒下了…${COMPANION_DOWN} 秒後會站起來`); }
+      }
     } else {
-      g.pushFx('guard', { x: h.x, y: h.y, perfect });
+      g.pushFx('guard', { x: h.x, y: h.y, perfect, side });
       g.pushLog(perfect ? '完美格擋！' : '格擋成功');
       if (perfect) { e.state = 'stagger'; e.t = 0; e.hitT = 0.4; }
     }
@@ -280,26 +310,28 @@ export class Combat {
 
   // ---------- 投射物 ----------
   updateProjectiles(dt) {
-    const g = this.game, h = this.heroPos();
+    const g = this.game;
     for (const p of this.projectiles) {
       const step = p.speed * dt; p.x += p.dx * step; p.y += p.dy * step; p.dist += step;
       if (p.dist > p.range || !this.walkable(p.x, p.y, true)) { p.dead = true; g.pushFx('whiff', { x: p.x, y: p.y }); continue; }
-      if (p.owner === 'enemy') { if (Math.hypot(h.x - p.x, h.y - p.y) < 0.5) { this.damageHero(p.src, p.md, 1); p.dead = true; } }
+      if (p.owner === 'enemy') { const f = this.fighters().find((f) => f.char.alive && Math.hypot(f.pos.x - p.x, f.pos.y - p.y) < 0.5); if (f) { this.damageSide(f.side, p.src, p.md, 1); p.dead = true; } }
       else { const e = this.nearestEnemy(p.x, p.y, 0.55 * 1.2); if (e) { this.hitEnemy(e, this.damage(p.src, e, p.skill, p.mult), p.crit, p.src, p.skill); p.dead = true; } }
     }
     this.projectiles = this.projectiles.filter((p) => !p.dead);
   }
 
   // ---------- 玩家攻擊 / 格擋 / 技能 ----------
-  heroAttack(kind, v = 0.6) {
-    const g = this.game, H = this.hero, h = this.heroPos(), hero = g.world.party[0];
+  heroAttack(kind, v = 0.6) { return this.attackBy(this.fighter('A'), kind, v); }
+  attackBy(f, kind, v = 0.6) {
+    if (!f) return false;
+    const g = this.game, H = f.st, h = f.pos, hero = f.char;
     if (!hero.alive || H.attackCd > 0 || H.attack) return false;
     const A = ATTACKS[kind] || ATTACKS.thrust;
     // 瞄準輔助：附近有敵人就轉向最近的那隻
     const near = this.nearestEnemy(h.x, h.y, 1.8);
     let fx, fy;
     if (near) { fx = near.x - h.x; fy = near.y - h.y; const L = Math.hypot(fx, fy) || 1; fx /= L; fy /= L; h.facing = facingOf(fx, fy, h.facing); }
-    else [fx, fy] = this.heroFacingVec();
+    else [fx, fy] = DIRV[h.facing] || [0, 1];
     H.attack = { kind, t: 0, dur: A.dur, dx: fx, dy: fy, range: A.range, angle: A.angle };
     H.attackCd = A.cd;
     let mult = (0.7 + 0.6 * Math.min(1, v)) * A.power * (H.charged ? 2 : 1);
@@ -307,8 +339,8 @@ export class Combat {
     if (v >= 0.85) mult *= 1.4;
     H.charged = false;
     const hits = this.enemiesInCone(h.x, h.y, fx, fy, A.range, A.angle);
-    for (const e of hits) this.hitEnemy(e, this.damage(hero, e, { kind: 'phys', power: 1 }, mult), crit, hero, { fx: A.fx, onoma: A.onoma });
-    g.pushFx('swipe', { x: h.x, y: h.y, dx: fx, dy: fy, kind, hit: hits.length > 0, crit });
+    for (const e of hits) this.hitEnemy(e, this.damage(hero, e, { kind: 'phys', power: 1 }, mult), crit, h, { fx: A.fx, onoma: A.onoma });
+    g.pushFx('swipe', { x: h.x, y: h.y, dx: fx, dy: fy, kind, hit: hits.length > 0, crit, side: f.side });
     if (!hits.length) g.pushFx('whiff', { x: h.x + fx, y: h.y + fy });
     return true;
   }
@@ -356,22 +388,25 @@ export class Combat {
     for (const u of ups) g.pushLog(`${u.name} 升到 ${u.lv} 級！${u.learned.length ? `學會了 ${u.learned.join('、')}` : ''}`);
     if (e.spawn && !e.scripted) this.respawns.push({ spawn: e.spawn, at: g.now + (e.spawn.respawn ?? 30) });
   }
-  guard() {
-    const H = this.hero; if (!this.game.world.party[0].alive) return;
+  guard(side = 'A') {
+    const f = this.fighter(side); if (!f || !f.char.alive) return;
+    const H = f.st;
     if (H.guardT > 0 && H.guardAge < 0.3) return;
-    H.guardT = GUARD_DUR; H.guardAge = 0; this.game.pushFx('guardup', { x: this.heroPos().x, y: this.heroPos().y });
+    H.guardT = GUARD_DUR; H.guardAge = 0; this.game.pushFx('guardup', { x: f.pos.x, y: f.pos.y, side });
   }
   // 按鍵攻擊（A）：連按 = 刺 → 刺 → 橫掃（第三下範圍大、必定會心，可打斷敵人蓄力）。
   // 不會觸發「揮 / 刺」類技能，技能另用手機技能鈕或對應的感測動作。
-  attackButton() {
-    const H = this.hero;
+  attackButton(side = 'A') {
+    const f = this.fighter(side); if (!f || !f.char.alive) return false;
+    const H = f.st;
     if (H.attackCd > 0 || H.attack) { H.buffered = this.game.now; return true; }
-    return this.comboAttack();
+    return this.comboAttack(f);
   }
-  comboAttack() {
-    const H = this.hero, now = this.game.now;
+  comboAttack(f = this.fighter('A')) {
+    if (!f) return false;
+    const H = f.st, now = this.game.now;
     const step = now - H.comboAt <= COMBO_WINDOW ? (H.combo % 3) + 1 : 1;
-    const ok = step === 3 ? this.heroAttack('swing', 0.9) : this.heroAttack('thrust', 0.6);
+    const ok = step === 3 ? this.attackBy(f, 'swing', 0.9) : this.attackBy(f, 'thrust', 0.6);
     if (ok) { H.combo = step; H.comboAt = now; }
     return ok;
   }
@@ -392,7 +427,7 @@ export class Combat {
     const useDir = near ? [(near.x - h.x), (near.y - h.y)] : dir;
     return this.castSkill(this.game.world.party[0], h, this.game.content.skills[a.skill], power, useDir);
   }
-  heroSkills() { const hero = this.game.world.party[0]; return hero.skills.map((id) => ({ id, ...this.game.content.skills[id] })).filter((s) => s.name); }
+  heroSkills(side = 'A') { const f = this.fighter(side); if (!f) return []; return f.char.skills.map((id) => ({ id, ...this.game.content.skills[id] })).filter((s) => s.name); }
   triggerSkill(trigger, power, dir = null) {
     const hero = this.game.world.party[0]; if (!hero.alive) return false;
     for (const sk of this.heroSkills()) {
@@ -402,26 +437,27 @@ export class Combat {
     }
     return false;
   }
-  useSkill(index, power = 0.7) {
-    const sk = this.heroSkills()[index]; if (!sk) return false;
-    const hero = this.game.world.party[0];
-    if (sk.trigger === 'shake') { this.hero.charged = true; this.game.pushFx('charged', {}); return true; }
-    if (sk.trigger === 'aim') { const near = this.nearestEnemy(this.heroPos().x, this.heroPos().y, 8); const h = this.heroPos(); return this.castSkill(hero, h, sk, power, near ? [near.x - h.x, near.y - h.y] : this.heroFacingVec()); }
-    return this.castSkill(hero, this.heroPos(), sk, power, null);
+  useSkill(index, power = 0.7, side = 'A') {
+    const f = this.fighter(side); if (!f) return false;
+    const sk = this.heroSkills(side)[index]; if (!sk) return false;
+    const hero = f.char, h = f.pos;
+    if (sk.trigger === 'shake') { f.st.charged = true; this.game.pushFx('charged', { x: h.x, y: h.y }); return true; }
+    if (sk.trigger === 'aim') { const near = this.nearestEnemy(h.x, h.y, 8); return this.castSkill(hero, h, sk, power, near ? [near.x - h.x, near.y - h.y] : DIRV[h.facing] || [0, 1]); }
+    return this.castSkill(hero, h, sk, power, null);
   }
   castSkill(caster, pos, sk, power, dir) {
     const g = this.game, key = `${caster.id}:${sk.id}`;
     if (!sk || !caster.alive) return false;
     if ((this.skillCd[key] || 0) > 0) return false;
-    if (caster.mp < (sk.mp || 0)) { if (caster === g.world.party[0]) { g.pushFx('nomp', {}); g.pushLog('魔力不夠！'); } return false; }
+    const cf = this.fighterOfChar(caster);
+    if (caster.mp < (sk.mp || 0)) { if (cf) { g.pushFx('nomp', { side: cf.side }); g.pushLog(`${cf.side === 'B' ? `${caster.name}：` : ''}魔力不夠！`); } return false; }
     caster.mp -= sk.mp || 0;
     this.skillCd[key] = sk.cooldown ?? 1.5;
     const mult = 0.6 + 0.8 * Math.min(1, power), crit = power >= 0.85;
-    let [fx, fy] = dir || (caster === g.world.party[0] ? this.heroFacingVec() : [0, -1]);
+    let [fx, fy] = dir || (cf ? DIRV[cf.pos.facing] || [0, 1] : [0, -1]);
     const L = Math.hypot(fx, fy) || 1; fx /= L; fy /= L;
     const shape = sk.shape || (sk.target === 'enemies' ? 'circle' : sk.target === 'enemy' ? 'cone' : sk.target);
-    const isHero = caster === g.world.party[0];
-    if (isHero) { this.hero.attack = { kind: sk.trigger || 'skill', t: 0, dur: 0.4, dx: fx, dy: fy, range: sk.range || 1.4, angle: sk.angle || 120, skill: sk.name }; this.hero.attackCd = Math.max(this.hero.attackCd, 0.3); }
+    if (cf) { cf.st.attack = { kind: sk.trigger || 'skill', t: 0, dur: 0.4, dx: fx, dy: fy, range: sk.range || 1.4, angle: sk.angle || 120, skill: sk.name }; cf.st.attackCd = Math.max(cf.st.attackCd, 0.3); }
     g.pushLog(`${caster.name} 使出 ${sk.name}！`);
     if (sk.kind === 'phys' || sk.kind === 'mag') {
       if (shape === 'projectile') { this.projectiles.push({ id: ++this.seq, x: pos.x, y: pos.y, dx: fx, dy: fy, speed: sk.speed || 7, range: sk.range || 7, dist: 0, owner: 'party', src: caster, skill: sk, mult: mult * (crit ? 1.35 : 1), crit, kind: sk.fx || 'fire' }); }
@@ -446,7 +482,7 @@ export class Combat {
   updateCompanions(dt) {
     const g = this.game, party = g.world.party, pos = this.partyPositions(), hero = party[0];
     for (let i = 1; i < party.length; i++) {
-      const c = party[i]; if (!c.alive) continue;
+      const c = party[i]; if (!c.alive || this.fighterOfChar(c)) continue;   // 2P 操作中的角色不用 AI
       const p = pos[i];
       this.compCd[c.id] = Math.max(0, (this.compCd[c.id] || 0) - dt);
       if (this.compCd[c.id] > 0) continue;
@@ -464,6 +500,11 @@ export class Combat {
   }
 
   // ---------- 快照 ----------
+  skillView(side) {
+    const f = this.fighter(side); if (!f) return [];
+    const c = f.char;
+    return this.heroSkills(side).map((s) => ({ id: s.id, name: s.name, trigger: s.trigger, mp: s.mp || 0, cd: r2(this.skillCd[`${c.id}:${s.id}`] || 0), ready: (this.skillCd[`${c.id}:${s.id}`] || 0) <= 0 && c.mp >= (s.mp || 0) && c.alive, desc: s.desc || '' }));
+  }
   view() {
     const g = this.game, H = this.hero, hero = g.world.party[0];
     const enc = this.encounter, boss = enc?.boss ? this.enemies.find((e) => e.uid === enc.boss) : null;
@@ -475,7 +516,9 @@ export class Combat {
       hero: { attack: H.attack ? { kind: H.attack.kind, t: r2(H.attack.t), dur: H.attack.dur, dx: r2(H.attack.dx), dy: r2(H.attack.dy), range: H.attack.range, angle: H.attack.angle, skill: H.attack.skill || null } : null,
         guard: H.guardT > 0, hurt: H.hurtT > 0, charged: H.charged, aim: H.aim ? { deg: r2(H.aim.deg) } : null },
       encounter: enc ? { boss: boss ? { name: boss.name, hp: boss.hp, maxHp: boss.maxHp } : null, remaining: this.enemies.filter((e) => e.alive && e.encounterId === enc.id).length } : null,
-      skills: this.heroSkills().map((s) => ({ id: s.id, name: s.name, trigger: s.trigger, mp: s.mp || 0, cd: r2(this.skillCd[`${hero.id}:${s.id}`] || 0), ready: (this.skillCd[`${hero.id}:${s.id}`] || 0) <= 0 && hero.mp >= (s.mp || 0), desc: s.desc || '' })),
+      skills: this.skillView('A'),
+      p2: (() => { const f = this.fighter('B'); if (!f) return null; const P = f.st; return { attack: P.attack ? { kind: P.attack.kind, t: r2(P.attack.t), dur: P.attack.dur, dx: r2(P.attack.dx), dy: r2(P.attack.dy), range: P.attack.range, angle: P.attack.angle, skill: P.attack.skill || null } : null, guard: P.guardT > 0, hurt: P.hurtT > 0, charged: P.charged }; })(),
+      skills2: this.skillView('B'),
     };
   }
 }
