@@ -90,7 +90,8 @@ function renderState(s) {
   $('hpRow').style.display = quick && s.party?.length ? 'flex' : 'none';
   if (quick && s.party?.length) { const h = s.party[0]; $('hpBar').firstElementChild.style.width = `${100 * h.hp / h.maxHp}%`; $('mpBar').firstElementChild.style.width = `${h.maxMp ? 100 * h.mp / h.maxMp : 0}%`; $('hpTxt').textContent = `HP ${h.hp}/${h.maxHp}`; }
 }
-function trigLabel(t) { return atkMode === 'button' && (t === 'swing' || t === 'thrust') ? '👆 點這裡' : TRIG[t] || t; }
+// 按鍵模式：技能鈕直接點就施放（瞄準類自動對準最近的敵人），感測動作只是另一種選擇
+function trigLabel(t) { if (atkMode !== 'button') return TRIG[t] || t; return t === 'swing' || t === 'thrust' || t === 'aim' ? '👆 點這裡' : `👆 或 ${TRIG[t] || t}`; }
 const TRIG = { swing: '↔ 橫揮', thrust: '→ 刺', shout: '📣 大喊', chant: '♪ 哼唱', spin: '↻ 轉圈', steady: '… 靜止', shake: '≋ 搖晃', aim: '◎ 按住 B 瞄準' };
 let lastQuick = '';
 $('quick').addEventListener('click', (e) => {
@@ -272,8 +273,8 @@ function classify(now, th) {
   else if (Math.abs(lat) > 1.1 * Math.abs(up) && Math.abs(lat) > 1.2 * Math.abs(fwd)) kind = 'swing';
   lastClass = `${kind || '-'} up ${up.toFixed(0)} fwd ${fwd.toFixed(0)} lat ${lat.toFixed(0)}`;
   if (!kind) return;
-  // 按鍵攻擊模式：刺 / 揮手勢不送（劇情挑戰中照送，兩種都能過）
-  if (atkMode === 'button' && (kind === 'thrust' || kind === 'swing') && !state?.challenge) return;
+  // 按鍵模式：手機只拿來傾斜走路，刺 / 揮 / 舉（格擋）都不送，改按 A / B（劇情挑戰中照送，兩種都能過）
+  if (atkMode === 'button' && !state?.challenge) return;
   lastGestureAt = now;
   const v = clamp((peak - th) / (th * 2.2), 0, 1);
   ws.send({ type: 'gest', kind, v: +v.toFixed(2) });
@@ -337,7 +338,7 @@ function buzz(p) { if (vibrate && navigator.vibrate) navigator.vibrate(p); }
 $('sens').onclick = () => { sensIdx = (sensIdx + 1) % SENS.length; $('sens').textContent = `手勢靈敏度：${SENS[sensIdx].label}`; };
 function setAtkMode(m) {
   atkMode = m; try { localStorage.setItem('rpgAtk', m); } catch {}
-  $('atkMode').textContent = `攻擊：${m === 'button' ? '按 A 鍵' : '揮動手機'}`;
+  $('atkMode').textContent = `操作：${m === 'button' ? '按鍵（傾斜只用來走路）' : '體感（揮 / 刺 / 舉手機）'}`;
   $('btnA').innerHTML = `A<small>${m === 'button' ? '確定 / 調查 / 攻擊' : '確定 / 調查 / 刺'}</small>`;
   if (joined) ws.send({ type: 'cfg', attack: m });
   lastQuick = '';
