@@ -6,7 +6,7 @@ const TICK_HZ = 60;
 const SEND_HZ = 30;
 
 export function createEmberHub({ newCode, send, info }) {
-  const rooms = new Map(); // code -> { code, sim, clients:Set<ws>, seats:Map<cid,{journey,race,job}>, last }
+  const rooms = new Map(); // code -> { code, sim, clients:Set<ws>, seats:Map<cid, sim.seat()：該趟的種族、職業、等級與強化>, last }
   let nextId = 1;
 
   function roster(room) {
@@ -25,7 +25,7 @@ export function createEmberHub({ newCode, send, info }) {
     room.clients.delete(ws);
     const p = room.sim.players.get(m.id);
     // 記下這趟抽到的組合，同一裝置重新連線時沿用
-    if (p && m.cid && p.race >= 0) room.seats.set(m.cid, { journey: room.sim.journey, race: p.race, job: p.job });
+    if (p && m.cid && p.race >= 0) room.seats.set(m.cid, room.sim.seat(p));
     room.sim.removePlayer(m.id);
     room.last = Date.now();
     broadcast(room, { type: 'ember_roster', players: roster(room) });
@@ -64,6 +64,7 @@ export function createEmberHub({ newCode, send, info }) {
       const sim = room.sim;
       if (msg.cmd === 'start' && (sim.phase === 'lobby' || sim.phase === 'victory' || sim.phase === 'defeat')) { room.seats.clear(); sim.startJourney(); }
       else if (msg.cmd === 'retry') sim.retry();
+      else if (msg.cmd === 'pick') sim.choose(m.id, Number(msg.idx)); // 只能替自己選強化
     } else if (msg.type === 'ember_leave') leave(ws);
     return true;
   }

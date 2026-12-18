@@ -1,7 +1,7 @@
 // 《燼之旅》遊玩入口：渲染、輸入、介面與連線。玩法規則全在 sim.js，這裡只把狀態畫出來。
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
-import { EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, LANTERNS, ENEMY, MAX_PLAYERS } from './sim.js'
+import { EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, LANTERNS, ENEMY, MAX_PLAYERS, WORLDS, UPGRADES } from './sim.js'
 
 const { T, V } = kit
 const { PI, sin, cos, min, max, abs, hypot } = Math
@@ -12,7 +12,7 @@ const SLOT_COLORS = [0x59c8ff, 0xffd34d, 0x7dff9a, 0xff8ad1]
 const css = (hex) => '#' + hex.toString(16).padStart(6, '0')
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
-// ---------- 場景：沿用畫廊的燈光、夕楓城與斜上方鏡頭 ----------
+// ---------- 場景：沿用畫廊的燈光、各境場景與斜上方鏡頭 ----------
 const scene = new T.Scene()
 const camera = new T.PerspectiveCamera(34, 1, 0.1, 85)
 const renderer = new T.WebGLRenderer({ antialias: true })
@@ -33,16 +33,41 @@ function resize() {
 addEventListener('resize', resize)
 resize()
 const { sun } = kit.lightRig(scene)
-const env = kit.environment(scene, 0, { splitLanterns: true })
-scene.background = new T.Color(env.sky)
-scene.fog = new T.FogExp2(env.sky, 0.028)
-sun.color.set(env.sunColor)
-// 石燈籠上半部：各自持有材質，遮住旅人時淡出；底座與陰影留在合批內不受影響
-const lanternTops = env.tops.map((g, i) => {
-  const mats = []
-  g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; mats.push(o.material) } })
-  return { g, mats, x: LANTERNS[i][0], z: LANTERNS[i][1], a: 1 }
-})
+// 各境場景：沿用 kit 的主題配色重建庭院；換境時整組換掉
+let env = null, realmShown = -1, lanternTops = []
+const bambooMat = new T.MeshStandardMaterial({ color: 0x5f9a4a, roughness: 0.8 }), bambooLeaf = new T.MeshStandardMaterial({ color: 0x2f6b3c, roughness: 0.9 })
+function setRealm(i) {
+  if (i === realmShown) return
+  realmShown = i
+  if (env) { env.world.traverse((o) => { if (o.isMesh) o.geometry.dispose() }); env.world.removeFromParent() }
+  env = kit.environment(scene, i, { splitLanterns: true })
+  scene.background = new T.Color(env.sky)
+  scene.fog = new T.FogExp2(env.sky, 0.028)
+  sun.color.set(env.sunColor)
+  // 石燈籠上半部：各自持有材質，遮住旅人時淡出；底座與陰影留在合批內不受影響
+  lanternTops = env.tops.map((g, k) => {
+    const mats = []
+    g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; mats.push(o.material) } })
+    return { g, mats, x: LANTERNS[k][0], z: LANTERNS[k][1], a: 1 }
+  })
+  // 幽竹祠的竹叢：程式暫代的竹竿與葉簇，位置與碰撞半徑取自 sim.js，待 Codex 製作正式模型
+  let n = 0
+  for (const o of WORLDS[i].obstacles) {
+    if (o.tag !== 'bamboo') continue
+    for (let k = 0; k < 7; k++) {
+      const a = k * 2.4 + n, d = k ? o.r * (0.35 + 0.5 * ((k * 37 + n * 11) % 10) / 10) : 0, h = 1.5 + ((k * 53 + n * 7) % 10) * 0.08 // 壓低高度，免得擋住後方的旅人
+      const stalk = new T.Mesh(new T.CylinderGeometry(0.045, 0.06, h, 6), bambooMat)
+      stalk.position.set(o.x + sin(a) * d, h / 2, o.z + cos(a) * d); stalk.rotation.set(0.05 * sin(a * 3), 0, 0.05 * cos(a * 2)); stalk.castShadow = true
+      const leaf = new T.Mesh(new T.ConeGeometry(0.24, 0.7, 6), bambooLeaf)
+      leaf.position.set(stalk.position.x, h + 0.2, stalk.position.z); leaf.castShadow = true
+      env.world.add(stalk, leaf)
+    }
+    const base = new T.Mesh(new T.CircleGeometry(o.r, 20).rotateX(-PI / 2), new T.MeshBasicMaterial({ color: 0x1d3b2a, transparent: true, opacity: 0.45, depthWrite: false }))
+    base.position.set(o.x, 0.012, o.z); env.world.add(base)
+    n++
+  }
+}
+setRealm(0)
 const motes = Array.from({ length: 48 }, () => kit.mesh(scene, new T.OctahedronGeometry(0.043), kit.gold))
 
 // ---------- 旅人與敵人的模型 ----------
@@ -64,17 +89,22 @@ function heroView(p) {
   return v
 }
 function dropHero(v) { kit.disposeHero(v.hero); v.ring.material.dispose(); v.ring.removeFromParent() }
-const TINT = { imp: [0xff6a3d, 0.38], lamp: [0xffb43a, 0.55], guard: [0x140a26, 0.45] }
-// 落楓劍聖暫用人族劍士的模型換色放大，待 Codex 交付正式首領
-const BOSS_LOOK = { hair: 0xf1ece2, skin: 0xe9c9b0, cloth: 0x5a1220, trim: 0xffb629 }
+const TINT = { imp: [0xff6a3d, 0.38], lamp: [0xffb43a, 0.55], guard: [0x140a26, 0.45], ninja: [0x16302a, 0.7], sprout: [0xa5c95a, 0.6], tenguGuard: [0x1f6b4a, 0.6] }
+// 首領暫用旅人模型換色放大，待 Codex 交付正式首領：落楓劍聖＝人族劍士，青竹天狗＝龍裔槍騎士
+const BOSS_LOOK = {
+  saint: { race: 0, job: 0, look: { hair: 0xf1ece2, skin: 0xe9c9b0, cloth: 0x5a1220, trim: 0xffb629 } },
+  tengu: { race: 3, job: 3, look: { hair: 0x1d2b24, skin: 0xc8452f, cloth: 0x1f5b43, trim: 0xd8e86a } },
+}
+const P2_NAME = { saint: '落楓亂舞', tengu: '竹嵐' }
 function foeView(e) {
   let v = foes.get(e.id)
   if (v) return v
   const def = ENEMY[e.type]
   if (def.boss) {
-    const hero = kit.buildHero(scene, 0, 0, BOSS_LOOK)
+    const B = BOSS_LOOK[e.type] || BOSS_LOOK.saint
+    const hero = kit.buildHero(scene, B.race, B.job, B.look)
     hero.root.scale.setScalar(def.scale)
-    v = { boss: true, hero, x: e.x, z: e.z, yaw: e.yaw, swing: -1, step: 0, gait: 0, state: e.state, from: null, mix: 1 }
+    v = { boss: true, hero, contact: kit.swingContact[B.job], air: 0, x: e.x, z: e.z, yaw: e.yaw, swing: -1, step: 0, gait: 0, state: e.state, from: null, mix: 1 }
   } else {
     const sp = kit.spirit(scene)
     const mats = []
@@ -233,7 +263,7 @@ function localInputs(seats, pads) {
 
 // ---------- 模式：本機模擬或連線 ----------
 let sim = null, ws = null, state = null, stateAt = 0, myId = null, lastSent = '', sentAt = 0
-const playing = () => !!state && ['intro', 'fight', 'clear'].includes(state.phase)
+const playing = () => !!state && ['intro', 'fight', 'clear', 'levelup'].includes(state.phase)
 const show = (id, on) => $(id).classList.toggle('on', on)
 function startLocal(kind) {
   mode = kind
@@ -277,7 +307,7 @@ function leaveToMenu(text = '') {
   for (const v of foes.values()) dropFoe(v); foes.clear()
   for (const m of shots.values()) m.removeFromParent(); shots.clear()
   for (const v of decals.values()) { v.g.removeFromParent(); v.geo.dispose() } decals.clear()
-  show('menu', true); show('lobby', false); show('end', false)
+  show('menu', true); show('lobby', false); show('end', false); show('levelup', false); pickKey = ''; setRealm(0)
   $('menuMsg').textContent = text
   $('cards').innerHTML = ''; $('stage').innerHTML = ''; $('boss').style.display = 'none'; $('banner').classList.remove('on'); $('net').textContent = ''
   history.replaceState(null, '', location.pathname)
@@ -286,6 +316,15 @@ function command(cmd) {
   if (mode === 'net') ws && ws.send(JSON.stringify({ type: 'ember_cmd', cmd }))
   else if (sim) cmd === 'retry' ? sim.retry() : sim.startJourney()
 }
+// 點選強化：本機直接選，連線交給伺服器
+function pick(id, idx) {
+  if (mode === 'net') { if (id === myId && ws) ws.send(JSON.stringify({ type: 'ember_cmd', cmd: 'pick', idx })) }
+  else if (sim) sim.choose(id, idx)
+}
+$('levelup').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pick]')
+  if (b) pick(b.dataset.id, Number(b.dataset.pick))
+})
 $('solo').onclick = () => startLocal('solo')
 $('local').onclick = () => startLocal('duo')
 $('host').onclick = () => connect('')
@@ -303,7 +342,8 @@ $('fresh').onclick = () => command('start')
 }
 
 // ---------- 介面 ----------
-let hudKey = '', bannerUntil = 0, phaseSeen = ''
+let hudKey = '', bannerUntil = 0, phaseSeen = '', pickKey = ''
+const UP_ORDER = Object.keys(UPGRADES)
 function banner(html, sec) { $('banner').innerHTML = html; $('banner').classList.add('on'); bannerUntil = performance.now() + sec * 1000 }
 function rollCards() {
   return '<div class="rolls">' + state.players.map((p) => `<div style="--c:${css(SLOT_COLORS[p.slot % 4])}"><b>${RACES[p.race]}・${JOBS[p.job]}</b><span>${esc(p.name)}</span></div>`).join('') + '</div>'
@@ -314,10 +354,10 @@ function onState() {
     if (e.k === 'hit') {
       const foe = e.who === 'e'
       spark(e.x, foe ? 1.0 : 1.2, e.z, e.big ? 1.5 : 1)
-      floatText(e.x, 1.7, e.z, String(e.dmg), foe ? (e.big ? '#ffe28a' : '#ffffff') : '#ff6b55', e.big ? 1.35 : 1)
+      floatText(e.x, 1.7, e.z, e.crit ? `會心 ${e.dmg}` : String(e.dmg), foe ? (e.big ? '#ffe28a' : '#ffffff') : '#ff6b55', e.big ? 1.35 : 1)
       if (!foe) shake = max(shake, e.big ? 0.22 : 0.1)
       else { const v = foes.get(e.id); if (v) v.react = 1 }
-    } else if (e.k === 'die') puff(e.x, e.z, e.type === 'lamp' ? 0xffb43a : 0x8a66b8, e.type === 'saint' ? 40 : 12)
+    } else if (e.k === 'die') puff(e.x, e.z, e.type === 'lamp' ? 0xffb43a : e.type === 'sprout' || e.type === 'tengu' ? 0x9fd06a : 0x8a66b8, ENEMY[e.type].boss ? 40 : 12)
     else if (e.k === 'slam') { shock(e.x, e.z, e.r, e.foe ? 0xff5a3c : 0xfff7bb); if (!e.foe) shake = max(shake, 0.12) }
     else if (e.k === 'slash') { shock(e.x, e.z, e.r, 0xff5a3c); const v = foes.get(e.id); if (v && !v.boss) v.spin = 1 }
     else if (e.k === 'burst') { shock(e.x, e.z, 1.1, 0x84ffff); spark(e.x, 1, e.z, 1.2) }
@@ -327,40 +367,69 @@ function onState() {
     else if (e.k === 'buff' && e.x != null) floatText(e.x, 2.1, e.z, e.what === 'heal' ? '連擊回氣 +6' : '龍鱗護盾', e.what === 'heal' ? '#7fe07a' : '#7ce6ff', 1.05)
     else if (e.k === 'revive') floatText(e.x, 2.1, e.z, '重新站起', '#7fe07a', 1.1)
     else if (e.k === 'roar') { shock(e.x, e.z, 3.6, 0xff5a3c); shake = max(shake, 0.3) }
-    else if (e.k === 'phase') banner('<h2><small>落楓劍聖</small>落楓亂舞</h2><p>劍聖召來角靈，並開始在腳下落下葉刃——看到紅圈就離開</p>', 2.6)
+    else if (e.k === 'cut') { const v = foes.get(e.id); if (v && !v.boss) v.spin = 1; spark(e.x + sin(e.yaw) * 1.6, 1, e.z + cos(e.yaw) * 1.6, 1.4) }
+    else if (e.k === 'level') { floatText(e.x, 2.4, e.z, `升級 Lv.${e.level}`, '#ffe28a', 1.25); shock(e.x, e.z, 1.2, 0xffe28a) }
+    else if (e.k === 'realm') setRealm(e.index)
+    else if (e.k === 'phase') banner(e.type === 'tengu'
+      ? '<h2><small>青竹天狗</small>竹嵐</h2><p>天狗召來竹影忍，直線斬變成五連，腳下還會有竹筍破土——看到紅圈就離開</p>'
+      : '<h2><small>落楓劍聖</small>落楓亂舞</h2><p>劍聖召來角靈，並開始在腳下落下葉刃——看到紅圈就離開</p>', 2.6)
     else if (e.k === 'stage') {
       const head = e.boss ? '首領' : `小關 ${e.stage + 1}／${state.stages - 1}`
-      banner(`<h2><small>${state.realm}　${head}</small>${esc(e.name)}</h2><p>${esc(state.hint)}</p>${e.stage === 0 ? rollCards() : ''}`, e.stage === 0 ? 4.2 : 3)
-    } else if (e.k === 'clear') banner('<h2><small>小關完成</small>餘燼暫熄</h2><p>全員回復體力，倒下的旅人重新站起</p>', 2.4)
+      banner(`<h2><small>第${'一二三四五六七八'[state.realmIndex]}境　${state.realm}　${head}</small>${esc(e.name)}</h2><p>${esc(state.hint)}</p>${e.stage === 0 && state.realmIndex === 0 ? rollCards() : ''}`, e.stage === 0 ? 4.2 : 3)
+    } else if (e.k === 'clear') banner(e.realmDone
+      ? `<h2><small>${esc(e.realm)}　通關</small>餘燼歸於平靜</h2><p>全員體力回滿，啟程前往下一境</p>`
+      : '<h2><small>小關完成</small>餘燼暫熄</h2><p>全員回復體力，倒下的旅人重新站起</p>', 2.4)
   }
+  if (state.realmIndex !== realmShown && state.phase !== 'lobby') setRealm(state.realmIndex) // 途中加入或重連時補上
   if (state.phase !== phaseSeen) {
     phaseSeen = state.phase
+    show('levelup', state.phase === 'levelup'); pickKey = ''
+    if (state.phase === 'levelup') $('banner').classList.remove('on')
     show('lobby', state.phase === 'lobby')
     const over = state.phase === 'defeat' || state.phase === 'victory'
     show('end', over)
     if (over) {
       const win = state.phase === 'victory'
-      $('endTitle').textContent = win ? '夕楓城　通關' : '旅途中斷'
-      $('endText').textContent = win ? '落楓劍聖倒下，第一境的餘燼歸於平靜。下一境「幽竹祠」尚未開放。' : `全員倒在「${state.stageName}」。重試會從這一關重新開始，沿用這趟抽到的種族與職業。`
+      $('endTitle').textContent = win ? '兩境通關' : '旅途中斷'
+      $('endText').textContent = win ? '落楓劍聖與青竹天狗相繼倒下，夕楓城與幽竹祠的餘燼歸於平靜。第三境「霧雪嶺」尚未開放。' : `全員倒在${state.realm}「${state.stageName}」。重試會從這一關重新開始，沿用這趟抽到的種族、職業、等級與強化。`
       $('again').textContent = win ? '再走一趟（重新抽選）' : '再試一次（Enter）'
       $('fresh').style.display = win ? 'none' : ''
-      $('endStats').innerHTML = '<tr><th>旅人</th><th>組合</th><th>造成傷害</th><th>擊倒</th></tr>' + state.players.map((p) => `<tr><td>${esc(p.name)}</td><td>${RACES[p.race]}・${JOBS[p.job]}</td><td>${p.dealt}</td><td>${p.kills}</td></tr>`).join('')
+      $('endStats').innerHTML = '<tr><th>旅人</th><th>組合</th><th>等級</th><th>造成傷害</th><th>擊倒</th></tr>' + state.players.map((p) => `<tr><td>${esc(p.name)}</td><td>${RACES[p.race]}・${JOBS[p.job]}</td><td>Lv.${p.level}</td><td>${p.dealt}</td><td>${p.kills}</td></tr>`).join('')
       $('banner').classList.remove('on')
     }
   }
+}
+// 強化選擇面板：本機模式列出每位要選的旅人，連線模式只列自己；內容變了才重畫
+function updatePicks() {
+  if (!state || state.phase !== 'levelup') return
+  const mine = state.players.filter((p) => p.pick && (mode !== 'net' || p.id === myId))
+  const waiting = state.players.filter((p) => p.pick && !mine.includes(p))
+  const key = mine.map((p) => `${p.id}:${p.pend}:${p.pick.cur}:${p.pick.opts.map((o) => o.key)}`).join('|') + '#' + waiting.length
+  $('pickTime').textContent = `${Math.ceil(state.pickLeft)} 秒後自動選定`
+  if (key === pickKey) return
+  pickKey = key
+  const keys = (p) => mode === 'duo' ? (p.slot === 0 ? 'A／D 選擇，J 確定' : p.slot === 1 ? '←／→ 選擇，. 確定' : '手把左右選擇，A 確定') : 'A／D 或 ←／→ 選擇，J 確定，也可直接點選'
+  $('picks').innerHTML = mine.map((p) => `<div class="pickrow" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
+    <h3>${esc(p.name)}　<em>${RACES[p.race]}・${JOBS[p.job]}　Lv.${p.level}</em>${p.pend > 1 ? `　還有 ${p.pend} 次` : ''}<small>${keys(p)}</small></h3>
+    <div class="opts">${p.pick.opts.map((o, i) => `<button data-id="${p.id}" data-pick="${i}" class="${i === p.pick.cur ? 'cur' : ''}"><b>${esc(o.name)}</b><span>${esc(o.desc)}</span><i>${'●'.repeat(o.n)}${'○'.repeat(o.max - o.n)}</i></button>`).join('')}</div></div>`).join('')
+    + (mine.length ? '' : '<p class="note">你這一關沒有升級。</p>')
+    + (waiting.length ? `<p class="note">等待 ${waiting.map((p) => esc(p.name)).join('、')} 選擇強化…</p>` : '')
 }
 function updateHud(now) {
   if ($('banner').classList.contains('on') && now > bannerUntil) $('banner').classList.remove('on')
   if (!state || state.phase === 'lobby') return
   // 會變動的結構（人數、組合、關卡）才重建，其餘只改寬度
-  const key = state.players.map((p) => `${p.id}:${p.race}:${p.job}:${p.name}`).join('|') + `#${state.stage}#${mode}`
+  updatePicks()
+  const key = state.players.map((p) => `${p.id}:${p.race}:${p.job}:${p.name}`).join('|') + `#${state.realmIndex}#${state.stage}#${mode}`
   if (key !== hudKey) {
     hudKey = key
     $('cards').innerHTML = state.players.map((p) => `<div class="card" id="card-${p.id}" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
       <h3><span>${esc(p.name)}</span><em>${RACES[p.race]}・${JOBS[p.job]}</em></h3>
       <p>${TECHNIQUES[p.job]}：${JOB_NOTES[p.job]}<br>${RACE_PASSIVES[p.race]}</p>
-      <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div><div class="tags"></div></div>`).join('')
+      <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div>
+      <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`).join('')
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : ''}"></i>`).join('')
+    document.title = `燼之旅　｜　${state.realm}`
     $('stage').innerHTML = `<b>${state.realm}</b>${state.boss ? '首領' : `小關 ${state.stage + 1}／${state.stages - 1}`}　${esc(state.stageName)}<span id="pips">${pips}</span><small id="wave"></small>`
     $('help').innerHTML = mode === 'duo'
       ? '一號 <kbd>WASD</kbd> 移動 <kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身<br>二號 方向鍵 移動 <kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身<br>倒地的同伴：靠近 2.5 秒可扶起'
@@ -377,17 +446,23 @@ function updateHud(now) {
     bar.children[0].style.width = (100 * p.hp) / p.maxHp + '%'
     bar.children[1].style.width = min(100, (100 * p.shield) / p.maxHp) + '%'
     c.querySelector('.cd i').style.width = 100 * (1 - p.cd) + '%'
+    // 等級與經驗各人獨立
+    c.querySelector('.xp b').textContent = `Lv.${p.level}`
+    c.querySelector('.xp i').style.width = min(100, (100 * p.xp) / p.need) + '%'
+    const ups = UP_ORDER.filter((k) => p.up[k]).map((k) => `${k === 'tech' ? TECHNIQUES[p.job] : k === 'race' ? RACES[p.race] : UPGRADES[k].name}×${p.up[k]}`).join('　')
+    const upEl = c.querySelector('.ups'); if (upEl.textContent !== ups) upEl.textContent = ups
     const tags = []
     if (p.state === 'down') tags.push(p.revive > 0 ? `扶起中 ${Math.round(p.revive * 100)}%` : '倒地——等待同伴扶起')
     if (p.haste) tags.push('狐步加速')
     if (p.homing) tags.push('追擊就緒')
+    if (p.pend > 0 && state.phase !== 'levelup') tags.push('過關後選強化')
     if (p.shield > 0) tags.push(`護盾 ${p.shield}`)
     if (p.race === 0 && p.combo % 3 === 2) tags.push('下一擊回氣')
     c.querySelector('.tags').textContent = tags.join('　')
   }
   const boss = state.enemies.find((e) => ENEMY[e.type].boss || ENEMY[e.type].elite)
   $('boss').style.display = boss ? 'block' : 'none'
-  if (boss) { $('boss').firstElementChild.textContent = ENEMY[boss.type].name + (boss.p2 ? '・落楓亂舞' : ''); $('boss').querySelector('i').style.width = (100 * boss.hp) / boss.maxHp + '%' }
+  if (boss) { $('boss').firstElementChild.textContent = ENEMY[boss.type].name + (boss.p2 && P2_NAME[boss.type] ? '・' + P2_NAME[boss.type] : ''); $('boss').querySelector('i').style.width = (100 * boss.hp) / boss.maxHp + '%' }
 }
 
 // ---------- 每格：把狀態畫出來 ----------
@@ -429,13 +504,15 @@ function drawBoss(v, e, dt, t, age) {
   // 扇形斬：預兆期間蓄勢，預兆填滿的瞬間正好揮到接觸點（0.457），之後以實際速度收刀
   const et = e.t + age
   let swing = v.swing
-  if (e.state === 'fan') swing = 0.1 + (0.457 - 0.1) * min(1, et / e.dur)
+  if (e.state === 'fan' || e.state === 'cut') swing = 0.1 + (v.contact - 0.1) * min(1, et / e.dur)
   else if (e.state === 'dash') swing = e.go ? 0.5 : 0.3 * min(1, et / e.dur)
-  else if (e.state === 'rain' || e.state === 'roar') swing = 0.3 + 0.03 * sin(t * 9)
+  else if (e.state === 'rain' || e.state === 'roar' || e.state === 'leap') swing = 0.3 + 0.03 * sin(t * 9)
   else if (swing >= 0) { swing += dt; if (swing >= 1.24) swing = -1 }
   if (e.state !== v.state) { v.from = kit.capturePose(hero); v.mix = 0 }
   v.state = e.state; v.swing = swing
-  hero.root.position.set(v.x, e.state === 'spawn' ? -1.2 * (1 - min(1, et / 0.9)) : 0, v.z)
+  // 躍擊：以拋物線表示騰空（暫代，待 Codex 補正式動作）
+  v.air = e.state === 'leap' ? sin(PI * min(1, et / e.dur)) * 3.2 : damp(v.air, 0, 30, dt)
+  hero.root.position.set(v.x, e.state === 'spawn' ? -1.2 * (1 - min(1, et / 0.9)) : v.air, v.z)
   hero.root.rotation.y = v.yaw
   kit.poseHero(hero, { t, gait: v.gait, cycle: v.step, swing, dodge: e.go ? 0.37 : -1, hurt: 0 })
   if (v.mix < 1) { v.mix = min(1, v.mix + dt / 0.1); kit.blendPose(hero, v.from, kit.smooth(v.mix)) }
@@ -454,15 +531,17 @@ function drawSpirit(v, e, dt, t, age) {
   else if (e.state === 'windup') { pitch = -0.45 * kit.smooth(et / 0.3); scale = 1 + 0.08 * sin(et * 40) }
   else if (e.state === 'lunge') pitch = 0.6
   else if (e.state === 'dazed') { roll = 0.35 * sin(t * 9); y -= 0.35; pitch = 0.3 }
-  else if (e.state === 'cast') { scale = 1 + 0.2 * kit.smooth(et / 0.8); pitch = -0.3 * kit.smooth(et / 0.8) }
-  else if (e.state === 'fan') { const u = min(1, et / e.dur); pitch = -0.5 * kit.smooth(u * 1.4) + 1.1 * kit.smooth((u - 0.8) * 5); y += 0.3 * kit.smooth(u * 1.4) }
+  else if (e.state === 'cast') { scale = 1 + 0.2 * kit.smooth(et / 0.8); pitch = -0.3 * kit.smooth(et / 0.8); if (e.type === 'sprout') y -= 0.3 * kit.smooth(et / 0.8) }
+  else if (e.state === 'mark') { pitch = -0.5 * kit.smooth(et / 0.4); y -= 0.2 * kit.smooth(et / 0.4); scale = 1 + 0.06 * sin(et * 40) } // 竹影忍收身蓄勢
+  else if (e.state === 'thrust') { pitch = 1.0; y -= 0.25 }
+  else if (e.state === 'fan' || e.state === 'cut') { const u = min(1, et / e.dur); pitch = -0.5 * kit.smooth(u * 1.4) + 1.1 * kit.smooth((u - 0.8) * 5); y += 0.3 * kit.smooth(u * 1.4) }
   pitch -= v.react * 0.6; y += v.react * 0.247
   sp.root.position.set(v.x, 0, v.z)
   sp.root.rotation.y = v.yaw + v.spin * v.spin * 2 * PI
   sp.p.position.y = y
   sp.p.rotation.set(pitch, 0, roll)
   sp.p.scale.setScalar(scale)
-  const lit = e.flash ? 0.55 : e.state === 'cast' ? 0.5 * kit.smooth(et / 0.8) : e.state === 'aim' ? 0.25 * kit.smooth(et / 0.6) : 0
+  const lit = e.flash ? 0.55 : e.state === 'cast' ? 0.5 * kit.smooth(et / 0.8) : e.state === 'mark' ? 0.3 * kit.smooth(et / 0.6) : e.state === 'aim' ? 0.25 * kit.smooth(et / 0.6) : 0
   for (const m of v.mats) m.emissive.setRGB(lit, lit * (e.flash ? 1 : 0.45), lit * (e.flash ? 1 : 0.1))
 }
 function drawWorld(dt, t) {

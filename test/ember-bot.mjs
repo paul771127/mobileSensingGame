@@ -4,9 +4,14 @@ import { JOB, segmentBlocked, getNav } from '../public/ember/play/sim.js';
 
 const wrap = (a) => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
 
+// 強化偏好：先攻擊與體力
+const PREFER = ['atk', 'hp', 'tech', 'crit', 'leech', 'race', 'cd', 'spd'];
+const botPick = (p) => { let best = 0; p.pick.opts.forEach((o, i) => { if (PREFER.indexOf(o.key) < PREFER.indexOf(p.pick.opts[best].key)) best = i; }); return best; };
+
 export function botInput(sim, id) {
   const p = sim.players.get(id);
   const inp = { mx: 0, mz: 0, a: p.input.a, d: p.input.d, ah: false };
+  if (sim.phase === 'levelup') { if (p.pick) sim.choose(id, botPick(p)); return inp; }
   if (!p || p.state === 'down') return inp;
   const nav = getNav(0.3);
   const goto = (x, z) => {
@@ -31,7 +36,7 @@ export function botInput(sim, id) {
   }
   for (const e of sim.enemies) {
     const d = Math.hypot(e.x - p.x, e.z - p.z);
-    if ((e.state === 'charge' || e.state === 'lunge' || (e.step && e.step.go)) && d < 3) {
+    if ((e.state === 'charge' || e.state === 'lunge' || e.state === 'thrust' || (e.step && e.step.go)) && d < 3) {
       const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw), side = (p.x - e.x) * fz - (p.z - e.z) * fx;
       danger = { away: [fz * (side >= 0 ? 1 : -1), -fx * (side >= 0 ? 1 : -1)], left: 0 };
     }
@@ -49,7 +54,7 @@ export function botInput(sim, id) {
   }
   // 找最近、打得到的敵人
   let tgt = null, bd = 1e9;
-  for (const e of sim.enemies) { const d = Math.hypot(e.x - p.x, e.z - p.z) + (e.type === 'lamp' ? -1.5 : 0); if (d < bd) { bd = d; tgt = e; } }
+  for (const e of sim.enemies) { const d = Math.hypot(e.x - p.x, e.z - p.z) + (e.type === 'lamp' || e.type === 'sprout' ? -1.5 : 0) + (e.air ? 50 : 0); if (d < bd) { bd = d; tgt = e; } }
   if (!tgt) { if (Math.hypot(p.x, p.z - 1.5) > 0.5) goto(0, 1.5); return inp; }
   const J = JOB[p.job], d = Math.hypot(tgt.x - p.x, tgt.z - p.z);
   const range = (p.job === 0 ? 1.5 : p.job === 1 ? 2.0 : p.job === 2 ? 6 : 2.4) + tgt.def.r;

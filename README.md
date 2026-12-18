@@ -7,7 +7,7 @@
 
 另有一款用鍵盤或手把遊玩的動作遊戲：
 
-- 🔥 **燼之旅** — `/ember/play`（單人、同機合作、連線合作；第一境夕楓城五小關與首領），動作畫廊在 `/ember`。說明見 [docs/ember-play.md](docs/ember-play.md)
+- 🔥 **燼之旅** — `/ember/play`（單人、同機合作、連線合作；夕楓城與幽竹祠兩境、各五小關與首領，含升級），動作畫廊在 `/ember`。說明見 [docs/ember-play.md](docs/ember-play.md)
 
 # 🎾 手機球拍對戰
 

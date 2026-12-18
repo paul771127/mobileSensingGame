@@ -1,6 +1,6 @@
-// 《燼之旅》玩法模擬的回歸測試：移動、碰撞、攻擊時機、隔柱判定、尋路、種族被動、合作與整境流程
+// 《燼之旅》玩法模擬的回歸測試：移動、碰撞、攻擊時機、隔柱判定、尋路、種族被動、合作、升級與兩境流程
 import assert from 'node:assert/strict';
-import { EmberSim, WORLD, LANTERNS, JOB, ENEMY, REALM1, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
+import { EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
 import { botInput } from './ember-bot.mjs';
 
 const t0 = Date.now();
@@ -10,20 +10,21 @@ const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg ?? ''}
 const run = (sim, sec, each) => { for (let i = 0; i < Math.round(sec / TICK); i++) { each?.(i); sim.tick(); } };
 
 // 建一場已進入戰鬥、沒有敵人的沙盒；race／job 可指定
-function sandbox({ race = 0, job = 0, players = 1, seed = 1, invincible = false } = {}) {
+function sandbox({ race = 0, job = 0, players = 1, seed = 1, invincible = false, realm = 0 } = {}) {
   const sim = new EmberSim({ seed, invincible });
   for (let i = 0; i < players; i++) sim.addPlayer('p' + i);
   sim.startJourney();
   for (const p of sim.players.values()) { p.race = race; p.job = job; p.inv = 0; }
+  sim.realmIndex = realm; useWorld(realm);
   sim.phase = 'fight'; sim.wave = 0; sim.pending = [{}]; // pending 擋住自動換波
   return sim;
 }
 function foe(sim, type, x, z, extra = {}) {
-  const def = ENEMY[type];
-  const e = { id: sim.nextId++, type, def, x, z, yaw: 0, kx: 0, kz: 0, hp: def.hp, maxHp: def.hp, state: 'chase', t: 0, cd: 99, stag: 0, flash: 0, target: null, path: null, repath: 0, hitSet: null, seq: null, step: null, p2: false, rainCd: 99, ...extra };
+  const e = Object.assign(sim.makeEnemy(type, x, z, 0), { hp: ENEMY[type].hp, maxHp: ENEMY[type].hp, state: 'chase', cd: 99, rainCd: 99, leapCd: 99, ...extra });
   sim.enemies.push(e);
   return e;
 }
+const wrap = (a) => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
 const P = (sim, i = 0) => sim.players.get('p' + i);
 const put = (p, x, z, yaw = 0) => Object.assign(p, { x, z, yaw, vx: 0, vz: 0 });
 const press = (p, key) => { p.input[key]++; };
@@ -316,23 +317,243 @@ test('多人合作：敵人數量與血量隨人數增加；倒地可被隊友�
   sim.removePlayer('late'); assert.equal(sim.players.size, 2);
 });
 
-test('整境流程：五個小關全清才生成首領，擊敗首領才通關', () => {
+test('經驗各自獨立：依傷害比例分給出手的人，沒出手的人拿不到；升級加體力上限並回復', () => {
+  const sim = sandbox({ players: 2, job: 0 });
+  const a = P(sim, 0), b = P(sim, 1);
+  put(a, 0, 1.5); put(b, 4, 3.5);
+  // 只有 a 出手
+  const e1 = foe(sim, 'charger', 0, 2.6, { state: 'recover' });
+  for (let i = 0; i < 400 && e1.hp > 0; i++) { if (a.state === 'idle') press(a, 'a'); sim.tick(); }
+  assert.ok(e1.hp <= 0);
+  assert.equal(a.xp, ENEMY.charger.xp, '親手擊倒者拿到全部經驗'); assert.equal(b.xp, 0, '沒出手的隊友不分經驗');
+  // 兩人各打一部分：依傷害比例分
+  const e2 = foe(sim, 'charger', 3, 0, { state: 'recover' });
+  sim.hurtEnemy(e2, 16, a, {}); sim.hurtEnemy(e2, 48, b, {});
+  assert.ok(e2.hp <= 0);
+  near(a.xp, ENEMY.charger.xp * 1.25, 1e-9, 'a 拿四分之一'); near(b.xp, ENEMY.charger.xp * 0.75, 1e-9, 'b 拿四分之三');
+  // 升級：只有自己升
+  a.hp = 50; const before = a.maxHp;
+  sim.gainXp(a, xpNeed(1));
+  assert.equal(a.level, 2); assert.equal(b.level, 1, '隊友等級不受影響'); assert.equal(a.pend, 1);
+  assert.equal(a.maxHp, before + 5); assert.equal(a.hp, 50 + Math.round(a.maxHp * 0.2));
+  near(a.xp, ENEMY.charger.xp * 1.25, 1e-9, '多出的經驗留到下一級');
+  sim.gainXp(b, xpNeed(1) + xpNeed(2)); assert.equal(b.level, 3, '一次可連升'); assert.equal(b.pend, 2);
+  const snap = sim.snapshot().players;
+  assert.deepEqual(snap.map((p) => p.level), [2, 3]); assert.equal(snap[0].need, xpNeed(2));
+});
+
+test('升級選擇：過關後有待選的人各自三選一，其他人等待；游標、確認、逾時自動選；全員選完才前進', () => {
+  const sim = sandbox({ players: 2 });
+  const a = P(sim, 0), b = P(sim, 1);
+  sim.gainXp(a, xpNeed(1) + xpNeed(2)); // a 連升兩級，b 沒升
+  sim.pending = []; sim.wave = sim.realm.stages[0].waves.length - 1; // 最後一波已清空
+  run(sim, 1.0); assert.equal(sim.phase, 'clear');
+  run(sim, 2.9);
+  assert.equal(sim.phase, 'levelup'); assert.equal(sim.stage, 0, '選完之前不前進');
+  assert.equal(a.pick.opts.length, 3); assert.equal(b.pick, null, '沒升級的人不用選');
+  assert.equal(new Set(a.pick.opts.map((o) => o.key)).size, 3, '三項不重複');
+  for (const o of a.pick.opts) assert.ok(o.name && o.desc && UPGRADES[o.key]);
+  assert.equal(sim.choose('p1', 0), false, '沒有待選就不能選');
+  // 游標：往右一格再確認
+  assert.equal(a.pick.cur, 1);
+  sim.setInput('p0', { mx: 1, mz: 0, a: a.input.a, d: a.input.d }); run(sim, 0.2);
+  assert.equal(a.pick.cur, 2, '按住只移一格');
+  const key = a.pick.opts[2].key;
+  sim.setInput('p0', { mx: 0, mz: 0, a: a.input.a + 1, d: a.input.d }); sim.tick();
+  assert.equal(a.up[key], 1, '攻擊鍵確認游標所在的強化'); assert.equal(a.pend, 1);
+  assert.equal(sim.phase, 'levelup'); assert.ok(a.pick, '還有一級要選，再給三項');
+  // 第二次用點選
+  const key2 = a.pick.opts[0].key;
+  assert.equal(sim.choose('p0', 0), true); assert.equal(a.up[key2], key2 === key ? 2 : 1); assert.equal(a.pend, 0);
+  sim.tick();
+  assert.equal(sim.phase, 'intro'); assert.equal(sim.stage, 1, '全員選完才進下一關');
+  run(sim, 0.1); assert.equal(a.state, 'idle', '確認用的按鍵不會帶進下一關變成出招');
+  // 逾時自動選
+  const s2 = sandbox(); const p = P(s2);
+  s2.gainXp(p, xpNeed(1)); s2.pending = []; s2.wave = 99; run(s2, 3.9);
+  assert.equal(s2.phase, 'levelup'); run(s2, 15.2);
+  assert.equal(s2.stage, 1, '逾時自動選並前進'); assert.equal(Object.values(p.up).reduce((x, y) => x + y, 0), 1);
+  // 沒人升級就直接前進
+  const s3 = sandbox(); s3.pending = []; s3.wave = 99; run(s3, 3.9);
+  assert.notEqual(s3.phase, 'levelup'); assert.equal(s3.stage, 1);
+});
+
+test('強化效果：利刃、厚實、疾步、輕身、會心、餘燼回流、招式與種族強化；升滿後不再出現', () => {
+  const dmgOf = (up, job = 0) => { const sim = sandbox({ job }); const p = P(sim); Object.assign(p.up, up); const e = foe(sim, 'guard', 0, 3); sim.hurtEnemy(e, 20, p, {}); return e.maxHp - e.hp; };
+  assert.equal(dmgOf({}), 20); assert.equal(dmgOf({ atk: 2 }), 26);
+  { // 會心：機率約 36%，傷害 1.8 倍
+    const sim = sandbox(); const p = P(sim); p.up.crit = 3; let crits = 0;
+    for (let i = 0; i < 400; i++) { const e = foe(sim, 'guard', 0, 3); sim.hurtEnemy(e, 20, p, {}); const d = e.maxHp - e.hp; assert.ok(d === 20 || d === 36); if (d === 36) crits++; sim.enemies.length = 0; }
+    assert.ok(crits > 100 && crits < 190, `會心次數 ${crits}/400`);
+  }
+  { // 厚實
+    const sim = sandbox(); const p = P(sim); sim.gainXp(p, xpNeed(1)); sim.phase = 'levelup';
+    p.pick = { opts: [{ key: 'hp', name: '厚實' }], cur: 0 }; p.hp = 60; const m = p.maxHp;
+    sim.choose('p0', 0); assert.equal(p.maxHp, m + 20); assert.equal(p.hp, 80);
+  }
+  { // 疾步
+    const speed = (n) => { const sim = sandbox(); const p = P(sim); p.up.spd = n; put(p, -1, 3.6); sim.setInput('p0', { mx: 1, mz: 0, a: 0, d: 0 }); run(sim, 0.5); const x = p.x; run(sim, 0.5); return (p.x - x) / 0.5; };
+    near(speed(2) / speed(0), 1.14, 0.01, '疾步兩級');
+  }
+  { // 輕身
+    const sim = sandbox(); const p = P(sim); p.up.cd = 2; press(p, 'd'); sim.tick(); near(p.dodgeCd, 0.85 * 0.85 * 0.85, 0.02, '閃身冷卻');
+  }
+  { // 餘燼回流
+    const sim = sandbox(); const p = P(sim); p.up.leech = 2; p.hp = 40; const e = foe(sim, 'imp', 0, 3); sim.hurtEnemy(e, 99, p, {}); assert.equal(p.hp, 46);
+  }
+  { // 招式：劍士延刃後打得到更遠的敵人
+    const reach = (n) => { const sim = sandbox({ job: 0 }); const p = P(sim); p.up.tech = n; put(p, 0, 0.5); const e = foe(sim, 'charger', 0, 0.5 + 1.8 + 0.45 + 0.3, { state: 'recover', t: -9 }); press(p, 'a'); run(sim, 0.8); return e.hp < e.maxHp; };
+    assert.equal(reach(0), false); assert.equal(reach(2), true, '延刃加長攻擊距離');
+  }
+  { // 種族：龍裔護盾變厚
+    const sim = sandbox({ race: 3 }); const p = P(sim); p.up.race = 2; p.dragonUsed = false; p.shield = 0; sim.hurtPlayer(p, 20, 0, 9); assert.equal(p.shield, 60);
+  }
+  { // 升滿的強化不再出現
+    const sim = sandbox(); const p = P(sim); for (const k in UPGRADES) p.up[k] = UPGRADES[k].max; p.up.atk = 0; p.up.hp = 0;
+    const o = sim.offer(p); assert.deepEqual(o.opts.map((x) => x.key).sort(), ['atk', 'hp']);
+    p.up.atk = 5; p.up.hp = 5; assert.equal(sim.offer(p), null);
+  }
+});
+
+test('升級的保存：重試沿用等級與強化，開新旅途歸零；重新連線可用 seat 還原', () => {
+  const sim = sandbox(); const p = P(sim);
+  sim.gainXp(p, xpNeed(1) + 7); p.up.atk = 2; p.pend = 0;
+  const seat = sim.seat(p);
+  sim.phase = 'defeat'; sim.retry();
+  assert.equal(p.level, 2); assert.equal(p.up.atk, 2); assert.equal(p.maxHp, 105); assert.equal(p.hp, 105);
+  sim.removePlayer('p0');
+  const back = sim.addPlayer('p0', '', seat);
+  assert.equal(back.level, 2); assert.equal(back.xp, 7); assert.equal(back.up.atk, 2); assert.equal(back.maxHp, 105);
+  const late = sim.addPlayer('late'); assert.equal(late.level, 1, '途中加入從一級開始');
+  sim.startJourney();
+  assert.equal(back.level, 1); assert.equal(back.xp, 0); assert.equal(back.up.atk, 0); assert.equal(back.maxHp, 100);
+});
+
+test('幽竹祠場地：竹叢擋人、擋攻擊，各入口仍互通；回到夕楓城時竹叢消失', () => {
+  assert.equal(WORLDS[1].obstacles.filter((o) => o.tag === 'bamboo').length, BAMBOO.length);
+  assert.equal(WORLDS[0].obstacles.filter((o) => o.tag === 'bamboo').length, 0);
+  useWorld(0); assert.ok(!segmentBlocked(0, -3.6, 0, -1.9), '夕楓城這裡是空地');
+  const sim = sandbox({ realm: 1, job: 3 }); const p = P(sim);
+  assert.equal(WORLD, WORLDS[1]);
+  assert.ok(segmentBlocked(0, -3.6, 0, -1.9), '竹叢擋住直線');
+  put(p, 0, -4.2); sim.setInput('p0', { mx: 0.02, mz: 1, a: 0, d: 0 }); run(sim, 1.5);
+  for (const [x, z, r] of BAMBOO) assert.ok(Math.hypot(p.x - x, p.z - z) >= r + 0.28 - 1e-6, '不會走進竹叢');
+  // 槍刺不穿過竹叢
+  put(p, 2.0, -0.9, 0); sim.setInput('p0', { mx: 0, mz: 0, a: 0, d: 0 });
+  const e = foe(sim, 'charger', 2.0, 2.2, { state: 'recover', t: -9 }); press(p, 'a'); run(sim, 0.9);
+  assert.equal(e.hp, e.maxHp, '竹叢後的敵人刺不到');
+  for (const r of [0.3, 0.45, 0.7]) for (const [x, z] of [[0, -7.4], [5.5, 0.4], [-5.5, 0.6], [0, 3.9], [3.5, 3.9]])
+    assert.ok(getNav(r).find(x, z, 0, 2.4), `半徑 ${r} 的敵人從 (${x},${z}) 走得到場中`);
+  const s0 = sandbox(); s0.tick(); assert.equal(WORLD, WORLDS[0], '各場模擬推進前切回自己的場地');
+});
+
+test('竹影忍：先拉落葉線再沿線突刺；離線可躲、竹叢可擋、蓄勢被打斷時預兆消失', () => {
+  const setup = (px, pz) => { const sim = sandbox({ realm: 1 }); const p = P(sim); put(p, px, pz); const e = foe(sim, 'ninja', 4.5, 3.6, { cd: 0 }); return { sim, p, e }; };
+  { // 站著不動會中
+    const { sim, p, e } = setup(1.5, 3.6);
+    sim.tick(); assert.equal(e.state, 'mark');
+    const line = sim.hazards.find((h) => h.owner === e.id); assert.ok(line && line.kind === 'line', '突刺前有落葉線');
+    run(sim, 0.5); assert.equal(p.hp, p.maxHp, '預兆期間不受傷');
+    run(sim, 0.6); assert.ok(p.hp < p.maxHp, '沿線突刺命中'); assert.ok(e.x < 1.5, '忍者穿過玩家衝到另一側');
+    near(p.maxHp - p.hp, Math.round(ENEMY.ninja.thrust * 1.25), 0.01, '第二境敵人傷害 ×1.25');
+  }
+  { // 橫向走開就躲掉
+    const { sim, p, e } = setup(1.5, 3.6);
+    sim.tick(); run(sim, 0.4); put(p, 1.5, 2.2); run(sim, 0.8);
+    assert.equal(p.hp, p.maxHp, '離開落葉線就不會中'); assert.equal(e.state, 'recover');
+  }
+  { // 竹叢擋住突刺
+    const sim = sandbox({ realm: 1 }); const p = P(sim); put(p, 2.0, -0.6);
+    const e = foe(sim, 'ninja', 2.0, 3.4, { state: 'mark', yaw: Math.PI, t: 0.41 });
+    run(sim, 1.2); assert.equal(p.hp, p.maxHp, '竹叢後不會被刺到'); assert.ok(e.z > 0.9 + 0.5, '忍者被竹叢擋下');
+  }
+  { // 打斷
+    const { sim, p, e } = setup(1.5, 3.6);
+    sim.tick(); assert.equal(sim.hazards.length, 1);
+    sim.hurtEnemy(e, 5, p, { stag: 0.3 }); assert.equal(e.state, 'chase'); assert.equal(sim.hazards.length, 0, '被打斷後落葉線消失');
+  }
+});
+
+test('筍靈：紅圈預告後竹筍破土，走開就沒事', () => {
+  const sim = sandbox({ realm: 1 }); const p = P(sim); put(p, 0, 3.6);
+  foe(sim, 'sprout', 4, 3.6, { cd: 0 });
+  run(sim, 0.9); const rings = sim.hazards.filter((h) => h.kind === 'circle'); assert.equal(rings.length, 2); near(rings[0].x, 0, 0.01);
+  run(sim, 0.5); assert.equal(p.hp, p.maxHp); put(p, -2.5, 3.6); run(sim, 0.6);
+  assert.equal(p.hp, p.maxHp, '離開紅圈不受傷');
+  const s2 = sandbox({ realm: 1 }); const q = P(s2); put(q, 0, 3.6); foe(s2, 'sprout', 4, 3.6, { cd: 0 }); run(s2, 1.9);
+  assert.ok(q.hp < q.maxHp, '站在原地會被竹筍刺到');
+});
+
+test('天狗衛與青竹天狗：直線斬左右交替並可被障礙擋下；躍擊有落點預告且空中無法攻擊；半血召來竹影忍', () => {
+  { // 天狗衛：兩刀，第二刀偏開
+    const sim = sandbox({ realm: 1 }); const p = P(sim); put(p, -3, 3.8);
+    const e = foe(sim, 'tenguGuard', 2, 3.8, { cd: 0 });
+    sim.tick(); assert.equal(e.step.kind, 'cut');
+    const l1 = sim.hazards.find((h) => h.owner === e.id); assert.equal(l1.kind, 'line'); near(Math.abs(l1.yaw), Math.PI / 2, 0.05, '第一刀對準玩家');
+    run(sim, 0.9); assert.ok(p.hp < p.maxHp, '站在線上會中第一刀');
+    const l2 = sim.hazards.find((h) => h.owner === e.id); assert.ok(l2, '緊接第二條線');
+    near(Math.abs(wrap(l2.yaw - Math.atan2(p.x - e.x, p.z - e.z))), 0.5, 0.05, '第二刀偏開 0.5 弧度');
+  }
+  { // 首領三連斬：偏向左右交替
+    const sim = sandbox({ realm: 1, invincible: true }); const p = P(sim); put(p, -3, 3.8);
+    const e = foe(sim, 'tengu', 2, 3.8, { cd: 0 });
+    const offs = []; let seen = 0;
+    for (let i = 0; i < 150; i++) { sim.tick(); const h = sim.hazards.find((x) => x.owner === e.id); if (h && h.id !== seen) { seen = h.id; offs.push(wrap(h.yaw - Math.atan2(p.x - e.x, p.z - e.z))); } }
+    assert.equal(offs.length, 3); near(offs[0], 0, 0.05); near(Math.abs(offs[1]), 0.5, 0.05); near(offs[2], -offs[1], 0.05, '第三刀切向另一側');
+  }
+  { // 竹叢／燈座擋下直線斬
+    const sim = sandbox({ realm: 1 }); const p = P(sim); put(p, -2, 1.0);
+    const e = foe(sim, 'tenguGuard', -2, -1.2, { cd: 0 }); // 中間隔著 (-2,0) 的燈座
+    run(sim, 1.0); assert.equal(p.hp, p.maxHp, '燈座後切不到');
+  }
+  { // 躍擊
+    const sim = sandbox({ realm: 1 }); const p = P(sim); put(p, -3, 3.6);
+    const e = foe(sim, 'tengu', 3, 3.6, { cd: 0, leapCd: 0 });
+    sim.tick(); assert.equal(e.step.kind, 'leap'); assert.ok(e.air && e.invuln);
+    const ring = sim.hazards.find((h) => h.kind === 'circle'); near(ring.x, -3, 0.01, '落點以紅圈預告');
+    const hp = e.hp; sim.hurtEnemy(e, 50, p, {}); assert.equal(e.hp, hp, '空中打不到');
+    assert.equal(sim.snapshot().enemies[0].air, true);
+    run(sim, 0.5); put(p, -3, 0.9); run(sim, 0.6);
+    assert.equal(p.hp, p.maxHp, '離開落點不受傷'); near(e.x, -3, 0.05, '落在預告位置'); assert.ok(!e.air && !e.invuln);
+  }
+  { // 半血以上被一擊打倒：不會在倒下後才召喚
+    const sim = sandbox({ realm: 1 }); const p = P(sim); put(p, 0, 3.6);
+    const e = foe(sim, 'tengu', 0, 1.9); sim.hurtEnemy(e, 99999, p, {}); sim.tick();
+    assert.equal(sim.enemies.length, 0, '首領倒下後場上不留援軍');
+  }
+  { // 第二階段
+    const sim = sandbox({ realm: 1, players: 2 }); put(P(sim, 0), 0, 3.6); put(P(sim, 1), 1, 3.6);
+    const e = foe(sim, 'tengu', 0, 1.9, { cd: 5 }); e.hp = e.maxHp * 0.5 - 1;
+    sim.tick(); assert.ok(e.p2); assert.equal(sim.enemies.filter((x) => x.type === 'ninja').length, 3, '召來竹影忍（兩人時三隻）');
+  }
+});
+
+test('兩境流程：夕楓城五小關加首領後進入幽竹祠，再打完五小關與青竹天狗才通關', () => {
   const sim = new EmberSim({ seed: 5, invincible: true });
   sim.addPlayer('p0'); sim.startJourney();
-  const order = [];
-  let bossSeenAt = -1;
-  for (let i = 0; i < 60 * 900 && sim.phase !== 'victory'; i++) {
+  const order = [], realms = [], bosses = {};
+  let picks = 0, world2 = false;
+  for (let i = 0; i < 60 * 1800 && sim.phase !== 'victory'; i++) {
     sim.setInput('p0', botInput(sim, 'p0'));
     sim.tick();
-    for (const ev of sim.events) if (ev.k === 'stage') order.push(ev.name);
+    for (const ev of sim.events) {
+      if (ev.k === 'stage') order.push(ev.name);
+      if (ev.k === 'realm') realms.push(ev.name);
+      if (ev.k === 'picked') picks++;
+    }
     sim.events.length = 0;
-    if (bossSeenAt < 0 && sim.enemies.some((e) => e.type === 'saint')) bossSeenAt = sim.stage;
-    assert.ok(sim.stage < 5 || !sim.enemies.length || sim.realmBossOk !== false);
+    for (const e of sim.enemies) if (e.def.boss) bosses[e.type] ??= `${sim.realmIndex}-${sim.stage}`;
+    if (sim.realmIndex === 1) { world2 = true; assert.equal(WORLD, WORLDS[1]); }
   }
-  assert.equal(sim.phase, 'victory', `應通關，停在第 ${sim.stage + 1} 關 ${sim.phase}`);
-  assert.deepEqual(order, REALM1.stages.map((s) => s.name));
-  assert.equal(order.length, 6, '五個小關加首領');
-  assert.equal(bossSeenAt, 5, '首領只在第六場出現');
+  assert.equal(sim.phase, 'victory', `應通關，停在第 ${sim.realmIndex + 1} 境第 ${sim.stage + 1} 關 ${sim.phase}`);
+  assert.deepEqual(order, [...REALM1.stages, ...REALM2.stages].map((s) => s.name));
+  assert.deepEqual(realms, ['幽竹祠']); assert.ok(world2);
+  assert.deepEqual(bosses, { saint: '0-5', tengu: '1-5' }, '首領只在各境第六場出現');
+  const p = sim.players.get('p0');
+  assert.ok(p.level >= 8, `兩境打完應有相當等級，實際 ${p.level}`);
+  assert.equal(picks + p.pend, p.level - 1, '每升一級選一次強化（打倒最後首領才升的那級已無關可用）');
+  assert.equal(REALMS.length, 2);
+  console.log(`    通關時等級 ${p.level}，強化 ${JSON.stringify(p.up)}，用時 ${Math.round(sim.time)} 秒`);
 });
 
 test('公平對戰：電腦操作的四種職業在不作弊下能推進，且敵人確實會造成傷害', () => {
@@ -341,16 +562,17 @@ test('公平對戰：電腦操作的四種職業在不作弊下能推進，且�
     for (let seed = 1; seed <= 3; seed++) {
       const sim = new EmberSim({ seed: seed * 7 + job }); sim.addPlayer('p0'); sim.startJourney();
       const p = sim.players.get('p0'); p.job = job;
-      for (let i = 0; i < 60 * 600 && sim.phase !== 'victory' && sim.phase !== 'defeat'; i++) {
+      for (let i = 0; i < 60 * 1500 && sim.phase !== 'victory' && sim.phase !== 'defeat'; i++) {
         sim.setInput('p0', botInput(sim, 'p0')); sim.tick();
         for (const ev of sim.events) if (ev.k === 'hit' && ev.who === 'p') hurt += ev.dmg;
         sim.events.length = 0;
       }
-      best = Math.max(best, sim.phase === 'victory' ? 6 : sim.stage);
+      best = Math.max(best, sim.phase === 'victory' ? 12 : sim.realmIndex * 6 + sim.stage);
     }
     assert.ok(best >= 2, `職業 ${job} 至少應打到第三小關，實際最遠第 ${best + 1} 關`);
     assert.ok(hurt > 0, '敵人應能傷到玩家');
-    console.log(`    ${['劍士', '重錘衛', '星術師', '槍騎士'][job]}：三趟最遠 ${best >= 6 ? '通關' : `第 ${best + 1} 關`}，共受傷 ${hurt}`);
+    const where = best >= 12 ? '兩境通關' : `${best >= 6 ? '幽竹祠' : '夕楓城'}第 ${(best % 6) + 1} 關`;
+    console.log(`    ${['劍士', '重錘衛', '星術師', '槍騎士'][job]}：三趟最遠 ${where}，共受傷 ${hurt}`);
   }
 });
 

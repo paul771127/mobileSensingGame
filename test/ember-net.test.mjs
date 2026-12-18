@@ -74,6 +74,37 @@ try {
   await extra[2].wait(() => extra[2].msgs.find((m) => m.type === 'ember_error' && m.code === 'full'), '第五人被擋');
   console.log('✓ 最多四人，第五人收到房間已滿');
   for (const c of [b, a2, ...extra]) c.ws.close();
+
+  // 升級經連線房間：直接驅動房間邏輯（不經網路），確認各人獨立的經驗、只能替自己選強化、重連保留等級
+  {
+    const { createEmberHub } = await import('../server/ember.js');
+    let n = 0;
+    const hub = createEmberHub({ newCode: () => 'T' + String(n++).padStart(3, '0'), send: (ws, data) => { ws.last = JSON.parse(data); }, info: () => ({}) });
+    const w1 = {}, w2 = {};
+    hub.handle(w1, { type: 'ember_join', room: '', name: '甲', cid: 'x1' });
+    hub.handle(w2, { type: 'ember_join', room: w1.ember.room, name: '乙', cid: 'x2' });
+    hub.handle(w1, { type: 'ember_cmd', cmd: 'start' });
+    const sim = hub.rooms.get(w1.ember.room).sim;
+    const p1 = sim.players.get(w1.ember.id), p2 = sim.players.get(w2.ember.id);
+    sim.gainXp(p1, 30);
+    assert.deepEqual([p1.level, p2.level], [2, 1], '只有拿到經驗的人升級');
+    sim.afterClear();
+    assert.equal(sim.phase, 'levelup'); assert.ok(p1.pick && !p2.pick);
+    hub.handle(w2, { type: 'ember_cmd', cmd: 'pick', idx: 0 });
+    assert.equal(p1.pend, 1, '別人不能替你選');
+    const key = p1.pick.opts[2].key;
+    hub.handle(w1, { type: 'ember_cmd', cmd: 'pick', idx: 2 });
+    assert.equal(p1.up[key], 1); assert.equal(p1.pend, 0);
+    sim.tick(); assert.equal(sim.stage, 1, '選完後前進');
+    hub.leave(w1);
+    const w3 = {};
+    hub.handle(w3, { type: 'ember_join', room: w2.ember.room, name: '甲', cid: 'x1' });
+    const back = sim.players.get(w3.ember.id);
+    assert.equal(back.level, 2); assert.equal(back.up[key], 1, '重連保留等級與強化');
+    assert.equal(sim.players.get(w2.ember.id).level, 1);
+    hub.leave(w2); hub.leave(w3);
+    console.log('✓ 連線房間：經驗各自獨立、只能替自己選強化、重連保留等級與強化');
+  }
   console.log('燼之旅連線：全部通過');
 } finally {
   server.kill();

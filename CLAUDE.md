@@ -8,4 +8,4 @@
 
 ## 目前進度
 
-第一階段已完成：`/ember/play` 可單人、同機合作與連線合作，內容為第一境夕楓城的五個小關與首領。做法、按鍵、測試與待補美術見 docs/ember-play.md。模型與姿勢取樣已抽到 public/ember/kit.js，畫廊與玩法共用；玩法規則在 public/ember/play/sim.js，不依賴瀏覽器，改動後請跑 npm test。
+第一、二階段已完成：`/ember/play` 可單人、同機合作與連線合作，內容為第一境夕楓城與第二境幽竹祠，各五個小關與首領；有升級與強化選擇。經驗與等級每位旅人各自計算（依傷害比例分配），不做隊伍共用池——這是使用者指定的。做法、按鍵、測試與待補美術見 docs/ember-play.md。模型與姿勢取樣已抽到 public/ember/kit.js，畫廊與玩法共用；玩法規則在 public/ember/play/sim.js，不依賴瀏覽器，改動後請跑 npm test。新增一境時在 sim.js 的 `WORLDS`、`REALMS` 各加一筆。
