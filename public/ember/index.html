@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>燼之旅　｜　八境動作畫廊</title>
+<base href="/ember/">
+<style>
+@font-face{font-family:brush;src:url(brush.ttf)}*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#283939;color:#fffdf4;font:bold clamp(12px,1.25vw,18px) system-ui,sans-serif}
+canvas{display:block;position:absolute;inset:0}
+header,footer{position:absolute;left:0;width:100%;display:flex;align-items:center;justify-content:space-between;padding:3vh 3vw;pointer-events:none}
+header{top:0;background:linear-gradient(#11212699,transparent)}footer{bottom:0;background:linear-gradient(transparent,#12203099);padding-top:6vh}
+h1{font:clamp(32px,4vw,70px)/1 brush;margin:0;text-shadow:0 2px 6px #37313688}small{display:block;font: bold .65em system-ui;letter-spacing:.32em;margin-top:.6em;color:#fff6dd}
+nav{display:flex;align-items:center;gap:.3em;border:1px solid #ffffff44;background:#163136df;border-radius:3em;padding:.32em;box-shadow:0 4px 18px #19202329;pointer-events:auto}
+button,select{font:inherit;cursor:pointer;border:none;background:transparent;color:inherit;border-radius:2em;padding:.6em 1em;white-space:nowrap;outline-offset:2px}option{background:#193137}
+button:hover,select:hover{background:#ffffff30}button[aria-pressed=true]{color:#273434;background:#ffe28a}
+#pause{min-width:3em}#place{font-size:1.2em;letter-spacing:.1em}
+@media(max-width:720px){footer{flex-wrap:wrap;gap:6px;justify-content:center}button,select{padding:.5em .68em}nav{gap:0}header{padding:2vh 3vw}}
+#roll{color:#253938;background:#ffe28a}
+#roster{position:absolute;left:50%;transform:translateX(-50%);top:3vh}
+#roster select{padding-inline:.65em}
+@media(max-width:760px){#roster{top:calc(2vh + 58px)}}
+@media(max-height:450px){header>div{display:none}header{justify-content:end}#roster{top:2vh;left:2vw;transform:none}}
+</style></head><body>
+<header><div><h1>燼之旅</h1><small>3D 動作畫廊</small></div><nav><button id="prev" aria-label="上一境">❮</button><select id="place" aria-label="場景"></select><button id="next" aria-label="下一境">❯</button></nav></header>
+<nav id="roster" aria-label="角色組合"><select id="race" aria-label="種族"></select><select id="job" aria-label="職業"></select><button id="roll">⤨　重新抽選</button></nav>
+<footer><nav id="actions"></nav><nav><button id="view">角色近景</button><button id="slow">0.5×</button><button id="pause" aria-label="暫停或播放">Ⅱ</button></nav></footer>
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+<script type="module" src="art.js"></script></body></html>

@@ -44,6 +44,7 @@ async function handleHttp(req, res) {
     return res.end(JSON.stringify({ hosts: lanAddresses(), port: PORT, secure: isSecure }));
   }
 
+  if (pathname === '/ember' || pathname === '/ember/') pathname = '/ember/index.html';
   if (pathname === '/') pathname = '/index.html';
   if (pathname === '/display') pathname = '/display.html';
   if (pathname === '/controller' || pathname === '/c') pathname = '/controller.html';
