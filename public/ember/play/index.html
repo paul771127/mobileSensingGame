@@ -36,6 +36,12 @@ a{color:#ffe28a}
 .xp{display:flex;align-items:center;gap:.5em;margin-top:.3em;font-size:.74em;color:#ffe28a}.xp div{flex:1;height:.4em;border-radius:1em;background:#0b1a1e;overflow:hidden}.xp i{display:block;height:100%;background:#c9a3ff;transition:width .2s}
 .ups{font-size:.68em;font-weight:normal;color:#d9c8ff;white-space:normal;max-width:24em}
 #levelup{gap:.9em}
+.pts{color:#ffe28a}
+#shop{z-index:3;background:#0d1c21}
+#shopItems{display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:.8em;width:min(92vw,1000px)}
+.item{padding:.9em 1em;border-radius:1em;background:#163136;border:1px solid #ffffff33;display:flex;flex-direction:column;gap:.4em;text-align:left}
+.item b{font-size:1.2em;color:#ffe28a}.item i{font-style:normal;font-size:.75em;letter-spacing:.2em;color:#c9a3ff}.item span{font-weight:normal;font-size:.85em;line-height:1.5;white-space:normal;flex:1}
+button:disabled{opacity:.45;cursor:default}button:disabled:hover{background:#ffffff26}
 .pickrow{width:min(92vw,980px);padding:.8em 1em;border-radius:1em;background:#163136e8;border-left:.45em solid var(--c);text-align:left}
 .pickrow h3{margin:0 0 .6em;font-size:1em}.pickrow h3 em{font-style:normal;color:var(--c)}.pickrow h3 small{float:right;font-weight:normal;color:#d9e6e2}
 .opts{display:flex;gap:.7em}
@@ -82,12 +88,13 @@ table.stats{border-collapse:collapse;font-weight:normal}table.stats td,table.sta
 <div id="touch"><div id="stick"><i></i></div><button id="tDodge">閃</button><button id="tAtk">攻</button></div>
 
 <div class="panel on" id="menu">
-  <h1>燼之旅<small>第一境　夕楓城　·　第二境　幽竹祠</small></h1>
-  <div class="row"><button class="go" id="solo">單人旅途</button><button id="local">同機雙人合作</button><button id="host">開連線房間</button></div>
+  <h1>燼之旅<small>夕楓城　·　幽竹祠　·　月潮灣</small></h1>
+  <div class="row"><button class="go" id="solo">單人旅途</button><button id="local">同機雙人合作</button><button id="host">開連線房間</button><button id="openShop">餘燼商店（<span class="pts">0</span> 點）</button></div>
   <div class="row"><input id="room" maxlength="4" placeholder="房號" aria-label="房號"><button id="join">加入房間</button><input id="name" maxlength="12" placeholder="旅人名字" aria-label="名字"></div>
   <p class="note" id="menuMsg"></p>
   <p class="note">每次開新旅途，每位旅人隨機抽一組種族與職業（四族 × 四職）。每一境清完五個小關才會遇到首領。<br>
   擊倒敵人得經驗，依各人造成的傷害分配，等級每人各自計算；升級後在過關時三選一強化。<br>
+  打倒最後一位首領可得通關點數，到餘燼商店換永久物品；等級與強化每趟歸零，商店物品跨旅途保留。<br>
   單人：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵移動（八方向）　<kbd>J</kbd>／<kbd>Z</kbd>／滑鼠左鍵 攻擊　<kbd>K</kbd>／<kbd>X</kbd>／<kbd>空白</kbd> 閃身<br>
   同機雙人：一號 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>＋<kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身　二號 方向鍵＋<kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身（或數字鍵盤 <kbd>1</kbd> <kbd>2</kbd>）　另接手把可再加入，最多四人<br>
   手把：左搖桿或十字鍵移動　<kbd>A</kbd>／<kbd>X</kbd> 攻擊　<kbd>B</kbd>／<kbd>RB</kbd> 閃身　　觸控裝置會顯示虛擬搖桿</p>
@@ -108,8 +115,16 @@ table.stats{border-collapse:collapse;font-weight:normal}table.stats td,table.sta
 <div class="panel" id="end">
   <h2 id="endTitle"></h2>
   <p class="note" id="endText"></p>
+  <p class="note" id="endPoints"></p>
   <table class="stats" id="endStats"></table>
-  <div class="row"><button class="go" id="again"></button><button id="fresh">開新旅途（重新抽選）</button><button id="back">回主選單</button></div>
+  <div class="row"><button class="go" id="again"></button><button id="fresh">開新旅途（重新抽選）</button><button id="endShop">餘燼商店</button><button id="back">回主選單</button></div>
+</div>
+<div class="panel" id="shop">
+  <h2>餘燼商店</h2>
+  <p class="note">持有 <b class="pts">0</b> 點　<span id="shopMsg"></span></p>
+  <div id="shopItems"></div>
+  <p class="note" id="shopNote"></p>
+  <div class="row"><button class="go" id="shopBack">返回</button></div>
 </div>
 <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
 <script type="module" src="play.js"></script></body></html>

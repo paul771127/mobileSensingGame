@@ -24,14 +24,18 @@ export function botInput(sim, id) {
   };
   // 先看危險：預兆線、扇形、落葉圈、近身起手、飛來的火彈
   let danger = null;
+  const warn = (d) => { if (!danger || d.left < danger.left) danger = d; }; // 同時有好幾個預兆時先躲最快到的
   for (const h of sim.hazards) {
     const dx = p.x - h.x, dz = p.z - h.z, d = Math.hypot(dx, dz);
     const left = (1 - h.t / h.dur) * h.dur;
-    if (h.kind === 'circle') { if (d < h.r + 0.4) danger = { away: [dx || 1, dz], left }; }
-    else if (h.kind === 'fan') { if (d < h.r + 0.5 && Math.abs(wrap(Math.atan2(dx, dz) - h.yaw)) < h.arc / 2 + 0.25) danger = { away: [dx, dz], left, far: h.r + 0.8 - d }; }
+    if (h.kind === 'ring') { // 水圈：快掃到時朝圓心閃身穿過去
+      const gap = d - h.r;
+      if (gap > -0.2 && gap < 1.3 && !segmentBlocked(h.x, h.z, p.x, p.z)) warn({ away: [-dx, -dz], left: Math.max(0, gap) / h.speed * 0.8 });
+    } else if (h.kind === 'circle') { if (d < h.r + 0.4) warn({ away: [dx || 1, dz], left }); }
+    else if (h.kind === 'fan') { if (d < h.r + 0.5 && Math.abs(wrap(Math.atan2(dx, dz) - h.yaw)) < h.arc / 2 + 0.25) warn({ away: [dx, dz], left, far: h.r + 0.8 - d }); }
     else if (h.kind === 'line') {
       const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw), along = dx * fx + dz * fz, side = dx * fz - dz * fx;
-      if (along > -0.5 && along < h.len + 1 && Math.abs(side) < h.w / 2 + 0.6) danger = { away: [fz * (side >= 0 ? 1 : -1), -fx * (side >= 0 ? 1 : -1)], left };
+      if (along > -0.5 && along < h.len + 1 && Math.abs(side) < h.w / 2 + 0.6) warn({ away: [fz * (side >= 0 ? 1 : -1), -fx * (side >= 0 ? 1 : -1)], left });
     }
   }
   for (const e of sim.enemies) {

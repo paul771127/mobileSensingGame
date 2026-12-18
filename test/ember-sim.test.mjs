@@ -1,6 +1,7 @@
-// 《燼之旅》玩法模擬的回歸測試：移動、碰撞、攻擊時機、隔柱判定、尋路、種族被動、合作、升級與兩境流程
+// 《燼之旅》玩法模擬的回歸測試：移動、碰撞、攻擊時機、隔柱判定、尋路、種族被動、合作、升級、通關點數與商店、三境流程
 import assert from 'node:assert/strict';
-import { EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
+import * as meta from '../public/ember/play/meta.js';
+import { POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
 import { botInput } from './ember-bot.mjs';
 
 const t0 = Date.now();
@@ -528,12 +529,159 @@ test('天狗衛與青竹天狗：直線斬左右交替並可被障礙擋下；�
   }
 });
 
-test('兩境流程：夕楓城五小關加首領後進入幽竹祠，再打完五小關與青竹天狗才通關', () => {
+test('通關點數與商店規則：同一趟旅途只能領一次；買得起才買得到、買滿為止；壞掉的存檔會被整理', () => {
+  const pf = meta.emptyProfile();
+  assert.equal(meta.claim(pf, { id: 'j1', points: 120 }), 120); assert.equal(pf.points, 120); assert.equal(pf.clears, 1);
+  assert.equal(meta.claim(pf, { id: 'j1', points: 120 }), 0, '同一個旅途 ID 不能重複領'); assert.equal(pf.points, 120);
+  assert.equal(meta.claim(pf, null), 0); assert.equal(meta.claim(pf, { id: '', points: 50 }), 0); assert.equal(meta.claim(pf, { id: 'x', points: -5 }), 0);
+  assert.equal(meta.claim(pf, { id: 'j2', points: 100 }), 100); assert.equal(pf.points, 220); assert.equal(pf.earned, 220);
+  assert.deepEqual(meta.buy(pf, 'ward'), { ok: true, price: 150 }); assert.equal(pf.points, 70); assert.equal(pf.perks.ward, 1);
+  assert.equal(meta.buy(pf, 'ward').ok, false, '已買滿'); assert.equal(meta.priceOf(pf, 'ward'), null);
+  assert.equal(meta.buy(pf, 'edge').ok, true); assert.equal(pf.points, 20);
+  const r = meta.buy(pf, 'vigor'); assert.equal(r.ok, false); assert.equal(r.why, '點數不足'); assert.equal(pf.points, 20); assert.ok(!pf.perks.vigor, '失敗時不動資料');
+  assert.equal(meta.buy(pf, 'nope').ok, false);
+  assert.equal(meta.priceOf(pf, 'edge'), meta.SHOP.edge.cost[1], '第二級比較貴');
+  assert.equal(pf.earned, 220, '花掉點數不影響累計');
+  // 來路不明的資料
+  assert.deepEqual(meta.cleanPerks({ vigor: 99, edge: -3, lore: 'x', hack: 5, ward: 1.9 }), { vigor: 3, edge: 0, lore: 0, rest: 0, ward: 1 });
+  const fixed = meta.cleanProfile({ points: -50, perks: { vigor: 2 }, claimed: 'oops' });
+  assert.equal(fixed.points, 0); assert.equal(fixed.perks.vigor, 2); assert.deepEqual(fixed.claimed, []);
+  assert.deepEqual(meta.cleanProfile(null), meta.emptyProfile());
+  const round = meta.cleanProfile(JSON.parse(JSON.stringify(pf))); assert.equal(round.points, 20); assert.deepEqual(round.claimed, ['j1', 'j2']);
+});
+
+test('永久物品的效果：護身符、磨刀石、旅人手札、乾糧袋、還魂符；各人各自生效，旅途中購買下一趟才算', () => {
+  const sim = new EmberSim({ seed: 3 });
+  const a = sim.addPlayer('p0', '', null, { vigor: 2, edge: 2, lore: 3, rest: 2, ward: 1 }), b = sim.addPlayer('p1');
+  sim.startJourney();
+  assert.equal(a.maxHp, 120); assert.equal(a.hp, 120); assert.equal(b.maxHp, 100, '隊友不受影響');
+  sim.phase = 'fight'; sim.wave = 0; sim.pending = [{}]; a.inv = b.inv = 0;
+  const hit = (p) => { const e = foe(sim, 'guard', 0, 3); sim.hurtEnemy(e, 20, p, {}); return e.maxHp - e.hp; };
+  assert.equal(hit(a), 22, '磨刀石兩級 +10%'); assert.equal(hit(b), 20);
+  sim.enemies.length = 0;
+  const xp = (p) => { const x0 = p.xp + (p.level - 1) * 1000; const e = foe(sim, 'imp', 0, 3); sim.hurtEnemy(e, 999, p, {}); return p.xp + (p.level - 1) * 1000 - x0; };
+  near(xp(a), ENEMY.imp.xp * 1.3, 1e-9, '旅人手札三級 +30%'); near(xp(b), ENEMY.imp.xp, 1e-9);
+  // 還魂符：致命一擊時站起一次，第二次才倒
+  assert.equal(sim.snapshot().players[0].ward, true);
+  a.inv = 0; sim.hurtPlayer(a, 999, 0, 0);
+  assert.notEqual(a.state, 'down'); assert.equal(a.hp, 60, '以半數體力站起'); assert.equal(sim.snapshot().players[0].ward, false);
+  a.inv = 0; sim.hurtPlayer(a, 999, 0, 0); assert.equal(a.state, 'down', '每趟只有一次');
+  b.inv = 0; sim.hurtPlayer(b, 999, 0, 0); assert.equal(b.state, 'down', '沒買的人直接倒地');
+  sim.tick(); assert.equal(sim.phase, 'defeat');
+  sim.retry(); a.inv = 0; sim.hurtPlayer(a, 999, 0, 0); assert.equal(a.state, 'down', '重試不會補回還魂符');
+  // 乾糧袋：過關多回兩成
+  const s2 = new EmberSim({ seed: 3 }); const c = s2.addPlayer('p0', '', null, { rest: 2 }), d = s2.addPlayer('p1'); s2.startJourney();
+  s2.phase = 'fight'; s2.pending = []; s2.wave = 99; c.hp = d.hp = 10; run(s2, 1.0);
+  assert.equal(c.hp, 10 + 55); assert.equal(d.hp, 10 + 35);
+  // 旅途中改物品：下一趟才生效
+  s2.setPerks('p1', { vigor: 3 }); assert.equal(d.maxHp, 100); assert.equal(d.perks.vigor, 0);
+  s2.startJourney(); assert.equal(d.maxHp, 130); assert.equal(c.maxHp, 100);
+  // 大廳中改物品立刻記下；亂填的值會被夾住
+  const s3 = new EmberSim(); const e3 = s3.addPlayer('p0'); s3.setPerks('p0', { vigor: 999, edge: -1 }); s3.startJourney(); assert.equal(e3.maxHp, 130); assert.equal(e3.perks.edge, 0);
+  // 途中加入與重連
+  const late = s3.addPlayer('late', '', null, { vigor: 1 }); assert.equal(late.maxHp, 110);
+  late.wardUsed = true; const seat = s3.seat(late); s3.removePlayer('late');
+  assert.equal(s3.addPlayer('late', '', seat, { ward: 1 }).wardUsed, true, '重連不會補回已用掉的還魂符');
+});
+
+test('月潮灣場地：潮池拖慢腳步但不擋路、閃身不受影響；木樁擋路；各入口互通', () => {
+  assert.equal(WORLDS[2].pools.length, POOLS.length); assert.equal(WORLDS[0].pools.length, 0);
+  assert.equal(WORLDS[2].obstacles.filter((o) => o.tag === 'post').length, 4);
+  const speedAt = (realm) => { const sim = sandbox({ realm }); const p = P(sim); put(p, 0.4, 1.0); sim.setInput('p0', { mx: 1, mz: 0, a: 0, d: 0 }); run(sim, 0.2); const x = p.x; run(sim, 0.2); return [(p.x - x) / 0.2, sim.snapshot().players[0].slow]; };
+  const [dry] = speedAt(0), [wet, slow] = speedAt(2);
+  near(wet / dry, POOL_SLOW, 0.02, '池中速度'); assert.equal(slow, true);
+  { // 走得出池子，出池後恢復
+    const sim = sandbox({ realm: 2 }); const p = P(sim); put(p, 0.9, 1.0); sim.setInput('p0', { mx: 0, mz: 1, a: 0, d: 0 }); run(sim, 1.6);
+    assert.ok(Math.hypot(p.x - 0.9, p.z - 1.0) > 1.3, '走得出潮池'); assert.equal(sim.snapshot().players[0].slow, false);
+  }
+  const dodge = (realm) => { const sim = sandbox({ realm }); const p = P(sim); put(p, 0.3, 1.0, Math.PI / 2); sim.setInput('p0', { mx: 1, mz: 0, a: 0, d: 1 }); run(sim, 0.55); return p.x; }; // 只量閃身位移本身，不含之後的走路
+  near(dodge(2), dodge(0), 0.02, '閃身距離不受潮池影響');
+  useWorld(2);
+  for (const r of [0.3, 0.4, 0.45, 0.6, 0.65]) for (const [x, z] of [[0, -7.4], [5.5, 0.4], [-5.5, 0.6], [0, 3.9]])
+    assert.ok(getNav(r).find(x, z, 0, 2.4), `半徑 ${r} 的敵人從 (${x},${z}) 走得到場中`);
+  assert.ok(segmentBlocked(-0.4, -3.0, -0.4, -1.6), '木樁擋住直線');
+});
+
+test('潮靈的水圈：先鼓起再向外擴散；掃到才受傷且只算一次；可閃身穿過；燈座後掃不到；蓄勢被打斷就不吐', () => {
+  const setup = (px, pz) => { const sim = sandbox({ realm: 2 }); const p = P(sim); put(p, px, pz); const e = foe(sim, 'tide', 3, 3.8, { cd: 0 }); return { sim, p, e }; };
+  { // 站著不動
+    const { sim, p, e } = setup(-0.5, 3.8);
+    sim.tick(); assert.equal(e.state, 'cast'); assert.ok(sim.hazards.some((h) => h.kind === 'circle' && h.owner === e.id), '鼓起時腳下有水紋');
+    run(sim, 0.8); assert.equal(sim.hazards.filter((h) => h.kind === 'ring').length, 0);
+    run(sim, 0.2); const ring = sim.hazards.find((h) => h.kind === 'ring'); assert.ok(ring, '吐出水圈'); near(ring.x, e.x, 0.01);
+    run(sim, 0.4); assert.equal(p.hp, p.maxHp, '水圈還沒到'); assert.ok(sim.snapshot().hazards.find((h) => h.kind === 'ring').r > 1.2, '半徑隨時間變大');
+    run(sim, 0.8); const lost = p.maxHp - p.hp; assert.equal(lost, Math.round(ENEMY.tide.ring * 1.5), '掃到受傷（第三境 ×1.5）');
+    p.inv = 0; run(sim, 0.3); assert.equal(p.maxHp - p.hp, lost, '同一圈只算一次');
+    run(sim, 1.5); assert.equal(sim.hazards.filter((h) => h.kind === 'ring').length, 0, '擴到最大後消失');
+  }
+  { // 閃身穿過
+    const { sim, p } = setup(-0.5, 3.8);
+    let pressed = false;
+    for (let i = 0; i < 200; i++) { const h = sim.hazards.find((x) => x.kind === 'ring'); if (h && !pressed && Math.hypot(p.x - h.x, p.z - h.z) - h.r < 0.95) { pressed = true; sim.setInput('p0', { mx: 1, mz: 0, a: 0, d: 1 }); } sim.tick(); }
+    assert.ok(pressed); assert.equal(p.hp, p.maxHp, '閃身的無敵幀穿過水圈');
+  }
+  { // 燈座 (4.65, 2.8) 擋住
+    const sim = sandbox({ realm: 2 }); const p = P(sim); put(p, 5.5, 2.8);
+    sim.ring(3.4, 2.8, { speed: 3.2, maxR: 5.5, dmg: 11 }); run(sim, 1.5);
+    assert.equal(p.hp, p.maxHp, '燈座後掃不到');
+  }
+  { // 打斷
+    const { sim, p, e } = setup(-0.5, 3.8);
+    sim.tick(); sim.hurtEnemy(e, 5, p, { stag: 0.3 }); assert.equal(sim.hazards.length, 0); run(sim, 0.6);
+    assert.equal(sim.hazards.filter((h) => h.kind === 'ring').length, 0, '被打斷就不吐');
+  }
+});
+
+test('潮衛與滄海龍王：掀浪分四道依序拍下，站到拍過的那一道就沒事；龍王吐大水圈；半血兩岸同時起浪並召來潮靈', () => {
+  { // 潮衛：目標那一道先、靠場中的隔壁一道後
+    const sim = sandbox({ realm: 2 }); const p = P(sim); put(p, -4.5, 3.6);
+    const e = foe(sim, 'tideGuard', 0, -3, { cd: 0, rainCd: 0 });
+    sim.tick(); assert.equal(e.step.kind, 'surge');
+    const lines = sim.hazards.filter((h) => h.kind === 'line' && h.dmg);
+    assert.deepEqual(lines.map((h) => h.x), [-4.5, -1.5]); assert.ok(lines[1].t < lines[0].t, '第二道較晚');
+    run(sim, 0.8); assert.equal(p.hp, p.maxHp, '預兆期間不受傷');
+    run(sim, 0.3); assert.ok(p.hp < p.maxHp, '站在第一道會被拍到');
+    const hp = p.hp; p.inv = 0; run(sim, 0.8); assert.equal(p.hp, hp, '留在已拍過的那一道就安全');
+  }
+  { // 走到隔壁尚未拍下的那一道會中第二下；待在場外的一道則完全沒事
+    const sim = sandbox({ realm: 2 }); const p = P(sim); put(p, 4.5, 3.6);
+    foe(sim, 'tideGuard', 0, -3, { cd: 0, rainCd: 0 }); put(p, -4.5, 3.6); sim.tick(); put(p, 4.5, 3.6); run(sim, 2.2);
+    assert.equal(p.hp, p.maxHp, '沒被點到的那幾道不會拍下');
+  }
+  { // 龍王第一階段：四道由一岸掃到另一岸
+    const sim = sandbox({ realm: 2 }); const p = P(sim); put(p, 0, 3.6); p.maxHp = p.hp = 999;
+    const e = foe(sim, 'dragon', 0, -3, { cd: 0, rainCd: 0 });
+    sim.tick(); const lines = sim.hazards.filter((h) => h.kind === 'line' && h.dmg).sort((x, y) => y.t - x.t);
+    assert.equal(lines.length, 4); const xs = lines.map((h) => h.x);
+    assert.ok(String(xs) === '-4.5,-1.5,1.5,4.5' || String(xs) === '4.5,1.5,-1.5,-4.5', `依序掃過：${xs}`);
+    assert.ok(lines.every((h) => h.z === -8.6 && h.len === 13), '連北面木道也蓋到');
+    const fired = []; for (let i = 0; i < 200; i++) { sim.tick(); for (const ev of sim.events) if (ev.k === 'surge') fired.push(ev.x); sim.events.length = 0; }
+    assert.deepEqual(fired, xs, '拍下的順序與預兆相同');
+  }
+  { // 龍王吐水圈
+    const sim = sandbox({ realm: 2 }); const p = P(sim); put(p, 0, 3.6);
+    const e = foe(sim, 'dragon', 0, -1.5, { cd: 0 });
+    sim.tick(); assert.equal(e.step.kind, 'spit'); run(sim, 0.9);
+    const ring = sim.hazards.find((h) => h.kind === 'ring'); assert.ok(ring); near(ring.x, e.x, 0.05);
+  }
+  { // 第二階段
+    const sim = sandbox({ realm: 2 }); const p = P(sim); put(p, 0, 3.6); p.maxHp = p.hp = 999;
+    const e = foe(sim, 'dragon', 0, -3, { cd: 5 }); e.hp = e.maxHp * 0.5 - 1;
+    sim.tick(); assert.ok(e.p2); assert.equal(sim.enemies.filter((x) => x.type === 'tide').length, 2, '召來潮靈');
+    run(sim, 1.2); e.rainCd = 0; e.cd = 0; sim.enemies = [e]; sim.hazards = [];
+    for (let i = 0; i < 60 && !(e.step && e.step.kind === 'surge'); i++) sim.tick();
+    const xs = sim.hazards.filter((h) => h.kind === 'line' && h.dmg).sort((x, y) => y.t - x.t).map((h) => h.x);
+    assert.ok(String(xs) === '-4.5,4.5,-1.5,1.5' || String(xs) === '-1.5,1.5,-4.5,4.5', `兩岸同時起浪：${xs}`);
+  }
+});
+
+test('三境流程：夕楓城、幽竹祠、月潮灣各五小關加首領，打完滄海龍王才通關並發點數；旅途 ID 每趟不同', () => {
   const sim = new EmberSim({ seed: 5, invincible: true });
   sim.addPlayer('p0'); sim.startJourney();
+  const id1 = sim.journeyId; assert.ok(id1.length > 8);
   const order = [], realms = [], bosses = {};
-  let picks = 0, world2 = false;
-  for (let i = 0; i < 60 * 1800 && sim.phase !== 'victory'; i++) {
+  let picks = 0, early = null;
+  for (let i = 0; i < 60 * 2700 && sim.phase !== 'victory'; i++) {
     sim.setInput('p0', botInput(sim, 'p0'));
     sim.tick();
     for (const ev of sim.events) {
@@ -543,17 +691,26 @@ test('兩境流程：夕楓城五小關加首領後進入幽竹祠，再打完�
     }
     sim.events.length = 0;
     for (const e of sim.enemies) if (e.def.boss) bosses[e.type] ??= `${sim.realmIndex}-${sim.stage}`;
-    if (sim.realmIndex === 1) { world2 = true; assert.equal(WORLD, WORLDS[1]); }
+    assert.equal(WORLD, WORLDS[sim.realmIndex]);
+    if (sim.phase !== 'victory' && sim.award) early = sim.award;
   }
   assert.equal(sim.phase, 'victory', `應通關，停在第 ${sim.realmIndex + 1} 境第 ${sim.stage + 1} 關 ${sim.phase}`);
-  assert.deepEqual(order, [...REALM1.stages, ...REALM2.stages].map((s) => s.name));
-  assert.deepEqual(realms, ['幽竹祠']); assert.ok(world2);
-  assert.deepEqual(bosses, { saint: '0-5', tengu: '1-5' }, '首領只在各境第六場出現');
+  assert.deepEqual(order, [...REALM1.stages, ...REALM2.stages, ...REALM3.stages].map((s) => s.name));
+  assert.deepEqual(realms, ['幽竹祠', '月潮灣']);
+  assert.deepEqual(bosses, { saint: '0-5', tengu: '1-5', dragon: '2-5' }, '首領只在各境第六場出現');
+  assert.equal(early, null, '通關前沒有點數');
+  assert.deepEqual(sim.snapshot().award, { id: id1, points: meta.CLEAR_POINTS + meta.FLAWLESS_BONUS, flawless: true });
   const p = sim.players.get('p0');
-  assert.ok(p.level >= 8, `兩境打完應有相當等級，實際 ${p.level}`);
   assert.equal(picks + p.pend, p.level - 1, '每升一級選一次強化（打倒最後首領才升的那級已無關可用）');
-  assert.equal(REALMS.length, 2);
+  assert.equal(REALMS.length, 3);
   console.log(`    通關時等級 ${p.level}，強化 ${JSON.stringify(p.up)}，用時 ${Math.round(sim.time)} 秒`);
+  // 領點數：同一趟只領一次；再開一趟是新的 ID
+  const pf = meta.emptyProfile();
+  assert.equal(meta.claim(pf, sim.snapshot().award), 120); assert.equal(meta.claim(pf, sim.snapshot().award), 0);
+  sim.startJourney(); assert.notEqual(sim.journeyId, id1); assert.equal(sim.snapshot().award, null);
+  // 中途全員倒下過就沒有無傷加成
+  const s2 = sandbox({ realm: 2 }); s2.stage = 5; s2.defeats = 1; s2.pending = []; s2.wave = 99; run(s2, 1.0);
+  assert.equal(s2.phase, 'victory'); assert.deepEqual([s2.award.points, s2.award.flawless], [meta.CLEAR_POINTS, false]);
 });
 
 test('公平對戰：電腦操作的四種職業在不作弊下能推進，且敵人確實會造成傷害', () => {
@@ -562,16 +719,16 @@ test('公平對戰：電腦操作的四種職業在不作弊下能推進，且�
     for (let seed = 1; seed <= 3; seed++) {
       const sim = new EmberSim({ seed: seed * 7 + job }); sim.addPlayer('p0'); sim.startJourney();
       const p = sim.players.get('p0'); p.job = job;
-      for (let i = 0; i < 60 * 1500 && sim.phase !== 'victory' && sim.phase !== 'defeat'; i++) {
+      for (let i = 0; i < 60 * 2400 && sim.phase !== 'victory' && sim.phase !== 'defeat'; i++) {
         sim.setInput('p0', botInput(sim, 'p0')); sim.tick();
         for (const ev of sim.events) if (ev.k === 'hit' && ev.who === 'p') hurt += ev.dmg;
         sim.events.length = 0;
       }
-      best = Math.max(best, sim.phase === 'victory' ? 12 : sim.realmIndex * 6 + sim.stage);
+      best = Math.max(best, sim.phase === 'victory' ? 18 : sim.realmIndex * 6 + sim.stage);
     }
     assert.ok(best >= 2, `職業 ${job} 至少應打到第三小關，實際最遠第 ${best + 1} 關`);
     assert.ok(hurt > 0, '敵人應能傷到玩家');
-    const where = best >= 12 ? '兩境通關' : `${best >= 6 ? '幽竹祠' : '夕楓城'}第 ${(best % 6) + 1} 關`;
+    const where = best >= 18 ? '三境通關' : `${['夕楓城', '幽竹祠', '月潮灣'][Math.floor(best / 6)]}第 ${(best % 6) + 1} 關`;
     console.log(`    ${['劍士', '重錘衛', '星術師', '槍騎士'][job]}：三趟最遠 ${where}，共受傷 ${hurt}`);
   }
 });

@@ -1,5 +1,6 @@
 // 《燼之旅》連線合作房間：伺服器跑同一份玩法模擬（public/ember/play/sim.js），
 // 每個連線各操作一名旅人；種族與職業由伺服器統一抽選後同步給所有人。
+// 通關點數與商店物品存在各自的瀏覽器裡：加入時帶上已買的物品，通關時伺服器在狀態中附上旅途 ID 與點數，由各人領進自己的存檔。
 import { EmberSim, MAX_PLAYERS } from '../public/ember/play/sim.js';
 
 const TICK_HZ = 60;
@@ -47,7 +48,7 @@ export function createEmberHub({ newCode, send, info }) {
       const id = 'c' + nextId++;
       const cid = typeof msg.cid === 'string' ? msg.cid.slice(0, 40) : null;
       const seat = cid ? room.seats.get(cid) : null;
-      const p = room.sim.addPlayer(id, String(msg.name || '').slice(0, 12), seat && seat.journey === room.sim.journey ? seat : null);
+      const p = room.sim.addPlayer(id, String(msg.name || '').slice(0, 12), seat && seat.journey === room.sim.journey ? seat : null, msg.perks);
       ws.ember = { room: room.code, id, cid, name: p.name };
       room.clients.add(ws);
       room.last = Date.now();
@@ -65,7 +66,8 @@ export function createEmberHub({ newCode, send, info }) {
       if (msg.cmd === 'start' && (sim.phase === 'lobby' || sim.phase === 'victory' || sim.phase === 'defeat')) { room.seats.clear(); sim.startJourney(); }
       else if (msg.cmd === 'retry') sim.retry();
       else if (msg.cmd === 'pick') sim.choose(m.id, Number(msg.idx)); // 只能替自己選強化
-    } else if (msg.type === 'ember_leave') leave(ws);
+    } else if (msg.type === 'ember_perks') room.sim.setPerks(m.id, msg.perks); // 在商店買了東西；數值由模擬端夾在合法範圍，旅途中下一趟才生效
+    else if (msg.type === 'ember_leave') leave(ws);
     return true;
   }
 

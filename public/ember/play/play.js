@@ -2,6 +2,7 @@
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
 import { EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, LANTERNS, ENEMY, MAX_PLAYERS, WORLDS, UPGRADES } from './sim.js'
+import { SHOP, PERK_KEYS, cleanProfile, buy, claim, priceOf } from './meta.js'
 
 const { T, V } = kit
 const { PI, sin, cos, min, max, abs, hypot } = Math
@@ -66,6 +67,20 @@ function setRealm(i) {
     base.position.set(o.x, 0.012, o.z); env.world.add(base)
     n++
   }
+  // 月潮灣：潮池與木樁，同樣是程式暫代，位置取自 sim.js
+  for (const o of WORLDS[i].pools) {
+    const pool = new T.Mesh(new T.CircleGeometry(o.r, 28).rotateX(-PI / 2), new T.MeshBasicMaterial({ color: 0x2f7fb8, transparent: true, opacity: 0.55, depthWrite: false }))
+    pool.position.set(o.x, 0.014, o.z)
+    const rim = new T.Mesh(new T.RingGeometry(o.r - 0.07, o.r, 28).rotateX(-PI / 2), new T.MeshBasicMaterial({ color: 0xcfeaff, transparent: true, opacity: 0.7, depthWrite: false }))
+    rim.position.set(o.x, 0.016, o.z)
+    env.world.add(pool, rim)
+  }
+  for (const o of WORLDS[i].obstacles) {
+    if (o.tag !== 'post') continue
+    const post = new T.Mesh(new T.CylinderGeometry(o.r * 0.8, o.r, 1.1, 8), new T.MeshStandardMaterial({ color: 0x6b4a34, roughness: 0.9 }))
+    post.position.set(o.x, 0.55, o.z); post.castShadow = true
+    env.world.add(post)
+  }
 }
 setRealm(0)
 const motes = Array.from({ length: 48 }, () => kit.mesh(scene, new T.OctahedronGeometry(0.043), kit.gold))
@@ -89,13 +104,14 @@ function heroView(p) {
   return v
 }
 function dropHero(v) { kit.disposeHero(v.hero); v.ring.material.dispose(); v.ring.removeFromParent() }
-const TINT = { imp: [0xff6a3d, 0.38], lamp: [0xffb43a, 0.55], guard: [0x140a26, 0.45], ninja: [0x16302a, 0.7], sprout: [0xa5c95a, 0.6], tenguGuard: [0x1f6b4a, 0.6] }
-// 首領暫用旅人模型換色放大，待 Codex 交付正式首領：落楓劍聖＝人族劍士，青竹天狗＝龍裔槍騎士
+const TINT = { imp: [0xff6a3d, 0.38], lamp: [0xffb43a, 0.55], guard: [0x140a26, 0.45], ninja: [0x16302a, 0.7], sprout: [0xa5c95a, 0.6], tenguGuard: [0x1f6b4a, 0.6], tide: [0x3fa7e0, 0.7], tideGuard: [0x1c4f8a, 0.65] }
+// 首領暫用旅人模型換色放大，待 Codex 交付正式首領：落楓劍聖＝人族劍士，青竹天狗＝龍裔槍騎士，滄海龍王＝龍裔星術師
 const BOSS_LOOK = {
   saint: { race: 0, job: 0, look: { hair: 0xf1ece2, skin: 0xe9c9b0, cloth: 0x5a1220, trim: 0xffb629 } },
   tengu: { race: 3, job: 3, look: { hair: 0x1d2b24, skin: 0xc8452f, cloth: 0x1f5b43, trim: 0xd8e86a } },
+  dragon: { race: 3, job: 2, look: { hair: 0xd9f1ff, skin: 0x7fb6d9, cloth: 0x1d3f7a, trim: 0x9fe8ff } },
 }
-const P2_NAME = { saint: '落楓亂舞', tengu: '竹嵐' }
+const P2_NAME = { saint: '落楓亂舞', tengu: '竹嵐', dragon: '怒潮' }
 function foeView(e) {
   let v = foes.get(e.id)
   if (v) return v
@@ -162,6 +178,7 @@ function decalView(h) {
   if (v) return v
   // 敵人招式的地面預兆（暫用程式繪製的色塊）：外框是範圍，內層隨時間填滿，填滿即出手
   let geo
+  if (h.kind === 'ring') return ringDecal(h)
   if (h.kind === 'fan') geo = new T.CircleGeometry(h.r, 40, PI / 2 - h.arc / 2, h.arc)
   else if (h.kind === 'circle') geo = new T.CircleGeometry(h.r, 36)
   else geo = new T.PlaneGeometry(h.w, h.len).translate(0, h.len / 2, 0)
@@ -173,6 +190,21 @@ function decalView(h) {
   decals.set(h.id, v)
   return v
 }
+
+// 水圈：半徑一直在變，每格依目前半徑重建圈帶（同時只會有幾個）
+const waveMat = () => new T.MeshBasicMaterial({ color: 0x8fdcff, transparent: true, opacity: 0.75, depthWrite: false, side: T.DoubleSide })
+function ringDecal(h) {
+  const g = new T.Group(), m = new T.Mesh(new T.BufferGeometry(), waveMat())
+  g.add(m); g.position.y = 0.05; scene.add(g)
+  const v = { g, ring: m, get geo() { return m.geometry } }
+  decals.set(h.id, v)
+  return v
+}
+
+// ---------- 永久資料：通關點數與商店物品，存在這台裝置的瀏覽器裡 ----------
+let profile = cleanProfile(null)
+try { profile = cleanProfile(JSON.parse(localStorage.getItem('ember-profile'))) } catch { /* 沒有存檔或無痕模式 */ }
+function saveProfile() { try { localStorage.setItem('ember-profile', JSON.stringify(profile)) } catch { /* 無痕模式：這次開著還能用，關掉就沒了 */ } }
 
 // ---------- 輸入 ----------
 const held = new Set()
@@ -194,7 +226,7 @@ function keyDown(code) {
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return
   if (playing() && /^(Arrow|Space|Slash|Period)/.test(e.code)) e.preventDefault()
-  if (e.code === 'Enter' && $('end').classList.contains('on')) $('again').click()
+  if (e.code === 'Enter' && $('end').classList.contains('on') && !$('shop').classList.contains('on')) $('again').click()
   keyDown(e.code)
 })
 addEventListener('keyup', (e) => held.delete(e.code))
@@ -268,8 +300,9 @@ const show = (id, on) => $(id).classList.toggle('on', on)
 function startLocal(kind) {
   mode = kind
   sim = new EmberSim()
-  sim.addPlayer('k0', $('name').value || '旅人一')
-  if (kind === 'duo') sim.addPlayer('k1', '旅人二')
+  // 同機合作的每個座位都用這台裝置的存檔物品
+  sim.addPlayer('k0', $('name').value || '旅人一', null, profile.perks)
+  if (kind === 'duo') sim.addPlayer('k1', '旅人二', null, profile.perks)
   sim.startJourney()
   myId = 'k0'
   show('menu', false)
@@ -280,7 +313,7 @@ function connect(room) {
   let cid = null
   try { cid = localStorage.getItem('ember-cid') || (localStorage.setItem('ember-cid', Math.random().toString(36).slice(2) + Date.now().toString(36)), localStorage.getItem('ember-cid')) } catch { /* 無痕模式 */ }
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`)
-  ws.onopen = () => ws.send(JSON.stringify({ type: 'ember_join', room, name: $('name').value, cid }))
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'ember_join', room, name: $('name').value, cid, perks: profile.perks }))
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data)
     if (msg.type === 'ember_joined') {
@@ -307,7 +340,7 @@ function leaveToMenu(text = '') {
   for (const v of foes.values()) dropFoe(v); foes.clear()
   for (const m of shots.values()) m.removeFromParent(); shots.clear()
   for (const v of decals.values()) { v.g.removeFromParent(); v.geo.dispose() } decals.clear()
-  show('menu', true); show('lobby', false); show('end', false); show('levelup', false); pickKey = ''; setRealm(0)
+  show('menu', true); show('lobby', false); show('end', false); show('levelup', false); show('shop', false); drawPoints(); pickKey = ''; setRealm(0)
   $('menuMsg').textContent = text
   $('cards').innerHTML = ''; $('stage').innerHTML = ''; $('boss').style.display = 'none'; $('banner').classList.remove('on'); $('net').textContent = ''
   history.replaceState(null, '', location.pathname)
@@ -321,6 +354,32 @@ function pick(id, idx) {
   if (mode === 'net') { if (id === myId && ws) ws.send(JSON.stringify({ type: 'ember_cmd', cmd: 'pick', idx })) }
   else if (sim) sim.choose(id, idx)
 }
+// 商店：主選單與結算畫面都能進。買了立刻存檔；旅途進行中買的東西下一趟才生效
+function drawPoints() { for (const el of document.querySelectorAll('.pts')) el.textContent = profile.points }
+function drawShop(msg = '') {
+  drawPoints()
+  $('shopMsg').textContent = msg
+  $('shopNote').textContent = `累計通關 ${profile.clears} 次、共得 ${profile.earned} 點。擊敗最後一位首領才會拿到點數；買下的物品永久保留，從下一趟旅途開始生效。`
+  $('shopItems').innerHTML = PERK_KEYS.map((k) => {
+    const it = SHOP[k], n = profile.perks[k] || 0, price = priceOf(profile, k)
+    return `<div class="item"><b>${it.name}</b><i>${'●'.repeat(n)}${'○'.repeat(it.cost.length - n)}</i><span>${it.desc}</span>
+      <button data-buy="${k}" ${price == null || price > profile.points ? 'disabled' : ''}>${price == null ? '已買滿' : `${price} 點`}</button></div>`
+  }).join('')
+}
+function syncPerks() {
+  if (mode === 'net') { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ember_perks', perks: profile.perks })) }
+  else if (sim) for (const id of sim.players.keys()) sim.setPerks(id, profile.perks)
+}
+$('shopItems').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-buy]')
+  if (!b) return
+  const r = buy(profile, b.dataset.buy)
+  if (r.ok) { saveProfile(); syncPerks() }
+  drawShop(r.ok ? `買下「${SHOP[b.dataset.buy].name}」` : r.why)
+})
+$('openShop').onclick = $('endShop').onclick = () => { drawShop(); show('shop', true) }
+$('shopBack').onclick = () => show('shop', false)
+drawPoints()
 $('levelup').addEventListener('click', (e) => {
   const b = e.target.closest('[data-pick]')
   if (b) pick(b.dataset.id, Number(b.dataset.pick))
@@ -364,13 +423,17 @@ function onState() {
     else if (e.k === 'block') { spark(e.x, 0.9, e.z, 0.6); floatText(e.x, 1.5, e.z, '擋下', '#cfd8dc', 0.8) }
     else if (e.k === 'bonk') { spark(e.x, 1, e.z, 1.3); floatText(e.x, 1.9, e.z, '暈眩', '#ffe28a'); shake = max(shake, 0.1) }
     else if (e.k === 'perfect') floatText(e.x, 2.1, e.z, '完美閃避', '#7ce6ff', 1.1)
-    else if (e.k === 'buff' && e.x != null) floatText(e.x, 2.1, e.z, e.what === 'heal' ? '連擊回氣 +6' : '龍鱗護盾', e.what === 'heal' ? '#7fe07a' : '#7ce6ff', 1.05)
+    else if (e.k === 'buff' && e.x != null) floatText(e.x, 2.1, e.z, e.what === 'heal' ? '連擊回氣 +6' : e.what === 'ward' ? '還魂符' : '龍鱗護盾', e.what === 'heal' ? '#7fe07a' : e.what === 'ward' ? '#ffe28a' : '#7ce6ff', 1.05)
     else if (e.k === 'revive') floatText(e.x, 2.1, e.z, '重新站起', '#7fe07a', 1.1)
     else if (e.k === 'roar') { shock(e.x, e.z, 3.6, 0xff5a3c); shake = max(shake, 0.3) }
     else if (e.k === 'cut') { const v = foes.get(e.id); if (v && !v.boss) v.spin = 1; spark(e.x + sin(e.yaw) * 1.6, 1, e.z + cos(e.yaw) * 1.6, 1.4) }
     else if (e.k === 'level') { floatText(e.x, 2.4, e.z, `升級 Lv.${e.level}`, '#ffe28a', 1.25); shock(e.x, e.z, 1.2, 0xffe28a) }
     else if (e.k === 'realm') setRealm(e.index)
-    else if (e.k === 'phase') banner(e.type === 'tengu'
+    else if (e.k === 'ring') { shock(e.x, e.z, 1.0, 0x8fdcff); puff(e.x, e.z, 0x8fdcff, 8, 0.4) }
+    else if (e.k === 'surge') { for (let i = 0; i < 9; i++) puff(e.x + (Math.random() - 0.5) * e.w, -4.2 + i, 0x8fdcff, 4, 0.3); shake = max(shake, 0.12) }
+    else if (e.k === 'phase') banner(e.type === 'dragon'
+      ? '<h2><small>滄海龍王</small>怒潮</h2><p>龍王召來潮靈；之後兩岸會同時起浪，水圈也變成連吐兩圈</p>'
+      : e.type === 'tengu'
       ? '<h2><small>青竹天狗</small>竹嵐</h2><p>天狗召來竹影忍，直線斬變成五連，腳下還會有竹筍破土——看到紅圈就離開</p>'
       : '<h2><small>落楓劍聖</small>落楓亂舞</h2><p>劍聖召來角靈，並開始在腳下落下葉刃——看到紅圈就離開</p>', 2.6)
     else if (e.k === 'stage') {
@@ -390,12 +453,20 @@ function onState() {
     show('end', over)
     if (over) {
       const win = state.phase === 'victory'
-      $('endTitle').textContent = win ? '兩境通關' : '旅途中斷'
-      $('endText').textContent = win ? '落楓劍聖與青竹天狗相繼倒下，夕楓城與幽竹祠的餘燼歸於平靜。第三境「霧雪嶺」尚未開放。' : `全員倒在${state.realm}「${state.stageName}」。重試會從這一關重新開始，沿用這趟抽到的種族、職業、等級與強化。`
+      $('endTitle').textContent = win ? '三境通關' : '旅途中斷'
+      $('endText').textContent = win ? '落楓劍聖、青竹天狗與滄海龍王相繼倒下，三境的餘燼歸於平靜。第四境「熔火峰」尚未開放。' : `全員倒在${state.realm}「${state.stageName}」。重試會從這一關重新開始，沿用這趟抽到的種族、職業、等級與強化。`
       $('again').textContent = win ? '再走一趟（重新抽選）' : '再試一次（Enter）'
       $('fresh').style.display = win ? 'none' : ''
       $('endStats').innerHTML = '<tr><th>旅人</th><th>組合</th><th>等級</th><th>造成傷害</th><th>擊倒</th></tr>' + state.players.map((p) => `<tr><td>${esc(p.name)}</td><td>${RACES[p.race]}・${JOBS[p.job]}</td><td>Lv.${p.level}</td><td>${p.dealt}</td><td>${p.kills}</td></tr>`).join('')
       $('banner').classList.remove('on')
+      // 通關點數：以旅途 ID 為憑，同一趟只領一次（重新整理或重連也不會多領）
+      const got = win ? claim(profile, state.award) : 0
+      if (got) saveProfile()
+      $('endPoints').innerHTML = !win ? '' : got
+        ? `獲得通關點數 <b>+${got}</b>${state.award.flawless ? '（含全程未全滅的加成）' : ''}，目前共 <b class="pts"></b> 點`
+        : '這趟旅途的點數已經領過，目前共 <b class="pts"></b> 點'
+      $('endShop').style.display = win ? '' : 'none'
+      drawPoints()
     }
   }
 }
@@ -453,6 +524,8 @@ function updateHud(now) {
     const upEl = c.querySelector('.ups'); if (upEl.textContent !== ups) upEl.textContent = ups
     const tags = []
     if (p.state === 'down') tags.push(p.revive > 0 ? `扶起中 ${Math.round(p.revive * 100)}%` : '倒地——等待同伴扶起')
+    if (p.slow) tags.push('潮池減速')
+    if (p.ward) tags.push('還魂符')
     if (p.haste) tags.push('狐步加速')
     if (p.homing) tags.push('追擊就緒')
     if (p.pend > 0 && state.phase !== 'levelup') tags.push('過關後選強化')
@@ -506,7 +579,8 @@ function drawBoss(v, e, dt, t, age) {
   let swing = v.swing
   if (e.state === 'fan' || e.state === 'cut') swing = 0.1 + (v.contact - 0.1) * min(1, et / e.dur)
   else if (e.state === 'dash') swing = e.go ? 0.5 : 0.3 * min(1, et / e.dur)
-  else if (e.state === 'rain' || e.state === 'roar' || e.state === 'leap') swing = 0.3 + 0.03 * sin(t * 9)
+  else if (e.state === 'spit') swing = 0.1 + (v.contact - 0.1) * min(1, et / e.dur)
+  else if (['rain', 'roar', 'leap', 'surge'].includes(e.state)) swing = 0.3 + 0.03 * sin(t * 9)
   else if (swing >= 0) { swing += dt; if (swing >= 1.24) swing = -1 }
   if (e.state !== v.state) { v.from = kit.capturePose(hero); v.mix = 0 }
   v.state = e.state; v.swing = swing
@@ -531,7 +605,8 @@ function drawSpirit(v, e, dt, t, age) {
   else if (e.state === 'windup') { pitch = -0.45 * kit.smooth(et / 0.3); scale = 1 + 0.08 * sin(et * 40) }
   else if (e.state === 'lunge') pitch = 0.6
   else if (e.state === 'dazed') { roll = 0.35 * sin(t * 9); y -= 0.35; pitch = 0.3 }
-  else if (e.state === 'cast') { scale = 1 + 0.2 * kit.smooth(et / 0.8); pitch = -0.3 * kit.smooth(et / 0.8); if (e.type === 'sprout') y -= 0.3 * kit.smooth(et / 0.8) }
+  else if (e.state === 'surge') { pitch = -0.4; y += 0.25 + 0.05 * sin(et * 20) }
+  else if (e.state === 'cast') { scale = 1 + (e.type === 'tide' ? 0.35 : 0.2) * kit.smooth(et / 0.8); pitch = -0.3 * kit.smooth(et / 0.8); if (e.type === 'sprout') y -= 0.3 * kit.smooth(et / 0.8) }
   else if (e.state === 'mark') { pitch = -0.5 * kit.smooth(et / 0.4); y -= 0.2 * kit.smooth(et / 0.4); scale = 1 + 0.06 * sin(et * 40) } // 竹影忍收身蓄勢
   else if (e.state === 'thrust') { pitch = 1.0; y -= 0.25 }
   else if (e.state === 'fan' || e.state === 'cut') { const u = min(1, et / e.dur); pitch = -0.5 * kit.smooth(u * 1.4) + 1.1 * kit.smooth((u - 0.8) * 5); y += 0.3 * kit.smooth(u * 1.4) }
@@ -569,6 +644,12 @@ function drawWorld(dt, t) {
     seen.add(h.id)
     const v = decalView(h)
     v.g.position.x = h.x; v.g.position.z = h.z; v.g.rotation.y = h.yaw
+    if (h.kind === 'ring') {
+      const r = h.r + (mode === 'net' ? 3.2 * age : 0)
+      v.ring.geometry.dispose(); v.ring.geometry = new T.RingGeometry(max(0.01, r - h.band / 2), r + h.band / 2, 56).rotateX(-PI / 2)
+      v.ring.material.opacity = 0.75 * min(1, (1 - h.p) * 4)
+      continue
+    }
     const p = min(1, h.p)
     if (h.kind === 'line') v.fill.scale.set(1, 1, max(0.001, p)); else v.fill.scale.setScalar(max(0.001, p))
   }
@@ -666,7 +747,7 @@ function frame(now) {
   if (mode === 'solo' || mode === 'duo') {
     const want = mode === 'duo' ? min(MAX_PLAYERS, 2 + pads.length) : 1
     // 同機合作：每多接一支手把就多一位旅人
-    for (let i = sim.players.size; i < want; i++) sim.addPlayer('k' + i, `旅人${'一二三四'[i]}`)
+    for (let i = sim.players.size; i < want; i++) sim.addPlayer('k' + i, `旅人${'一二三四'[i]}`, null, profile.perks)
     localInputs(sim.players.size, pads).forEach((inp, i) => sim.setInput('k' + i, inp))
     sim.step(dt)
     state = sim.snapshot(); stateAt = now

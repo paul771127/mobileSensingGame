@@ -102,6 +102,22 @@ try {
     const back = sim.players.get(w3.ember.id);
     assert.equal(back.level, 2); assert.equal(back.up[key], 1, '重連保留等級與強化');
     assert.equal(sim.players.get(w2.ember.id).level, 1);
+    // 商店物品：加入時帶入、各人各自生效；旅途中更新下一趟才算；通關時狀態附上旅途 ID 與點數
+    const w4 = {};
+    hub.handle(w4, { type: 'ember_join', room: w2.ember.room, name: '丙', cid: 'x4', perks: { vigor: 2, edge: 99, junk: 1 } });
+    const p4 = sim.players.get(w4.ember.id);
+    assert.equal(p4.maxHp, 120); assert.equal(p4.perks.edge, 3, '超出上限的值被夾住'); assert.equal(sim.players.get(w2.ember.id).maxHp, 100);
+    hub.handle(w2, { type: 'ember_perks', perks: { vigor: 1 } });
+    assert.equal(sim.players.get(w2.ember.id).maxHp, 100, '旅途中買的下一趟才生效');
+    sim.realmIndex = 2; sim.stage = 5; sim.phase = 'fight'; sim.enemies = []; sim.pending = []; sim.wave = 99;
+    for (let i = 0; i < 70; i++) sim.tick();
+    const snap = sim.snapshot();
+    assert.equal(snap.phase, 'victory'); assert.equal(snap.award.id, sim.journeyId); assert.ok(snap.award.points >= 100);
+    const oldId = sim.journeyId;
+    hub.handle(w2, { type: 'ember_cmd', cmd: 'start' });
+    assert.notEqual(sim.journeyId, oldId); assert.equal(sim.players.get(w2.ember.id).maxHp, 110); assert.equal(sim.snapshot().award, null);
+    hub.leave(w4);
+    console.log('✓ 連線房間：商店物品各自生效、通關時附上旅途 ID 與點數、新旅途換新 ID');
     hub.leave(w2); hub.leave(w3);
     console.log('✓ 連線房間：經驗各自獨立、只能替自己選強化、重連保留等級與強化');
   }

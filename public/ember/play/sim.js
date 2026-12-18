@@ -2,6 +2,8 @@
 // 瀏覽器（單人、同機合作）與伺服器（連線合作）、Node 測試共用同一份。
 // 座標沿用美術：Y 向上、XZ 為地面、零偏航面向 +Z、正偏航轉向 +X、1 單位約 1 公尺。
 
+import { cleanPerks, CLEAR_POINTS, FLAWLESS_BONUS } from './meta.js'
+
 const { PI, sin, cos, atan2, hypot, min, max, abs, floor, round } = Math
 const TAU = PI * 2
 export const TICK = 1 / 60
@@ -53,7 +55,7 @@ const HEAVY = 15 // 單次傷害達此值視為重擊
 
 // ---------- 場地：夕楓城庭院 ----------
 export const LANTERNS = [[-2, 0], [3.25, -2.6], [-4.75, -3.3], [4.65, 2.8]]
-function courtyard(id, extra = []) {
+function courtyard(id, extra = [], pools = []) {
   // 外緣岩石由美術以固定種子擺放；這裡重現同一串亂數取得落點（test 會與 kit.environment 的紀錄核對）。
   let seed = 735
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
@@ -77,19 +79,25 @@ function courtyard(id, extra = []) {
   for (const [x, z, k] of [[-6.5, -2, 1.22], [-7, 1.4, 0.92], [6, -3, 1.25], [7.3, 0.17, 1.1], [7.85, 2.9, 0.85]])
     obstacles.push({ tag: 'tree', x: x + 0.05 * k, z, r: 0.3 * k })
   for (const k of rocks) obstacles.push({ tag: 'rock', x: k.x, z: k.z, r: 0.42 * (k.w + 0.85) })
-  for (const [x, z, r] of extra) obstacles.push({ tag: 'bamboo', x, z, r })
+  for (const [x, z, r, tag = 'bamboo'] of extra) obstacles.push({ tag, x, z, r })
   // 只留會碰到可走範圍的障礙
   const near = (o) => {
     const r = (o.box ? hypot(o.hx, o.hz) : o.r) + 0.9
     const inRect = (q) => o.x > q.x0 - r && o.x < q.x1 + r && o.z > q.z0 - r && o.z < q.z1 + r
     return inRect(main) || inRect(path)
   }
-  return { id, main, path, rocks, obstacles: obstacles.filter(near) }
+  return { id, main, path, rocks, pools: pools.map(([x, z, r]) => ({ x, z, r })), obstacles: obstacles.filter(near) }
 }
 // 幽竹祠「多岔竹徑」：在同一座庭院裡立起竹叢，把場地切成幾條岔路（竹叢模型為程式暫代，待 Codex 製作正式地形）
 export const BAMBOO = [[0, -2.75, 0.5], [0.25, -1.55, 0.45], [-3.7, 1.6, 0.5], [-2.8, 2.5, 0.45], [2.0, 0.9, 0.5], [2.9, 0.1, 0.45], [-0.6, 0.9, 0.4]]
-// 各境的場地資料：夕楓城、幽竹祠
-export const WORLDS = [courtyard(0), courtyard(1, BAMBOO)]
+// 各境的場地資料：夕楓城、幽竹祠、月潮灣（定義在下方）
+// 月潮灣「潮池與架高木棧道」：潮池是會拖慢腳步的淺水（不擋路、不擋攻擊），棧道以幾根木樁表示（擋路）。
+// 位置為程式暫定，待 Codex 製作正式地形後對齊。
+export const POOLS = [[-3.3, -1.9, 1.25], [0.9, 1.0, 1.3], [3.7, 0.3, 1.0], [-1.5, 3.3, 0.95], [1.6, -3.4, 0.9]]
+export const POSTS = [[-0.4, -2.3, 0.28, 'post'], [1.6, -1.0, 0.28, 'post'], [-3.5, 2.2, 0.28, 'post'], [2.7, 2.0, 0.28, 'post']]
+export const POOL_SLOW = 0.6
+export const WORLDS = [courtyard(0), courtyard(1, BAMBOO), courtyard(2, POSTS, POOLS)]
+export const inPool = (x, z) => WORLD.pools.some((o) => hypot(x - o.x, z - o.z) < o.r)
 // 目前生效的場地。碰撞、視線與尋路都看它；每個 EmberSim 在推進前會切到自己所在的境。
 export let WORLD = WORLDS[0]
 let OBS = WORLD.obstacles
@@ -267,6 +275,10 @@ export const ENEMY = {
   sprout: { name: '筍靈', hp: 36, r: 0.38, speed: 1.8, scale: 0.75, spike: 10, xp: 10 },
   tenguGuard: { name: '天狗衛', hp: 300, r: 0.65, speed: 2.1, scale: 1.45, elite: true, xp: 60 },
   tengu: { name: '青竹天狗', hp: 1350, r: 0.55, speed: 2.7, scale: 1.6, boss: true, summon: 'ninja', xp: 220 },
+  // 月潮灣
+  tide: { name: '潮靈', hp: 42, r: 0.4, speed: 2.0, scale: 0.9, ring: 11, xp: 13 },
+  tideGuard: { name: '潮衛', hp: 250, r: 0.65, speed: 2.0, scale: 1.5, elite: true, xp: 75 },
+  dragon: { name: '滄海龍王', hp: 1150, r: 0.6, speed: 2.4, scale: 1.7, boss: true, summon: 'tide', xp: 300 },
 }
 // 第一境：夕楓城。五個小關依序為新敵、雙向夾擊、地形應用、混合敵群、首領招式預演，之後才生成首領。
 // 每波為 [敵種, 入口, 數量]；入口 N＝北面木道、S＝南緣、E／W＝東西緣。
@@ -307,7 +319,29 @@ export const REALM2 = {
       waves: [[['tengu', 'N', 1]]] },
   ],
 }
-export const REALMS = [REALM1, REALM2]
+// 第三境：月潮灣。潮池拖慢腳步；潮靈吐出向外擴散的水圈，首領滄海龍王沿岸依序掀浪。
+export const REALM3 = {
+  name: '月潮灣',
+  stages: [
+    { name: '潮靈初現', hint: '潮靈鼓起後會吐出一圈向外擴散的水圈——算準時機閃身穿過，或躲到燈座後面',
+      waves: [[['tide', 'N', 2]], [['tide', 'E', 1], ['tide', 'W', 1], ['imp', 'N', 2]]] },
+    { name: '兩岸夾擊', hint: '兩邊的水圈會交錯；先解決一邊，別同時被兩圈夾住',
+      waves: [[['tide', 'E', 1], ['tide', 'W', 1], ['imp', 'S', 2]], [['tide', 'N', 1], ['ninja', 'E', 1], ['ninja', 'W', 1], ['imp', 'S', 2]]] },
+    { name: '潮池淺灘', hint: '踩進潮池腳步會變慢，閃身不受影響；別在水裡等水圈和突進',
+      waves: [[['charger', 'N', 1], ['tide', 'E', 1], ['tide', 'W', 1]], [['charger', 'E', 1], ['charger', 'W', 1], ['tide', 'N', 1], ['sprout', 'S', 1]]] },
+    { name: '怒潮亂陣', hint: '先清掉吐水圈的潮靈，場面就單純得多',
+      waves: [[['tide', 'N', 2], ['ninja', 'S', 1], ['imp', 'E', 2]], [['charger', 'N', 1], ['tide', 'W', 1], ['lamp', 'E', 1], ['ninja', 'S', 1]],
+        [['tide', 'N', 1], ['tide', 'S', 1], ['sprout', 'W', 1], ['charger', 'E', 1]]] },
+    { name: '潮衛試浪', hint: '潮衛會讓你腳下那一道和旁邊一道先後掀浪——等旁邊那道過了再踏過去',
+      waves: [[['tideGuard', 'N', 1], ['tide', 'S', 1]], [['tideGuard', 'N', 1], ['tide', 'E', 1], ['imp', 'W', 2]]] },
+    { name: '滄海龍王', boss: true, hint: '掀浪時整片場地分四道依序拍下，站到已經拍過的那一道；牠吐的大水圈要閃身穿過',
+      waves: [[['dragon', 'N', 1]]] },
+  ],
+}
+export const REALMS = [REALM1, REALM2, REALM3]
+// 掀浪把場地沿東西向分成四道，各寬 3 公尺
+const LANES = 4, LANE_W = 3, LANE_X0 = -6
+const laneOf = (x) => clamp(floor((x - LANE_X0) / LANE_W), 0, LANES - 1)
 
 // ---------- 升級 ----------
 // 經驗與等級每位旅人各自計算：擊倒敵人時，依各人對牠造成的傷害比例分配經驗。
@@ -344,13 +378,15 @@ export class EmberSim {
     this.phase = 'lobby' // lobby → intro → fight → clear → …→ victory；全員倒下為 defeat
     this.stage = 0; this.wave = -1; this.pt = 0; this.time = 0; this.acc = 0; this.journey = 0; this.gap = 0
     this.realmIndex = 0
+    this.journeyId = ''; this.defeats = 0; this.award = null
   }
   get realm() { return REALMS[this.realmIndex] }
   get tier() { return this.realmIndex } // 境數越後，敵人越強
 
   // ----- 玩家進出與輸入 -----
   // keep：重新連線時帶回 seat(p) 記下的該趟資料（種族、職業、等級與強化），不重抽
-  addPlayer(id, name, keep) {
+  // perks：這位旅人在餘燼商店買的永久物品（見 meta.js），由呼叫端從存檔帶入
+  addPlayer(id, name, keep, perks) {
     if (this.players.has(id)) return this.players.get(id)
     const used = new Set([...this.players.values()].map((p) => p.slot))
     let slot = 0
@@ -365,20 +401,28 @@ export class EmberSim {
       input: { mx: 0, mz: 0, a: 0, d: 0, ah: false }, seenA: 0, seenD: 0, bufA: 0, bufD: 0,
       dealt: 0, kills: 0,
       xp: 0, level: 1, pend: 0, up: newUps(), pick: null, navSeen: 0,
+      perks: cleanPerks(perks), nextPerks: null, wardUsed: false,
     }
     this.players.set(id, p)
     if (this.phase !== 'lobby') { // 途中加入：當場抽選並落在起點
       if (keep && keep.race >= 0 && keep.job >= 0) {
         Object.assign(p, { race: keep.race, job: keep.job, level: keep.level || 1, xp: keep.xp || 0, pend: keep.pend || 0, up: { ...newUps(), ...keep.up } })
-        p.maxHp = p.hp = keep.maxHp || PLAYER_HP
-      } else this.roll(p)
+        p.maxHp = p.hp = keep.maxHp || PLAYER_HP; p.wardUsed = !!keep.wardUsed
+      } else { this.roll(p); p.maxHp = p.hp = PLAYER_HP + 10 * p.perks.vigor }
       this.place(p)
     }
     return p
   }
   removePlayer(id) { this.players.delete(id) }
   // 這趟旅途中該旅人的進度，供重新連線時還原
-  seat(p) { return { journey: this.journey, race: p.race, job: p.job, level: p.level, xp: p.xp, pend: p.pend, up: { ...p.up }, maxHp: p.maxHp } }
+  seat(p) { return { journey: this.journey, race: p.race, job: p.job, level: p.level, xp: p.xp, pend: p.pend, up: { ...p.up }, maxHp: p.maxHp, wardUsed: p.wardUsed } }
+  // 更新永久物品。旅途進行中買的東西從下一趟旅途才生效，免得半路改變數值
+  setPerks(id, perks) {
+    const p = this.players.get(id)
+    if (!p) return false
+    if (this.phase === 'lobby') p.perks = cleanPerks(perks); else p.nextPerks = cleanPerks(perks)
+    return true
+  }
   // mx、mz：移動向量（+x 向右、+z 朝鏡頭，即畫面下方）；a、d：攻擊與閃身的累計按下次數；ah：攻擊鍵是否按住
   setInput(id, inp) {
     const p = this.players.get(id)
@@ -402,9 +446,14 @@ export class EmberSim {
   startJourney() {
     if (!this.players.size) return false
     this.journey++
+    // 旅途 ID：通關點數以它為憑，同一趟只能領一次
+    this.journeyId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + this.journey
+    this.defeats = 0; this.award = null
     for (const p of this.players.values()) {
       this.roll(p)
-      Object.assign(p, { dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), pick: null, maxHp: PLAYER_HP, hp: PLAYER_HP })
+      if (p.nextPerks) { p.perks = p.nextPerks; p.nextPerks = null }
+      const hp = PLAYER_HP + 10 * p.perks.vigor // 護身符
+      Object.assign(p, { dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), pick: null, maxHp: hp, hp, wardUsed: false })
     }
     this.stage = 0; this.realmIndex = 0
     this.beginStage()
@@ -484,7 +533,7 @@ export class EmberSim {
     this.updateShots(dt)
     this.updateHazards(dt)
     this.enemies = this.enemies.filter((e) => e.hp > 0)
-    if (this.players.size && !this.alive().length) { this.phase = 'defeat'; this.pt = 0; this.emit({ k: 'defeat' }); return }
+    if (this.players.size && !this.alive().length) { this.phase = 'defeat'; this.pt = 0; this.defeats++; this.emit({ k: 'defeat' }); return }
     if (!this.enemies.length && !this.pending.length) {
       this.gap += dt
       const st = this.realm.stages[this.stage]
@@ -498,9 +547,11 @@ export class EmberSim {
           this.phase = last ? 'victory' : 'clear'; this.pt = 0
           for (const p of this.players.values()) { // 過關：倒地者起身，全員回復部分體力；過境則全滿
             if (p.state === 'down') { p.state = 'idle'; p.hp = round(p.maxHp * 0.5); p.inv = 1 }
-            else p.hp = min(p.maxHp, p.hp + round(p.maxHp * 0.35))
+            else p.hp = min(p.maxHp, p.hp + round(p.maxHp * (0.35 + 0.1 * p.perks.rest))) // 乾糧袋多回一成
             if (realmDone) p.hp = p.maxHp
           }
+          // 通關點數：最後一位首領倒下才發；全程沒有全員倒下過再加一筆。每位旅人各自領進自己的存檔
+          if (last) this.award = { id: this.journeyId, points: CLEAR_POINTS + (this.defeats ? 0 : FLAWLESS_BONUS), flawless: !this.defeats }
           this.emit({ k: last ? 'victory' : 'clear', stage: this.stage, realmDone, realm: this.realm.name })
         }
       }
@@ -640,7 +691,8 @@ export class EmberSim {
     }
     // 走動
     if (p.state === 'idle') {
-      const speed = J.speed * (p.haste > 0 ? 1.35 : 1) * (1 + 0.07 * p.up.spd)
+      p.slow = inPool(p.x, p.z) // 潮池拖慢腳步（閃身不受影響）
+      const speed = J.speed * (p.haste > 0 ? 1.35 : 1) * (1 + 0.07 * p.up.spd) * (p.slow ? POOL_SLOW : 1)
       const k = 1 - Math.exp(-18 * dt)
       p.vx += (mx * speed - p.vx) * k; p.vz += (mz * speed - p.vz) * k
       if (mx || mz) p.yaw += clamp(wrap(atan2(mx, mz) - p.yaw), -14 * dt, 14 * dt)
@@ -760,7 +812,7 @@ export class EmberSim {
     if (e.state === 'dazed') dmg *= 1.5
     let crit = false
     if (p) { // 強化：利刃、會心
-      dmg *= 1 + 0.15 * p.up.atk
+      dmg *= (1 + 0.15 * p.up.atk) * (1 + 0.05 * p.perks.edge) // 磨刀石
       if (p.up.crit && this.rand() < 0.12 * p.up.crit) { dmg *= 1.8; crit = true }
     }
     dmg = round(dmg)
@@ -783,7 +835,7 @@ export class EmberSim {
       const total = Object.values(e.dmgBy).reduce((a, b) => a + b, 0)
       if (total > 0) for (const [pid, d] of Object.entries(e.dmgBy)) {
         const q = this.players.get(pid)
-        if (q) this.gainXp(q, e.def.xp * (1 + 0.3 * this.tier) * (d / total))
+        if (q) this.gainXp(q, e.def.xp * (1 + 0.3 * this.tier) * (1 + 0.1 * q.perks.lore) * (d / total)) // 旅人手札
       }
       this.hazards = this.hazards.filter((h) => h.owner !== e.id)
       this.emit({ k: 'die', id: e.id, type: e.type, x: r3(e.x), z: r3(e.z) })
@@ -814,6 +866,10 @@ export class EmberSim {
     const d = hypot(p.x - fromX, p.z - fromZ) || 1, kb = heavy ? 7 : 4
     p.kx = ((p.x - fromX) / d) * kb; p.kz = ((p.z - fromZ) / d) * kb
     this.emit({ k: 'hit', who: 'p', id: p.id, x: r3(p.x), z: r3(p.z), dmg, big: heavy })
+    if (p.hp <= 0 && p.perks.ward && !p.wardUsed) { // 還魂符：每趟旅途一次
+      p.wardUsed = true; p.hp = round(p.maxHp * 0.5); p.inv = 1.5
+      this.emit({ k: 'buff', id: p.id, what: 'ward', x: r3(p.x), z: r3(p.z) })
+    }
     if (p.hp <= 0) {
       p.hp = 0; p.state = 'down'; p.atkT = -1; p.dodgeT = -1; p.revive = 0; p.kx = p.kz = 0
       this.emit({ k: 'down', id: p.id, x: r3(p.x), z: r3(p.z) })
@@ -916,9 +972,14 @@ export class EmberSim {
           }
           break
         }
-        if (e.type === 'lamp' || e.type === 'sprout') {
+        if (e.type === 'lamp' || e.type === 'sprout' || e.type === 'tide') {
           const sight = e.type === 'sprout' || !segmentBlocked(e.x, e.z, tgt.x, tgt.z, 0.12) // 筍靈從地下出招，不需要視線
-          if (sight && e.cd <= 0 && d < 8) { this.setState(e, 'cast'); break }
+          if (sight && e.cd <= 0 && d < (e.type === 'tide' ? 5.5 : 8)) {
+            this.setState(e, 'cast')
+            // 潮靈鼓起時腳下先出現一小圈水紋
+            if (e.type === 'tide') this.hazards.push({ id: this.nextId++, kind: 'circle', owner: e.id, x: e.x, z: e.z, r: 0.8, t: 0, dur: 0.9 })
+            break
+          }
           if (!sight || d > 6) this.seek(e, tgt.x, tgt.z, def.speed, dt) // 沒有視線就繞出來
           else if (d < 3) { // 被貼近就後撤
             this.face(e, tgt, 8, dt)
@@ -980,7 +1041,9 @@ export class EmberSim {
       }
       case 'cast': // 燈角靈聚火後吐出火彈；筍靈讓竹筍從目標腳下破土
         this.face(e, tgt, 6, dt)
-        if (e.t >= 0.8 && e.type === 'sprout') {
+        if (e.type === 'tide') {
+          if (e.t >= 0.9) { this.ring(e.x, e.z, { speed: 3.2, maxR: 5.5, dmg: def.ring }); this.setState(e, 'recover'); e.cd = 3.4 + this.rand() * 1.0 }
+        } else if (e.t >= 0.8 && e.type === 'sprout') {
           for (const lead of [0, 0.55]) this.hazards.push({ id: this.nextId++, kind: 'circle', owner: 0, x: tgt.x + tgt.vx * lead, z: tgt.z + tgt.vz * lead, r: 0.95, t: 0, dur: 0.9, dmg: def.spike })
           this.setState(e, 'recover'); e.cd = 2.6 + this.rand() * 0.9
         } else if (e.t >= 0.8) {
@@ -990,6 +1053,11 @@ export class EmberSim {
         }
         break
     }
+  }
+  // 向外擴散的水圈：圈帶掃到才受傷，每人只算一次；可以閃身穿過，障礙物後方掃不到
+  ring(x, z, { speed, maxR, dmg, band = 0.5, r0 = 0.5 }) {
+    this.hazards.push({ id: this.nextId++, kind: 'ring', owner: 0, x, z, r: r0, r0, speed, band, dmg, hit: new Set(), t: 0, dur: (maxR - r0) / speed })
+    this.emit({ k: 'ring', x: r3(x), z: r3(z) })
   }
   strikePlayers(e, dmg, pad) {
     for (const p of this.players.values()) {
@@ -1019,6 +1087,32 @@ export class EmberSim {
         if (boss || behind || this.rand() < 0.35) seq.push(fan(boss ? 0.55 : 0.65, PI, 0))
         if (boss && e.p2) seq.push(fan(0.45, PI, 0))
         return [...seq, { kind: 'wait', dur: boss ? 1.1 : 1.0 }]
+      }
+      return null
+    }
+    if (e.type === 'tideGuard' || e.type === 'dragon') {
+      // 月潮灣：潮衛與滄海龍王。掀浪把場地分四道依序拍下，不需要視線
+      const surge = (cols, gap, dmg) => ({ kind: 'surge', cols, gap, lead: 0.95, dmg, dur: 0.95 + gap * (cols.length - 1) + 0.15 })
+      const tail = { kind: 'fan', dur: 0.75, turn: 0, track: 0.4, arc: 2.6, r: boss ? 3.2 : 2.9, dmg: boss ? 22 : 18 }
+      if (!boss) {
+        if (e.rainCd <= 0 && d < 9) { // 目標腳下那一道，再來是靠場中的隔壁一道
+          const L = laneOf(tgt.x)
+          e.rainCd = 6.5
+          return [surge([L, L < LANES / 2 ? L + 1 : L - 1], 0.6, 15), { kind: 'wait', dur: 0.7 }]
+        }
+        return sight && d < 2.5 ? [tail, { kind: 'wait', dur: 1.0 }] : null
+      }
+      if (e.rainCd <= 0) {
+        e.rainCd = e.p2 ? 7.5 : 9.5
+        const flip = this.rand() < 0.5
+        // 第一階段由一岸掃到另一岸；第二階段兩岸同時起浪往中間合攏，或由中間往兩岸推
+        const cols = e.p2 ? (flip ? [0, 3, 1, 2] : [1, 2, 0, 3]) : flip ? [0, 1, 2, 3] : [3, 2, 1, 0]
+        return [surge(cols, e.p2 ? 0.4 : 0.5, 20), { kind: 'wait', dur: 0.6 }]
+      }
+      if (sight && d < 2.6 && this.rand() < 0.65) return [tail, { kind: 'wait', dur: 0.9 }] // 貼身時多半甩尾，偶爾直接吐水圈
+      if (d < 8.5) {
+        const spit = { kind: 'spit', dur: 0.85, speed: 3.4, maxR: 7.5, dmg: 16 }
+        return e.p2 ? [spit, { ...spit, dur: 0.55 }, { kind: 'wait', dur: 1.0 }] : [spit, { kind: 'wait', dur: 1.1 }]
       }
       return null
     }
@@ -1074,6 +1168,12 @@ export class EmberSim {
       } else if (s.kind === 'dash') {
         this.face(e, tgt, 99, 1)
         this.hazards.push({ id: this.nextId++, kind: 'line', owner: e.id, x: e.x, z: e.z, yaw: e.yaw, len: s.len, w: 1.3, t: 0, dur: s.dur })
+      } else if (s.kind === 'surge') {
+        // 掀浪：各道依 cols 的順序先後亮起預兆，預兆填滿時整道拍下（由 updateHazards 結算）
+        s.cols.forEach((c, i) => this.hazards.push({ id: this.nextId++, kind: 'line', owner: 0, x: LANE_X0 + LANE_W * (c + 0.5), z: -8.6, yaw: 0, len: 13, w: LANE_W, t: -s.gap * i, dur: s.lead, dmg: s.dmg }))
+        this.emit({ k: 'surgeStart', id: e.id })
+      } else if (s.kind === 'spit') {
+        this.hazards.push({ id: this.nextId++, kind: 'circle', owner: e.id, x: e.x, z: e.z, r: 1.1, t: 0, dur: s.dur })
       } else if (s.kind === 'leap') {
         // 躍起：落點以紅圈預告，空中無法被攻擊
         const q = { x: tgt.x, z: tgt.z }
@@ -1139,6 +1239,8 @@ export class EmberSim {
       const u = smooth(min(1, e.t / s.dur))
       e.x = s.fx + (s.tx - s.fx) * u; e.z = s.fz + (s.tz - s.fz) * u
       if (e.t >= s.dur) { e.x = s.tx; e.z = s.tz; e.invuln = false; e.air = false; e.step = null }
+    } else if (s.kind === 'spit') {
+      if (e.t >= s.dur) { this.ring(e.x, e.z, { speed: s.speed, maxR: s.maxR, dmg: s.dmg, band: 0.55, r0: 0.8 }); e.step = null }
     } else if (s.kind === 'rain') {
       // 範圍落擊（落楓亂舞／竹筍陣）：分三波落在每位玩家腳下
       for (const at of [0, 0.6, 1.2]) if (e.t >= at && e.t - dt < at)
@@ -1212,9 +1314,20 @@ export class EmberSim {
       if (h.owner) {
         const e = this.enemies.find((q) => q.id === h.owner)
         if (e) { h.x = e.x; h.z = e.z; h.yaw = e.yaw }
+      } else if (h.kind === 'ring') {
+        h.r = h.r0 + h.speed * max(0, h.t)
+        for (const p of this.players.values()) {
+          if (h.hit.has(p.id) || abs(hypot(p.x - h.x, p.z - h.z) - h.r) > h.band / 2 + PLAYER_R * 0.5) continue
+          if (segmentBlocked(h.x, h.z, p.x, p.z)) continue
+          if (this.hurtPlayer(p, h.dmg, h.x, h.z) !== 'none') h.hit.add(p.id) // 命中或閃過都只算一次
+        }
       } else if (h.kind === 'circle' && h.t >= h.dur) {
         this.emit({ k: 'slam', x: r3(h.x), z: r3(h.z), r: h.r, foe: true })
         for (const p of this.players.values()) if (hypot(p.x - h.x, p.z - h.z) < h.r + PLAYER_R * 0.5) this.hurtPlayer(p, h.dmg, h.x, h.z)
+      } else if (h.kind === 'line' && h.dmg && h.t >= h.dur) {
+        // 掀浪：整道從北到南一起拍下。yaw 固定為 0（朝 +Z），所以直接比 x 與 z
+        this.emit({ k: 'surge', x: r3(h.x), z: r3(h.z), w: h.w, len: h.len })
+        for (const p of this.players.values()) if (abs(p.x - h.x) < h.w / 2 && p.z >= h.z && p.z <= h.z + h.len) this.hurtPlayer(p, h.dmg, p.x, h.z)
       }
     }
     this.hazards = this.hazards.filter((h) => h.t < h.dur)
@@ -1224,7 +1337,7 @@ export class EmberSim {
   snapshot() {
     const st = this.realm.stages[this.stage]
     const out = {
-      phase: this.phase, time: r3(this.time), pt: r3(this.pt), journey: this.journey,
+      phase: this.phase, time: r3(this.time), pt: r3(this.pt), journey: this.journey, journeyId: this.journeyId, award: this.phase === 'victory' ? this.award : null,
       realm: this.realm.name, realmIndex: this.realmIndex, realms: REALMS.length, pickLeft: this.phase === 'levelup' ? r3(max(0, PICK_TIME - this.pt)) : 0,
       stage: this.stage, stages: this.realm.stages.length, stageName: st.name, hint: st.hint, boss: !!st.boss,
       wave: this.wave, waves: st.waves.length,
@@ -1234,6 +1347,7 @@ export class EmberSim {
         swing: p.atkT < 0 ? -1 : r3(p.atkT / JOB[p.job].scale), dodge: r3(p.dodgeT), gait: r3(p.gait), step: r3(p.step),
         cd: r3(p.dodgeCd / DODGE.cd), haste: p.haste > 0, homing: p.homing, combo: p.combo, inv: p.inv > 0, revive: r3(p.revive),
         dealt: p.dealt, kills: p.kills,
+        perks: p.perks, slow: !!p.slow, ward: !!p.perks.ward && !p.wardUsed,
         level: p.level, xp: round(p.xp), need: xpNeed(p.level), pend: p.pend, up: p.up, pick: p.pick,
       })),
       enemies: this.enemies.map((e) => ({
@@ -1242,7 +1356,7 @@ export class EmberSim {
         go: !!(e.step && e.step.go), flash: e.flash > 0, p2: !!e.p2, stag: e.stag > 0, air: !!e.air,
       })),
       shots: this.shots.map((s) => ({ id: s.id, kind: s.kind, x: r3(s.x), z: r3(s.z), vx: r3(s.vx), vz: r3(s.vz) })),
-      hazards: this.hazards.map((h) => ({ id: h.id, kind: h.kind, x: r3(h.x), z: r3(h.z), yaw: r3(h.yaw || 0), r: h.r, arc: h.arc, len: h.len, w: h.w, p: r3(h.t / h.dur) })),
+      hazards: this.hazards.map((h) => ({ id: h.id, kind: h.kind, x: r3(h.x), z: r3(h.z), yaw: r3(h.yaw || 0), r: h.kind === 'ring' ? r3(h.r) : h.r, arc: h.arc, len: h.len, w: h.w, band: h.band, p: r3(max(0, h.t) / h.dur) })),
       events: this.events,
     }
     this.events = []
