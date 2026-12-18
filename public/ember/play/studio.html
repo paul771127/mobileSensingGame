@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>夕楓城 ・ 敵人演練</title>
+    <style>
+      @font-face {
+        font-family: brush;
+        src: url(../brush.ttf);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #211735;
+        color: #ffefd0;
+        font: bold clamp(12px, 1.45vw, 20px) system-ui;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+      }
+      header,
+      footer {
+        position: absolute;
+        left: 0;
+        width: 100%;
+        padding: 2.4vh 3vw;
+        display: flex;
+        align-items: center;
+        gap: 0.7em;
+        flex-wrap: wrap;
+        background: linear-gradient(#180f29c9, transparent);
+      }
+      header {
+        top: 0;
+      }
+      footer {
+        bottom: 0;
+        background: linear-gradient(transparent, #140f22dc);
+      }
+      select,
+      button,
+      a {
+        color: #ffe7bd;
+        background: #261b2cef;
+        border: 1px solid #deb06e99;
+        font: inherit;
+        padding: 0.55em 0.94em;
+        border-radius: 1.8em;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      button:hover,
+      a:hover,
+      button[aria-pressed='true'] {
+        background: #ffd487;
+        color: #371926;
+      }
+      strong {
+        font: clamp(27px, 4vw, 64px) brush;
+        margin-right: auto;
+        text-shadow: 0 3px 6px #220407;
+      }
+      #seek {
+        accent-color: #ffd583;
+        flex: 1;
+        min-width: 98px;
+      }
+      output {
+        font-variant-numeric: tabular-nums;
+      }
+      option {
+        background: #211735;
+      }
+      #status {
+        margin-left: auto;
+      }
+      @media (max-width: 600px) {
+        strong {
+          width: 100%;
+        }
+        header,
+        footer {
+          gap: 0.3em;
+          padding: 1em;
+        }
+        button,
+        a,
+        select {
+          padding: 0.4em 0.66em;
+        }
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/vendor/three/build/three.module.min.js",
+          "three/addons/": "/vendor/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <header>
+      <strong>夕楓城</strong
+      ><select aria-label="小關" id="level"></select
+      ><select aria-label="敵人" id="type"></select
+      ><a href="/ember/play">開始旅途</a>
+    </header>
+    <footer>
+      <button id="play">暫停</button><button id="speed">半速</button><button id="camera">場地全景</button
+      ><select id="clip" aria-label="動作"></select
+      ><input id="seek" type="range" min="0" step=".001" value="0" aria-label="演出時間" /><output
+        id="status"
+      ></output>
+    </footer>
+    <script type="module" src="studio.js"></script>
+  </body>
+</html>
