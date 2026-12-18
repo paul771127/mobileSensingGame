@@ -13,3 +13,5 @@
 ## 夕楓城美術已整合
 
 以本分支的 `public/ember/play/` 為可玩版。請先讀 `docs/ember-maple.md` 和 `docs/ember-play.md`。敵人逐招檢視頁為 `/ember/play/studio.html`，美術測試為 `node test/maple-art.test.mjs`。沿用 `sim.js` 的接觸時刻與場地座標。開發下一境時請先為場地和敵人依 realm 選取模組，避免不同境共用 stage 索引。
+
+夕楓城五小關與落楓劍聖的配樂、四職及敵人音效已接入。請讀 [聲音交接](docs/ember-audio.md)，保留敵方受擊事件的攻擊者職業欄位 `hit.job`，前後端一起更新。

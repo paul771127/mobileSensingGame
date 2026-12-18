@@ -186,3 +186,67 @@
     top: 13%;
   }
 }
+
+#sound {
+  position: fixed;
+  z-index: 7;
+  right: 1.4vw;
+  top: 1.5vh;
+  pointer-events: none;
+}
+#sound summary,
+#sound section {
+  background: #211622f2;
+  border: 1px solid #dbae67;
+  border-radius: 1em;
+  pointer-events: auto;
+}
+#sound summary {
+  width: 2.65em;
+  height: 2.65em;
+  display: grid;
+  place-items: center;
+  list-style: none;
+  cursor: pointer;
+  margin-left: auto;
+}
+#sound summary::-webkit-details-marker {
+  display: none;
+}
+#sound svg {
+  width: 1.45em;
+  fill: none;
+  stroke: #ffe3ac;
+  stroke-width: 1.9;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+#sound.silent .waves,
+#sound:not(.silent) .cross {
+  display: none;
+}
+#sound section {
+  margin-top: 0.35em;
+  padding: 0.85em 1em;
+  display: grid;
+  gap: 0.72em;
+  box-shadow: 0 5px 22px #180e2390;
+}
+#sound label {
+  display: flex;
+  gap: 1em;
+  align-items: center;
+}
+#sound input {
+  width: 9em;
+  accent-color: #ffd07b;
+  padding: 0;
+  cursor: pointer;
+}
+#sound button {
+  font-size: 0.88em;
+  border-radius: 0.5em;
+}
+#net {
+  margin-right: 3em;
+}

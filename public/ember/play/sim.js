@@ -840,7 +840,7 @@ export class EmberSim {
         if (e.state !== 'chase') { e.state = 'chase'; e.t = 0; this.hazards = this.hazards.filter((h) => h.owner !== e.id) } // 蓄勢被打斷，預兆一併消失
       }
     }
-    this.emit({ k: 'hit', who: 'e', id: e.id, x: r3(e.x), z: r3(e.z), dmg, big: dmg >= 40 || crit, crit })
+    this.emit({ k: 'hit', who: 'e', job: p?.job, id: e.id, x: r3(e.x), z: r3(e.z), dmg, big: dmg >= 40 || crit, crit })
     if (e.hp <= 0) {
       if (p) { p.kills++; if (p.up.leech && p.state !== 'down') p.hp = min(p.maxHp, p.hp + 3 * p.up.leech) }
       // 經驗各自計算：依每位旅人對牠造成的傷害比例分配

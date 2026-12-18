@@ -1,3 +1,4 @@
+import {installSound, soundtrack} from './audio/mixer.js'
 import {emblem,icons} from './maple-ui.js'
 import {makeTrail,updateTrail,warning,projectile,arcEffect,disposeFx,gesture,statusFx,updateStatus} from './maple-fx.js'
 import {court} from './maple-court.js'
@@ -14,6 +15,7 @@ const { PI, sin, cos, min, max, abs, hypot } = Math
 const $ = (id) => document.getElementById(id)
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt))
 const wrap = (a) => { a = (a + PI) % (2 * PI); if (a < 0) a += 2 * PI; return a - PI }
+installSound()
 const SLOT_COLORS = [0x59c8ff, 0xffd34d, 0x7dff9a, 0xff8ad1]
 const css = (hex) => '#' + hex.toString(16).padStart(6, '0')
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
@@ -164,7 +166,7 @@ function keyDown(code) {
   keymap().forEach((k, i) => { if (k.atk.includes(code)) press[i].a++; if (k.dodge.includes(code)) press[i].d++ })
 }
 addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT') return
+  if (e.target.tagName === 'INPUT' || e.target.closest?.('#sound') && ['Space', 'Enter'].includes(e.code)) return
   if (playing() && /^(Arrow|Space|Slash|Period)/.test(e.code)) e.preventDefault()
   if (e.code === 'Enter' && $('end').classList.contains('on') && !$('shop').classList.contains('on')) $('again').click()
   keyDown(e.code)
@@ -276,6 +278,7 @@ function connect(room) {
   ws.onclose = () => { if (mode === 'net') leaveToMenu('連線中斷') }
 }
 function leaveToMenu(text = '') {
+  soundtrack(null)
   if (ws) { const w = ws; ws = null; w.onclose = null; try { w.close() } catch { /* 已關閉 */ } }
   mode = null; sim = null; state = null
   for (const v of heroes.values()) dropHero(v); heroes.clear()
@@ -378,6 +381,7 @@ function rollCards() {
 }
 // 每次收到新狀態（本機每格、連線每次廣播）處理一次性的事件
 function onState() {
+  soundtrack(state)
   for (const e of state.events) {
     if (e.k === 'hit') {
       const foe = e.who === 'e'
