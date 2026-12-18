@@ -868,9 +868,12 @@ export function poseHero(hero, { t, gait = 0, cycle = 0, swing = -1, dodge = -1,
     // Foot is stationary in world space in the support half of a step.
     const z = f < 0.5 ? 0.5 - 2 * f : smooth(2 * f - 1) - 0.5
     const lift = f < 0.5 ? 0 : sin(PI * (2 * f - 1)) ** 2
+    // The spear moves its root 0.50 m during normalized phase .30–.448.
+    const step = job===3?ramp(swing,.30,.448):0
+    const plant=step*(1-ramp(swing,.49,.73))
     const footZ =
-      z * 1.0472 * gait + s * (0.082 + 0.147 * strike + 0.179 * tuck)
-    const footY = 0.228 * lift * gait + 0.11 * tuck
+      (s<0?-.5*plant:.081*plant)+z * 1.0472 * gait + s * (0.082 + 0.147 * strike + 0.179 * tuck)
+    const footY = 0.228 * lift * gait + 0.11 * tuck + (s>0?.144*sin(PI*step):.096*sin(PI*plant)*(step===1?1:0))
     const x = s * (0.165 + 0.106 * tuck)
     foot.position.set(x, footY, footZ)
     foot.rotation.x = lift * gait * 0.38

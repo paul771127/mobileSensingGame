@@ -1,7 +1,11 @@
+import {emblem,icons} from './maple-ui.js'
+import {makeTrail,updateTrail,warning,projectile,arcEffect,disposeFx,gesture,statusFx,updateStatus} from './maple-fx.js'
+import {court} from './maple-court.js'
+import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
 // 《燼之旅》遊玩入口：渲染、輸入、介面與連線。玩法規則全在 sim.js，這裡只把狀態畫出來。
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
-import { EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, LANTERNS, ENEMY, MAX_PLAYERS } from './sim.js'
+import { EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, ENEMY, MAX_PLAYERS } from './sim.js'
 
 const { T, V } = kit
 const { PI, sin, cos, min, max, abs, hypot } = Math
@@ -32,17 +36,19 @@ function resize() {
 }
 addEventListener('resize', resize)
 resize()
-const { sun } = kit.lightRig(scene)
-const env = kit.environment(scene, 0, { splitLanterns: true })
-scene.background = new T.Color(env.sky)
-scene.fog = new T.FogExp2(env.sky, 0.028)
-sun.color.set(env.sunColor)
-// 石燈籠上半部：各自持有材質，遮住旅人時淡出；底座與陰影留在合批內不受影響
-const lanternTops = env.tops.map((g, i) => {
-  const mats = []
-  g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; mats.push(o.material) } })
-  return { g, mats, x: LANTERNS[i][0], z: LANTERNS[i][1], a: 1 }
-})
+const {sun,hemi,rim}=kit.lightRig(scene)
+let env
+function setCourt(index){
+ if(env?.index===index)return
+ env?.dispose()
+ env=court(scene,index)
+ scene.background=new T.Color(env.sky)
+ scene.fog=new T.FogExp2(env.sky,.022)
+ sun.color.set(env.sunColor)
+ hemi.intensity=index===2?1.12:1.49
+ rim.color.set(index===2?0x86caff:index===5?0xff6a42:0xffe9c2)
+}
+setCourt(0)
 const motes = Array.from({ length: 48 }, () => kit.mesh(scene, new T.OctahedronGeometry(0.043), kit.gold))
 
 // ---------- 旅人與敵人的模型 ----------
@@ -58,46 +64,20 @@ function heroView(p) {
     const ring = new T.Mesh(ringGeo, new T.MeshBasicMaterial({ color: SLOT_COLORS[p.slot % 4], transparent: true, opacity: 0.85, depthTest: false }))
     ring.renderOrder = 5
     scene.add(ring)
-    v = { hero, ring, race: p.race, job: p.job, x: p.x, z: p.z, yaw: p.yaw, state: p.state, swing: -1, hurt: 0, down: 0, from: null, mix: 1 }
+    v = { hero, ring, trail:makeTrail(scene,p.job),status:statusFx(scene),dx:0,dz:0, race: p.race, job: p.job, x: p.x, z: p.z, yaw: p.yaw, state: p.state, swing: -1, hurt: 0, down: 0, from: null, mix: 1 }
     heroes.set(p.id, v)
   }
   return v
 }
-function dropHero(v) { kit.disposeHero(v.hero); v.ring.material.dispose(); v.ring.removeFromParent() }
-const TINT = { imp: [0xff6a3d, 0.38], lamp: [0xffb43a, 0.55], guard: [0x140a26, 0.45] }
-// 落楓劍聖暫用人族劍士的模型換色放大，待 Codex 交付正式首領
-const BOSS_LOOK = { hair: 0xf1ece2, skin: 0xe9c9b0, cloth: 0x5a1220, trim: 0xffb629 }
-function foeView(e) {
-  let v = foes.get(e.id)
-  if (v) return v
-  const def = ENEMY[e.type]
-  if (def.boss) {
-    const hero = kit.buildHero(scene, 0, 0, BOSS_LOOK)
-    hero.root.scale.setScalar(def.scale)
-    v = { boss: true, hero, x: e.x, z: e.z, yaw: e.yaw, swing: -1, step: 0, gait: 0, state: e.state, from: null, mix: 1 }
-  } else {
-    const sp = kit.spirit(scene)
-    const mats = []
-    sp.p.traverse((o) => {
-      if (!o.isMesh) return
-      o.material = o.material.clone()
-      const tint = TINT[e.type]
-      if (tint && o.material.isMeshStandardMaterial && [0x43315b, 0x674978].includes(o.material.color.getHex())) o.material.color.lerp(new T.Color(tint[0]), tint[1])
-      if (o.material.isMeshStandardMaterial) mats.push(o.material)
-    })
-    sp.root.scale.setScalar(def.scale)
-    v = { sp, mats, x: e.x, z: e.z, yaw: e.yaw, react: 0, spin: 0 }
-  }
-  v.type = e.type; v.def = def
-  foes.set(e.id, v)
-  return v
+function dropHero(v) { disposeFx(v.trail.o);disposeFx(v.status); kit.disposeHero(v.hero); v.ring.material.dispose(); v.ring.removeFromParent() }
+const fallen=[],arcs=[]
+function foeView(e){
+ let v=foes.get(e.id)
+ if(v&&v.type!==e.type){disposeFoe(v);v=null}
+ if(!v){v=makeFoe(scene,e,ENEMY[e.type]);foes.set(e.id,v)}
+ return v
 }
-function dropFoe(v) {
-  if (v.boss) return kit.disposeHero(v.hero)
-  v.sp.p.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose() } })
-  v.sp.root.removeFromParent()
-}
-
+function dropFoe(v){disposeFoe(v)}
 // ---------- 特效 ----------
 const sparks = Array.from({ length: 10 }, () => { const g = kit.sparkBurst(scene); g.visible = false; return { g, t: 9 } })
 let sparkAt = 0
@@ -113,7 +93,7 @@ function shock(x, z, r, color = 0xfff7bb) {
   rings.push({ m, r, t: 0 })
 }
 const puffs = []
-const puffGeo = new T.OctahedronGeometry(0.07)
+const puffGeo = new T.OctahedronGeometry(0.104).scale(1,.27,.58)
 function puff(x, z, color, n = 10, y = 0.8) {
   for (let i = 0; i < n; i++) {
     const m = new T.Mesh(puffGeo, new T.MeshBasicMaterial({ color, transparent: true }))
@@ -125,12 +105,11 @@ function puff(x, z, color, n = 10, y = 0.8) {
 const floats = [] // 飄字（傷害、回復、狀態）
 function floatText(x, y, z, text, color, size = 1) { floats.push({ x, y, z, text, color, size, t: 0 }) }
 let shake = 0
-const boltMat = new T.MeshBasicMaterial({ color: 0x84ffff }), emberMat = new T.MeshBasicMaterial({ color: 0xff8a3a })
 const dangerMat = () => new T.MeshBasicMaterial({ color: 0xff3b2f, transparent: true, opacity: 0.2, depthWrite: false, side: T.DoubleSide })
 function decalView(h) {
   let v = decals.get(h.id)
   if (v) return v
-  // 敵人招式的地面預兆（暫用程式繪製的色塊）：外框是範圍，內層隨時間填滿，填滿即出手
+  // 敵人招式的地面預兆（金邊與進度填色）：外框是範圍，內層隨時間填滿，填滿即出手
   let geo
   if (h.kind === 'fan') geo = new T.CircleGeometry(h.r, 40, PI / 2 - h.arc / 2, h.arc)
   else if (h.kind === 'circle') geo = new T.CircleGeometry(h.r, 36)
@@ -139,7 +118,7 @@ function decalView(h) {
   const g = new T.Group(), base = new T.Mesh(geo, dangerMat()), fill = new T.Mesh(geo, dangerMat())
   fill.material.opacity = 0.42; fill.position.y = 0.004
   g.add(base, fill); g.position.y = 0.03; scene.add(g)
-  v = { g, fill, geo }
+  v = { g, fill, geo, mark:warning(g,h) }
   decals.set(h.id, v)
   return v
 }
@@ -274,9 +253,11 @@ function leaveToMenu(text = '') {
   if (ws) { const w = ws; ws = null; w.onclose = null; try { w.close() } catch { /* 已關閉 */ } }
   mode = null; sim = null; state = null
   for (const v of heroes.values()) dropHero(v); heroes.clear()
-  for (const v of foes.values()) dropFoe(v); foes.clear()
+  for (const v of foes.values()) dropFoe(v); foes.clear();for(const {v} of fallen)dropFoe(v);fallen.length=0;setCourt(0);hudKey=null;phaseSeen=null
   for (const m of shots.values()) m.removeFromParent(); shots.clear()
-  for (const v of decals.values()) { v.g.removeFromParent(); v.geo.dispose() } decals.clear()
+  for(const a of arcs)disposeFx(a.g)
+  arcs.length=0;floats.length=0
+  for (const v of decals.values()) { disposeFx(v.g) } decals.clear()
   show('menu', true); show('lobby', false); show('end', false)
   $('menuMsg').textContent = text
   $('cards').innerHTML = ''; $('stage').innerHTML = ''; $('boss').style.display = 'none'; $('banner').classList.remove('on'); $('net').textContent = ''
@@ -315,16 +296,19 @@ function onState() {
       const foe = e.who === 'e'
       spark(e.x, foe ? 1.0 : 1.2, e.z, e.big ? 1.5 : 1)
       floatText(e.x, 1.7, e.z, String(e.dmg), foe ? (e.big ? '#ffe28a' : '#ffffff') : '#ff6b55', e.big ? 1.35 : 1)
-      if (!foe) shake = max(shake, e.big ? 0.22 : 0.1)
+      if (!foe) {shake=max(shake,e.big?.22:.1);const h=heroes.get(e.id);if(h){h.hurtTime=0;h.hitLength=e.big?.4:.25}}
       else { const v = foes.get(e.id); if (v) v.react = 1 }
-    } else if (e.k === 'die') puff(e.x, e.z, e.type === 'lamp' ? 0xffb43a : 0x8a66b8, e.type === 'saint' ? 40 : 12)
-    else if (e.k === 'slam') { shock(e.x, e.z, e.r, e.foe ? 0xff5a3c : 0xfff7bb); if (!e.foe) shake = max(shake, 0.12) }
-    else if (e.k === 'slash') { shock(e.x, e.z, e.r, 0xff5a3c); const v = foes.get(e.id); if (v && !v.boss) v.spin = 1 }
-    else if (e.k === 'burst') { shock(e.x, e.z, 1.1, 0x84ffff); spark(e.x, 1, e.z, 1.2) }
+    } else if(e.k==='die'){
+      const v=foes.get(e.id)
+      if(v){foes.delete(e.id);fallen.push({v,et:0})}
+    }
+    else if (e.k === 'slam') { shock(e.x, e.z, e.r, e.foe ? 0xff5a3c : 0xfff7bb); if(!e.foe){shake=max(shake,.12);shock(e.x,e.z,e.r*.71,0xffbc42);puff(e.x,e.z,0xffac28,14,.16)} }
+    else if (e.k === 'slash') { arcs.push(arcEffect(scene,e)); const v = foes.get(e.id); if(v)v.after=.35 }
+    else if (e.k === 'burst') { shock(e.x,e.z,1.1,0x84ffff);puff(e.x,e.z,0x70faff,14,.75); spark(e.x, 1, e.z, 1.2) }
     else if (e.k === 'block') { spark(e.x, 0.9, e.z, 0.6); floatText(e.x, 1.5, e.z, '擋下', '#cfd8dc', 0.8) }
     else if (e.k === 'bonk') { spark(e.x, 1, e.z, 1.3); floatText(e.x, 1.9, e.z, '暈眩', '#ffe28a'); shake = max(shake, 0.1) }
-    else if (e.k === 'perfect') floatText(e.x, 2.1, e.z, '完美閃避', '#7ce6ff', 1.1)
-    else if (e.k === 'buff' && e.x != null) floatText(e.x, 2.1, e.z, e.what === 'heal' ? '連擊回氣 +6' : '龍鱗護盾', e.what === 'heal' ? '#7fe07a' : '#7ce6ff', 1.05)
+    else if (e.k === 'perfect'){shock(e.x,e.z,1.04,0x7ce6ff);floatText(e.x,2.1,e.z,'完美閃避','#7ce6ff',1.1)}
+    else if(e.k==='buff'&&e.x!=null) {shock(e.x,e.z,.85,e.what==='heal'?0x84ff91:0x73ffff);floatText(e.x, 2.1, e.z, e.what === 'heal' ? '連擊回氣 +6' : '龍鱗護盾', e.what === 'heal' ? '#7fe07a' : '#7ce6ff', 1.05)}
     else if (e.k === 'revive') floatText(e.x, 2.1, e.z, '重新站起', '#7fe07a', 1.1)
     else if (e.k === 'roar') { shock(e.x, e.z, 3.6, 0xff5a3c); shake = max(shake, 0.3) }
     else if (e.k === 'phase') banner('<h2><small>落楓劍聖</small>落楓亂舞</h2><p>劍聖召來角靈，並開始在腳下落下葉刃——看到紅圈就離開</p>', 2.6)
@@ -356,10 +340,10 @@ function updateHud(now) {
   const key = state.players.map((p) => `${p.id}:${p.race}:${p.job}:${p.name}`).join('|') + `#${state.stage}#${mode}`
   if (key !== hudKey) {
     hudKey = key
-    $('cards').innerHTML = state.players.map((p) => `<div class="card" id="card-${p.id}" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
-      <h3><span>${esc(p.name)}</span><em>${RACES[p.race]}・${JOBS[p.job]}</em></h3>
-      <p>${TECHNIQUES[p.job]}：${JOB_NOTES[p.job]}<br>${RACE_PASSIVES[p.race]}</p>
-      <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div><div class="tags"></div></div>`).join('')
+    $('cards').innerHTML = state.players.map((p) => {const [race,job,tech,trait]=icons(p);return `<div class="card" id="card-${p.id}" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
+      <h3><span>${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
+      <p>${tech}${TECHNIQUES[p.job]}：${JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}</p>
+      <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div><div class="tags"></div></div>`}).join('')
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : ''}"></i>`).join('')
     $('stage').innerHTML = `<b>${state.realm}</b>${state.boss ? '首領' : `小關 ${state.stage + 1}／${state.stages - 1}`}　${esc(state.stageName)}<span id="pips">${pips}</span><small id="wave"></small>`
     $('help').innerHTML = mode === 'duo'
@@ -383,7 +367,11 @@ function updateHud(now) {
     if (p.homing) tags.push('追擊就緒')
     if (p.shield > 0) tags.push(`護盾 ${p.shield}`)
     if (p.race === 0 && p.combo % 3 === 2) tags.push('下一擊回氣')
-    c.querySelector('.tags').textContent = tags.join('　')
+    const line=c.querySelector('.tags')
+    const label=tags.join('　')
+    const glyph=p.state==='down'?'down':p.shield?'shield':p.haste?'haste':p.homing?'homing':'dodge'
+    const value=label||(p.cd>0?'閃身冷卻':'閃身就緒')
+    if(line.dataset.key!==glyph+value){line.dataset.key=glyph+value;line.innerHTML=emblem(glyph)+esc(value)}
   }
   const boss = state.enemies.find((e) => ENEMY[e.type].boss || ENEMY[e.type].elite)
   $('boss').style.display = boss ? 'block' : 'none'
@@ -400,72 +388,34 @@ function project(x, y, z) {
 function drawHero(v, p, dt, t, age) {
   const { hero } = v
   const k = mode === 'net' ? 22 : 60
+  if(p.state==='dodge'&&v.state!=='dodge'){v.dodgeStart=v.yaw;v.dx=-sin(v.yaw);v.dz=-cos(v.yaw)}
+  if(p.state==='dodge'){
+    const len=hypot(p.x-v.x,p.z-v.z)
+    if(len>.018){v.dx=(p.x-v.x)/len;v.dz=(p.z-v.z)/len}
+  }
   v.x = damp(v.x, p.x, k, dt); v.z = damp(v.z, p.z, k, dt)
   if (hypot(v.x - p.x, v.z - p.z) > 3) { v.x = p.x; v.z = p.z }
-  v.yaw += wrap(p.yaw - v.yaw) * (1 - Math.exp(-k * dt))
+  const targetYaw=p.state==='dodge'&&abs(wrap(v.dodgeStart-p.yaw))>1.1?v.dodgeStart:p.yaw
+  v.yaw += wrap(targetYaw - v.yaw) * (1 - Math.exp(-k * dt))
   // 動作切換（出手、閃身、受擊、倒地、接下一擊）時，從目前姿勢以 0.1 秒混合過去
   const swing = p.swing < 0 ? -1 : p.swing + age / kit.swingScale[p.job]
   const dodge = p.dodge < 0 ? -1 : p.dodge + age
   if (p.state !== v.state || (swing >= 0 && swing < v.swing - 0.2) || (swing >= 0 && v.swing < 0)) { v.from = kit.capturePose(hero); v.mix = 0 }
   v.state = p.state; v.swing = swing
-  v.hurt = damp(v.hurt, p.state === 'hurt' ? 1 : 0, p.state === 'hurt' ? 30 : 9, dt)
-  v.down = damp(v.down, p.state === 'down' ? 1 : 0, 9, dt)
-  hero.root.position.set(v.x, 0.34 * v.down, v.z)
-  hero.root.rotation.set((-PI / 2) * v.down, v.yaw, 0) // 倒地暫以向後躺平表示，待 Codex 補正式動作
+  v.hurtTime=(v.hurtTime??1)+dt; const reaction=v.hurtTime/(v.hitLength||.25)
+  v.hurt=kit.ramp(reaction,0,.25)*(1-kit.ramp(reaction,.25,1))*(v.hitLength===.4?1:.68)
+  v.down = damp(v.down, p.state === 'down' ? 1 : 0, 5.8, dt)
+  hero.root.position.set(v.x, 0, v.z)
+  hero.root.rotation.set(0,v.yaw,0)
   kit.poseHero(hero, { t, gait: min(1, p.gait) * (1 - v.down), cycle: p.step, swing, dodge, hurt: max(v.hurt, v.down * 0.6) })
+  gesture(v,p,state,t,dt,dodge,swing);updateStatus(v.status,p,t)
   if (v.mix < 1) { v.mix = min(1, v.mix + dt / 0.1); kit.blendPose(hero, v.from, kit.smooth(v.mix)) }
-  hero.root.visible = !(p.inv && p.state !== 'down' && p.state !== 'dodge' && Math.floor(t * 14) % 2) // 受擊後的無敵時間閃爍
+  hero.root.visible=true;updateTrail(v,t,swing)
   v.ring.position.set(v.x, 0.03, v.z)
   v.ring.material.opacity = p.state === 'down' ? 0.35 : 0.85
 }
-function drawBoss(v, e, dt, t, age) {
-  const { hero } = v
-  const px = v.x, pz = v.z
-  v.x = damp(v.x, e.x, 30, dt); v.z = damp(v.z, e.z, 30, dt)
-  v.yaw += wrap(e.yaw - v.yaw) * (1 - Math.exp(-25 * dt))
-  const speed = hypot(v.x - px, v.z - pz) / max(dt, 1e-4)
-  v.gait = damp(v.gait, min(1, speed / 2.4), 10, dt)
-  v.step += (speed * dt / (2.094 * v.def.scale)) * 2 * PI
-  // 扇形斬：預兆期間蓄勢，預兆填滿的瞬間正好揮到接觸點（0.457），之後以實際速度收刀
-  const et = e.t + age
-  let swing = v.swing
-  if (e.state === 'fan') swing = 0.1 + (0.457 - 0.1) * min(1, et / e.dur)
-  else if (e.state === 'dash') swing = e.go ? 0.5 : 0.3 * min(1, et / e.dur)
-  else if (e.state === 'rain' || e.state === 'roar') swing = 0.3 + 0.03 * sin(t * 9)
-  else if (swing >= 0) { swing += dt; if (swing >= 1.24) swing = -1 }
-  if (e.state !== v.state) { v.from = kit.capturePose(hero); v.mix = 0 }
-  v.state = e.state; v.swing = swing
-  hero.root.position.set(v.x, e.state === 'spawn' ? -1.2 * (1 - min(1, et / 0.9)) : 0, v.z)
-  hero.root.rotation.y = v.yaw
-  kit.poseHero(hero, { t, gait: v.gait, cycle: v.step, swing, dodge: e.go ? 0.37 : -1, hurt: 0 })
-  if (v.mix < 1) { v.mix = min(1, v.mix + dt / 0.1); kit.blendPose(hero, v.from, kit.smooth(v.mix)) }
-  hero.root.visible = !(e.flash && Math.floor(t * 30) % 2)
-}
-function drawSpirit(v, e, dt, t, age) {
-  const { sp } = v, et = e.t + age
-  v.x = damp(v.x, e.x, 30, dt); v.z = damp(v.z, e.z, 30, dt)
-  v.yaw += wrap(e.yaw - v.yaw) * (1 - Math.exp(-25 * dt))
-  v.react = max(0, v.react - dt * 2.6); v.spin = max(0, v.spin - dt * 3)
-  let y = 0.88 + 0.079 * sin(t * 4 + e.id), pitch = 0, roll = 0.07 * sin(4 * t + e.id), scale = 1
-  // 以下各狀態的姿勢是用現有角靈模型湊的暫代演出
-  if (e.state === 'spawn') { scale = kit.smooth(et / 0.9); y += 0.6 * (1 - scale) }
-  else if (e.state === 'aim') { pitch = 0.75 * kit.smooth(et / 0.5); y -= 0.25 * kit.smooth(et / 0.5) } // 壓低雙角
-  else if (e.state === 'charge') { pitch = 0.85; y -= 0.3 }
-  else if (e.state === 'windup') { pitch = -0.45 * kit.smooth(et / 0.3); scale = 1 + 0.08 * sin(et * 40) }
-  else if (e.state === 'lunge') pitch = 0.6
-  else if (e.state === 'dazed') { roll = 0.35 * sin(t * 9); y -= 0.35; pitch = 0.3 }
-  else if (e.state === 'cast') { scale = 1 + 0.2 * kit.smooth(et / 0.8); pitch = -0.3 * kit.smooth(et / 0.8) }
-  else if (e.state === 'fan') { const u = min(1, et / e.dur); pitch = -0.5 * kit.smooth(u * 1.4) + 1.1 * kit.smooth((u - 0.8) * 5); y += 0.3 * kit.smooth(u * 1.4) }
-  pitch -= v.react * 0.6; y += v.react * 0.247
-  sp.root.position.set(v.x, 0, v.z)
-  sp.root.rotation.y = v.yaw + v.spin * v.spin * 2 * PI
-  sp.p.position.y = y
-  sp.p.rotation.set(pitch, 0, roll)
-  sp.p.scale.setScalar(scale)
-  const lit = e.flash ? 0.55 : e.state === 'cast' ? 0.5 * kit.smooth(et / 0.8) : e.state === 'aim' ? 0.25 * kit.smooth(et / 0.6) : 0
-  for (const m of v.mats) m.emissive.setRGB(lit, lit * (e.flash ? 1 : 0.45), lit * (e.flash ? 1 : 0.1))
-}
 function drawWorld(dt, t) {
+  setCourt(state.stage)
   const age = mode === 'net' ? min(0.1, (performance.now() - stateAt) / 1000) : 0
   // 旅人
   const seen = new Set()
@@ -473,14 +423,15 @@ function drawWorld(dt, t) {
   for (const [id, v] of heroes) if (!seen.has(id)) { dropHero(v); heroes.delete(id) }
   // 敵人
   seen.clear()
-  for (const e of state.enemies) { seen.add(e.id); const v = foeView(e); v.boss ? drawBoss(v, e, dt, t, age) : drawSpirit(v, e, dt, t, age) }
+  for (const e of state.enemies) { seen.add(e.id); const v = foeView(e); drawFoe(v,e,dt,t,age) }
   for (const [id, v] of foes) if (!seen.has(id)) { dropFoe(v); foes.delete(id) }
   // 投射物
   seen.clear()
   for (const s of state.shots) {
     seen.add(s.id)
     let m = shots.get(s.id)
-    if (!m) { m = kit.ball(scene, s.kind === 'bolt' ? boltMat : emberMat, 0, 0, 0, s.kind === 'bolt' ? 0.144 : 0.17); m.castShadow = false; shots.set(s.id, m) }
+    if (!m) { m = projectile(scene,s); shots.set(s.id, m) }
+    m.rotation.y=Math.atan2(s.vx,s.vz);m.rotation.z=t*6
     m.position.set(s.x + s.vx * age, 1.0 + 0.05 * sin(t * 20 + s.id), s.z + s.vz * age)
   }
   for (const [id, m] of shots) if (!seen.has(id)) { m.removeFromParent(); shots.delete(id) }
@@ -491,12 +442,17 @@ function drawWorld(dt, t) {
     const v = decalView(h)
     v.g.position.x = h.x; v.g.position.z = h.z; v.g.rotation.y = h.yaw
     const p = min(1, h.p)
+    const leaf=v.mark.userData.leaf
+    if(leaf){leaf.position.y=4.3*(1-p*p)+.2;leaf.rotation.y=p*6.28}
+    v.mark.position.y=.012+.003*sin(t*13)
+    v.fill.material.opacity=.31+.37*p
     if (h.kind === 'line') v.fill.scale.set(1, 1, max(0.001, p)); else v.fill.scale.setScalar(max(0.001, p))
   }
-  for (const [id, v] of decals) if (!seen.has(id)) { v.g.removeFromParent(); v.geo.dispose(); decals.delete(id) }
+  for (const [id, v] of decals) if (!seen.has(id)) { disposeFx(v.g); decals.delete(id) }
   // 石燈籠：旅人走到燈後（鏡頭在南面）時淡出上半部
-  for (const L of lanternTops) {
-    const hide = state.players.some((p) => abs(p.x - L.x) < 0.8 && p.z < L.z + 0.1 && p.z > L.z - 1.9)
+  const actors=[...state.players,...state.enemies]
+  for (const L of env.faders) {
+    const hide = actors.some((p) => abs(p.x-L.x)<(L.gate?3.1:abs(L.x)>5.8?2.3:.81) && p.z<L.z+.6 && p.z>L.z-4)
     L.a = damp(L.a, hide ? 0.28 : 1, 10, dt)
     for (const m of L.mats) { m.opacity = L.a; m.depthWrite = L.a > 0.95 }
   }
@@ -515,6 +471,23 @@ function drawWorld(dt, t) {
   }
 }
 function drawFx(dt, t) {
+  for(let i=arcs.length-1;i>=0;i--){
+    const a=arcs[i];a.t+=dt
+    const u=min(1,a.t/.245)
+    a.g.scale.setScalar(.78+.22*kit.smooth(u))
+    a.g.position.y=1.19-u*.47
+    for(const o of a.g.children)o.material.opacity=1-u*u
+    if(u>=1){disposeFx(a.g);arcs.splice(i,1)}
+  }
+  for(let i=fallen.length-1;i>=0;i--){
+    const f=fallen[i],v=f.v
+    f.et+=dt
+    drawFoe(v,{...v.last,state:'dead',go:false,t:f.et},dt,t)
+    if(f.et>=(v.boss?1.24:.58)){
+      puff(v.x,v.z,v.boss?0xff5935:0xffbc4e,v.boss?31:9)
+      dropFoe(v);fallen.splice(i,1)
+    }
+  }
   for (const s of sparks) {
     if (!s.g.visible) continue
     s.t += dt

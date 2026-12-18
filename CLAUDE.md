@@ -9,3 +9,7 @@
 ## 目前進度
 
 第一階段已完成：`/ember/play` 可單人、同機合作與連線合作，內容為第一境夕楓城的五個小關與首領。做法、按鍵、測試與待補美術見 docs/ember-play.md。模型與姿勢取樣已抽到 public/ember/kit.js，畫廊與玩法共用；玩法規則在 public/ember/play/sim.js，不依賴瀏覽器，改動後請跑 npm test。
+
+## 夕楓城美術已整合
+
+以本分支的 `public/ember/play/` 為可玩版。請先讀 `docs/ember-maple.md` 和 `docs/ember-play.md`。敵人逐招檢視頁為 `/ember/play/studio.html`，美術測試為 `node test/maple-art.test.mjs`。沿用 `sim.js` 的接觸時刻與場地座標。開發下一境時請先為場地和敵人依 realm 選取模組，避免不同境共用 stage 索引。
