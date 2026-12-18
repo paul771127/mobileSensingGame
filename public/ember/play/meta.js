@@ -12,14 +12,23 @@ export const SHOP = {
 }
 export const PERK_KEYS = Object.keys(SHOP)
 
+// 職業解鎖：每次開新旅途從「已解鎖的職業」裡抽。起始職業人人都有，其餘用通關點數解鎖。
+// 職業編號同 sim.js 的 JOBS：0 劍士、1 重錘衛、2 星術師、3 槍騎士
+export const START_JOBS = [0, 1]
+export const JOB_COST = { 2: 80, 3: 80 }
+const ALL_JOBS = [0, 1, 2, 3]
+
+// 難度：通關難度 n 之後開放難度 n+1。每高一級敵人更耐打、打得更痛，通關點數也更多
+export const MAX_DIFF = 5
+export const diffScale = (d) => ({ hp: 1 + 0.25 * d, dmg: 1 + 0.2 * d, points: 1 + 0.5 * d })
+
 // 通關獎勵：擊敗最後一位首領才發。全程沒有全員倒下過再加一筆。
 export const CLEAR_POINTS = 100
 export const FLAWLESS_BONUS = 20
 
-export const emptyProfile = () => ({ v: 1, points: 0, earned: 0, clears: 0, perks: {}, claimed: [] })
+export const emptyProfile = () => ({ v: 1, points: 0, earned: 0, clears: 0, perks: cleanItems(null), jobs: [...START_JOBS], diff: 0, claimed: [] })
 
-// 把來路不明的 perks（存檔、連線訊息）整理成合法值：只留已知物品，等級夾在 0 到上限之間
-export function cleanPerks(raw) {
+function cleanItems(raw) {
   const out = {}
   for (const k of PERK_KEYS) {
     const n = Math.floor(Number(raw && raw[k]))
@@ -27,13 +36,22 @@ export function cleanPerks(raw) {
   }
   return out
 }
+const cleanJobs = (raw) => ALL_JOBS.filter((j) => START_JOBS.includes(j) || (Array.isArray(raw) && raw.includes(j)))
+const cleanDiff = (raw) => { const n = Math.floor(Number(raw)); return Number.isFinite(n) ? Math.max(0, Math.min(MAX_DIFF, n)) : 0 }
+// 一位旅人帶進旅途的永久資料：物品等級、已解鎖的職業 jobs、已開放的最高難度 diff。
+// 來路不明的值（存檔、連線訊息）在這裡整理成合法值：只留已知物品，等級夾在上限內，起始職業一定在
+export function cleanPerks(raw) {
+  return { ...cleanItems(raw), jobs: cleanJobs(raw && raw.jobs), diff: cleanDiff(raw && raw.diff) }
+}
+// 從存檔取出要帶進旅途的那一份
+export const carry = (profile) => cleanPerks({ ...profile.perks, jobs: profile.jobs, diff: profile.diff })
 // 讀回存檔時用：壞掉或缺欄位的資料一律補成可用的樣子
 export function cleanProfile(raw) {
   const p = emptyProfile()
   if (!raw || typeof raw !== 'object') return p
   const num = (x) => (Number.isFinite(Number(x)) ? Math.max(0, Math.floor(Number(x))) : 0)
   p.points = num(raw.points); p.earned = num(raw.earned); p.clears = num(raw.clears)
-  p.perks = cleanPerks(raw.perks)
+  p.perks = cleanItems(raw.perks); p.jobs = cleanJobs(raw.jobs); p.diff = cleanDiff(raw.diff)
   p.claimed = Array.isArray(raw.claimed) ? raw.claimed.filter((x) => typeof x === 'string').slice(-60) : []
   return p
 }
@@ -54,7 +72,17 @@ export function buy(profile, key) {
   profile.perks[key] = ((profile.perks && profile.perks[key]) || 0) + 1
   return { ok: true, price }
 }
-// 領取通關點數。同一個旅途 ID 只能領一次（重新整理、重新連線、重複收到通關狀態都不會多領）
+// 解鎖職業
+export function unlockJob(profile, job) {
+  const cost = JOB_COST[job]
+  if (cost == null) return { ok: false, why: '沒有這個職業' }
+  if (profile.jobs.includes(job)) return { ok: false, why: '已經解鎖' }
+  if (profile.points < cost) return { ok: false, why: '點數不足' }
+  profile.points -= cost
+  profile.jobs = cleanJobs([...profile.jobs, job])
+  return { ok: true, price: cost }
+}
+// 領取通關點數。通關的難度若是目前開放的最高級，順便開放下一級。同一個旅途 ID 只能領一次（重新整理、重新連線、重複收到通關狀態都不會多領）
 export function claim(profile, award) {
   if (!award || typeof award.id !== 'string' || !award.id || !(award.points > 0)) return 0
   if (profile.claimed.includes(award.id)) return 0
@@ -62,5 +90,6 @@ export function claim(profile, award) {
   if (profile.claimed.length > 60) profile.claimed.splice(0, profile.claimed.length - 60)
   const pts = Math.floor(award.points)
   profile.points += pts; profile.earned += pts; profile.clears++
+  profile.diff = Math.max(profile.diff, cleanDiff((award.difficulty | 0) + 1))
   return pts
 }

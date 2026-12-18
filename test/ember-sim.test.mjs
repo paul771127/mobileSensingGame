@@ -253,10 +253,16 @@ test('種族被動：人族第三擊回復、森精靈完美閃避後追擊、�
   sim.beginStage(); assert.ok(!P(sim).dragonUsed, '每小關重置');
 });
 
-test('隨機種族與職業：十六種組合都抽得到；重試沿用、開新旅途重抽；多人各自抽選', () => {
-  const seen = new Set();
-  for (let seed = 1; seed <= 400; seed++) { const s = new EmberSim({ seed }); s.addPlayer('a'); s.startJourney(); const p = s.players.get('a'); seen.add(p.race * 4 + p.job); }
-  assert.equal(seen.size, 16);
+test('隨機種族與職業：只從已解鎖的職業裡抽，全解鎖時十六種組合都抽得到；重試沿用、開新旅途重抽；多人各自抽選', () => {
+  const seen = new Set(), base = new Set(), three = new Set();
+  for (let seed = 1; seed <= 400; seed++) {
+    const s = new EmberSim({ seed }); s.addPlayer('a', '', null, { jobs: [0, 1, 2, 3] }); s.addPlayer('b'); s.addPlayer('c', '', null, { jobs: [3] }); s.startJourney();
+    const p = s.players.get('a'); seen.add(p.race * 4 + p.job); base.add(s.players.get('b').job); three.add(s.players.get('c').job);
+  }
+  assert.equal(seen.size, 16, '四職全解鎖：十六種組合');
+  assert.deepEqual([...base].sort(), meta.START_JOBS, '沒解鎖的人只抽得到起始職業；同房的人解鎖了也不影響他');
+  assert.deepEqual([...three].sort(), [0, 1, 3], '只解鎖槍騎士：起始兩職加槍騎士');
+  { const s = new EmberSim({ seed: 2 }); s.addPlayer('a'); s.startJourney(); const late = s.addPlayer('z', '', null, { jobs: [2] }); assert.ok([0, 1, 2].includes(late.job), '途中加入也照自己的職業池'); }
   const sim = new EmberSim({ seed: 9 }); sim.addPlayer('a'); sim.addPlayer('b'); sim.addPlayer('c'); sim.addPlayer('d');
   assert.equal(sim.addPlayer('e'), null, '最多四人');
   sim.startJourney();
@@ -543,7 +549,8 @@ test('通關點數與商店規則：同一趟旅途只能領一次；買得起�
   assert.equal(meta.priceOf(pf, 'edge'), meta.SHOP.edge.cost[1], '第二級比較貴');
   assert.equal(pf.earned, 220, '花掉點數不影響累計');
   // 來路不明的資料
-  assert.deepEqual(meta.cleanPerks({ vigor: 99, edge: -3, lore: 'x', hack: 5, ward: 1.9 }), { vigor: 3, edge: 0, lore: 0, rest: 0, ward: 1 });
+  assert.deepEqual(meta.cleanPerks({ vigor: 99, edge: -3, lore: 'x', hack: 5, ward: 1.9, jobs: [3, 9, 'x'], diff: 99 }), { vigor: 3, edge: 0, lore: 0, rest: 0, ward: 1, jobs: [0, 1, 3], diff: meta.MAX_DIFF });
+  assert.deepEqual(meta.cleanPerks(null).jobs, meta.START_JOBS); assert.equal(meta.cleanPerks({ diff: -2 }).diff, 0);
   const fixed = meta.cleanProfile({ points: -50, perks: { vigor: 2 }, claimed: 'oops' });
   assert.equal(fixed.points, 0); assert.equal(fixed.perks.vigor, 2); assert.deepEqual(fixed.claimed, []);
   assert.deepEqual(meta.cleanProfile(null), meta.emptyProfile());
@@ -699,7 +706,7 @@ test('三境流程：夕楓城、幽竹祠、月潮灣各五小關加首領，�
   assert.deepEqual(realms, ['幽竹祠', '月潮灣']);
   assert.deepEqual(bosses, { saint: '0-5', tengu: '1-5', dragon: '2-5' }, '首領只在各境第六場出現');
   assert.equal(early, null, '通關前沒有點數');
-  assert.deepEqual(sim.snapshot().award, { id: id1, points: meta.CLEAR_POINTS + meta.FLAWLESS_BONUS, flawless: true });
+  assert.deepEqual(sim.snapshot().award, { id: id1, points: meta.CLEAR_POINTS + meta.FLAWLESS_BONUS, flawless: true, difficulty: 0 });
   const p = sim.players.get('p0');
   assert.equal(picks + p.pend, p.level - 1, '每升一級選一次強化（打倒最後首領才升的那級已無關可用）');
   assert.equal(REALMS.length, 3);
@@ -713,11 +720,45 @@ test('三境流程：夕楓城、幽竹祠、月潮灣各五小關加首領，�
   assert.equal(s2.phase, 'victory'); assert.deepEqual([s2.award.points, s2.award.flawless], [meta.CLEAR_POINTS, false]);
 });
 
+test('職業解鎖與難度：用點數解鎖職業；通關後開放下一級難度；高難度敵人更強、點數更多；只能選到自己開放的級數', () => {
+  // 解鎖職業
+  const pf = meta.emptyProfile(); assert.deepEqual(pf.jobs, meta.START_JOBS);
+  assert.equal(meta.unlockJob(pf, 2).why, '點數不足'); assert.equal(meta.unlockJob(pf, 0).ok, false); assert.equal(meta.unlockJob(pf, 7).ok, false);
+  meta.claim(pf, { id: 'a', points: 120, difficulty: 0 });
+  assert.equal(pf.diff, 1, '通關難度 0 開放難度 1');
+  assert.deepEqual(meta.unlockJob(pf, 3), { ok: true, price: meta.JOB_COST[3] }); assert.deepEqual(pf.jobs, [0, 1, 3]); assert.equal(pf.points, 40);
+  assert.equal(meta.unlockJob(pf, 3).why, '已經解鎖');
+  assert.deepEqual(meta.carry(pf), { vigor: 0, edge: 0, lore: 0, rest: 0, ward: 0, jobs: [0, 1, 3], diff: 1 });
+  meta.claim(pf, { id: 'b', points: 100, difficulty: 0 }); assert.equal(pf.diff, 1, '重打低難度不會再往上開');
+  meta.claim(pf, { id: 'c', points: 150, difficulty: 1 }); assert.equal(pf.diff, 2);
+  meta.claim(pf, { id: 'd', points: 1, difficulty: meta.MAX_DIFF }); assert.equal(pf.diff, meta.MAX_DIFF, '最高到上限');
+  const old = meta.cleanProfile({ points: 5, perks: { vigor: 1 } }); assert.deepEqual(old.jobs, meta.START_JOBS); assert.equal(old.diff, 0, '舊存檔補上新欄位');
+  // 難度的選擇權限
+  const sim = new EmberSim({ seed: 4 });
+  sim.addPlayer('a', '', null, { diff: 2 }); sim.addPlayer('b');
+  sim.setDifficulty('b', 3); assert.equal(sim.nextDifficulty, 0, '沒開放的人選不了');
+  sim.setDifficulty('a', 5); assert.equal(sim.nextDifficulty, 2, '最高只到自己開放的級數');
+  sim.setDifficulty('a', 1); sim.startJourney();
+  assert.equal(sim.difficulty, 1); assert.equal(sim.snapshot().difficulty, 1);
+  // 數值
+  sim.phase = 'fight'; sim.pending = [{}];
+  const e = sim.makeEnemy('charger', 0, 0, 0), sc = meta.diffScale(1);
+  assert.equal(e.maxHp, Math.round(ENEMY.charger.hp * 1.25 * sc.hp), '兩人、難度 1 的血量');
+  const a = sim.players.get('a'); a.inv = 0; a.race = 0; sim.hurtPlayer(a, 10, 0, 9); assert.equal(a.maxHp - a.hp, Math.round(10 * sc.dmg));
+  sim.setDifficulty('a', 2); assert.equal(sim.difficulty, 1, '旅途中改難度下一趟才算');
+  sim.realmIndex = 2; sim.stage = 5; sim.enemies = []; sim.pending = []; sim.wave = 99; for (const p of sim.players.values()) p.hp = p.maxHp; run(sim, 1.0);
+  assert.equal(sim.phase, 'victory');
+  assert.deepEqual(sim.award, { id: sim.journeyId, points: Math.round(120 * sc.points), flawless: true, difficulty: 1 });
+  sim.startJourney(); assert.equal(sim.difficulty, 2);
+  // 選難度的人離開後，難度不超過留下的人開放的級數
+  sim.removePlayer('a'); sim.startJourney(); assert.equal(sim.difficulty, 0);
+});
+
 test('公平對戰：電腦操作的四種職業在不作弊下能推進，且敵人確實會造成傷害', () => {
   for (let job = 0; job < 4; job++) {
     let best = -1, hurt = 0;
     for (let seed = 1; seed <= 3; seed++) {
-      const sim = new EmberSim({ seed: seed * 7 + job }); sim.addPlayer('p0'); sim.startJourney();
+      const sim = new EmberSim({ seed: seed * 7 + job }); sim.addPlayer('p0', '', null, { jobs: [0, 1, 2, 3] }); sim.startJourney();
       const p = sim.players.get('p0'); p.job = job;
       for (let i = 0; i < 60 * 2400 && sim.phase !== 'victory' && sim.phase !== 'defeat'; i++) {
         sim.setInput('p0', botInput(sim, 'p0')); sim.tick();

@@ -6,7 +6,7 @@ import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
 import { EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
-import { SHOP, PERK_KEYS, cleanProfile, buy, claim, priceOf } from './meta.js'
+import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, priceOf, unlockJob, carry } from './meta.js'
 import { standCourt, isStandIn, makeStandIn, drawStandIn, disposeStandIn } from './stand-in.js'
 
 const { T, V } = kit
@@ -241,8 +241,9 @@ function startLocal(kind) {
   mode = kind
   sim = new EmberSim()
   // 同機合作的每個座位都用這台裝置的存檔物品
-  sim.addPlayer('k0', $('name').value || '旅人一', null, profile.perks)
-  if (kind === 'duo') sim.addPlayer('k1', '旅人二', null, profile.perks)
+  sim.addPlayer('k0', $('name').value || '旅人一', null, carry(profile))
+  if (kind === 'duo') sim.addPlayer('k1', '旅人二', null, carry(profile))
+  sim.setDifficulty('k0', wantDiff)
   sim.startJourney()
   myId = 'k0'
   show('menu', false)
@@ -253,11 +254,12 @@ function connect(room) {
   let cid = null
   try { cid = localStorage.getItem('ember-cid') || (localStorage.setItem('ember-cid', Math.random().toString(36).slice(2) + Date.now().toString(36)), localStorage.getItem('ember-cid')) } catch { /* 無痕模式 */ }
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`)
-  ws.onopen = () => ws.send(JSON.stringify({ type: 'ember_join', room, name: $('name').value, cid, perks: profile.perks }))
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'ember_join', room, name: $('name').value, cid, perks: carry(profile) }))
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data)
     if (msg.type === 'ember_joined') {
       myId = msg.you
+      if (!room && wantDiff) ws.send(JSON.stringify({ type: 'ember_cmd', cmd: 'diff', level: wantDiff })) // 開房的人帶入自己選的難度
       show('menu', false)
       const host = location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? (msg.hosts && msg.hosts[0]) || location.hostname : location.hostname
       const url = `${location.protocol}//${host}${location.port ? ':' + location.port : ''}/ember/play?room=${msg.room}`
@@ -282,14 +284,14 @@ function leaveToMenu(text = '') {
   for(const a of arcs)disposeFx(a.g)
   arcs.length=0;floats.length=0
   for (const v of decals.values()) { disposeFx(v.g) } decals.clear()
-  show('menu', true); show('lobby', false); show('end', false); show('levelup', false); show('shop', false); drawPoints(); pickKey = ''
+  show('menu', true); show('lobby', false); show('end', false); show('levelup', false); show('shop', false); drawPoints(); drawDiff(); pickKey = ''
   $('menuMsg').textContent = text
   $('cards').innerHTML = ''; $('stage').innerHTML = ''; $('boss').style.display = 'none'; $('banner').classList.remove('on'); $('net').textContent = ''
   history.replaceState(null, '', location.pathname)
 }
 function command(cmd) {
   if (mode === 'net') ws && ws.send(JSON.stringify({ type: 'ember_cmd', cmd }))
-  else if (sim) cmd === 'retry' ? sim.retry() : sim.startJourney()
+  else if (sim) cmd === 'retry' ? sim.retry() : (sim.setDifficulty('k0', wantDiff), sim.startJourney())
 }
 // 點選強化：本機直接選，連線交給伺服器
 function pick(id, idx) {
@@ -306,22 +308,47 @@ function drawShop(msg = '') {
     const it = SHOP[k], n = profile.perks[k] || 0, price = priceOf(profile, k)
     return `<div class="item"><b>${it.name}</b><i>${'●'.repeat(n)}${'○'.repeat(it.cost.length - n)}</i><span>${it.desc}</span>
       <button data-buy="${k}" ${price == null || price > profile.points ? 'disabled' : ''}>${price == null ? '已買滿' : `${price} 點`}</button></div>`
+  }).join('') + Object.keys(JOB_COST).map((j) => {
+    const own = profile.jobs.includes(Number(j))
+    return `<div class="item"><b>${emblem(['sword', 'hammer', 'wand', 'spear'][j])}${JOBS[j]}</b><i>職業解鎖</i><span>解鎖後，開新旅途時有機會抽到${JOBS[j]}（${TECHNIQUES[j]}）。目前可抽：${profile.jobs.map((k) => JOBS[k]).join('、')}</span>
+      <button data-job="${j}" ${own || JOB_COST[j] > profile.points ? 'disabled' : ''}>${own ? '已解鎖' : `${JOB_COST[j]} 點`}</button></div>`
   }).join('')
 }
+// 難度：通關後開放下一級。這裡選的是「下一趟旅途」的難度；連線時送給伺服器，房裡任何已開放的人都能調
+let wantDiff = 0
+try { wantDiff = Math.max(0, Math.min(profile.diff, Number(localStorage.getItem('ember-diff')) || 0)) } catch { /* 無痕模式 */ }
+function drawDiff() {
+  const shown = mode === 'net' && state ? state.nextDifficulty : wantDiff
+  for (const row of document.querySelectorAll('.diffRow')) {
+    row.style.display = profile.diff > 0 || shown > 0 ? '' : 'none'
+    row.querySelector('b').textContent = shown ? `難度 ${shown}` : '一般'
+    row.querySelector('small').textContent = shown ? `敵人體力 +${shown * 25}%、傷害 +${shown * 20}%，通關點數 +${shown * 50}%` : `已開放到難度 ${profile.diff}`
+  }
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-diff]')
+  if (!b) return
+  const cur = mode === 'net' && state ? state.nextDifficulty : wantDiff
+  wantDiff = Math.max(0, Math.min(profile.diff, cur + Number(b.dataset.diff)))
+  try { localStorage.setItem('ember-diff', wantDiff) } catch { /* 無痕模式 */ }
+  if (mode === 'net') ws && ws.send(JSON.stringify({ type: 'ember_cmd', cmd: 'diff', level: wantDiff }))
+  else if (sim) sim.setDifficulty('k0', wantDiff)
+  drawDiff()
+})
 function syncPerks() {
-  if (mode === 'net') { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ember_perks', perks: profile.perks })) }
-  else if (sim) for (const id of sim.players.keys()) sim.setPerks(id, profile.perks)
+  if (mode === 'net') { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ember_perks', perks: carry(profile) })) }
+  else if (sim) for (const id of sim.players.keys()) sim.setPerks(id, carry(profile))
 }
 $('shopItems').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-buy]')
+  const b = e.target.closest('[data-buy],[data-job]')
   if (!b) return
-  const r = buy(profile, b.dataset.buy)
+  const job = b.dataset.job, r = job ? unlockJob(profile, Number(job)) : buy(profile, b.dataset.buy)
   if (r.ok) { saveProfile(); syncPerks() }
-  drawShop(r.ok ? `買下「${SHOP[b.dataset.buy].name}」` : r.why)
+  drawShop(r.ok ? (job ? `解鎖「${JOBS[job]}」` : `買下「${SHOP[b.dataset.buy].name}」`) : r.why)
 })
 $('openShop').onclick = $('endShop').onclick = () => { drawShop(); show('shop', true) }
 $('shopBack').onclick = () => show('shop', false)
-drawPoints()
+drawPoints(); drawDiff()
 $('levelup').addEventListener('click', (e) => {
   const b = e.target.closest('[data-pick]')
   if (b) pick(b.dataset.id, Number(b.dataset.pick))
@@ -343,7 +370,7 @@ $('fresh').onclick = () => command('start')
 }
 
 // ---------- 介面 ----------
-let hudKey = '', bannerUntil = 0, phaseSeen = '', pickKey = ''
+let hudKey = '', bannerUntil = 0, phaseSeen = '', pickKey = '', diffSeen = -1
 const UP_ORDER = Object.keys(UPGRADES)
 function banner(html, sec) { $('banner').innerHTML = html; $('banner').classList.add('on'); bannerUntil = performance.now() + sec * 1000 }
 function rollCards() {
@@ -404,15 +431,18 @@ function onState() {
       $('endStats').innerHTML = '<tr><th>旅人</th><th>組合</th><th>等級</th><th>造成傷害</th><th>擊倒</th></tr>' + state.players.map((p) => `<tr><td>${esc(p.name)}</td><td>${RACES[p.race]}・${JOBS[p.job]}</td><td>Lv.${p.level}</td><td>${p.dealt}</td><td>${p.kills}</td></tr>`).join('')
       $('banner').classList.remove('on')
       // 通關點數：以旅途 ID 為憑，同一趟只領一次（重新整理或重連也不會多領）
+      const was = profile.diff
       const got = win ? claim(profile, state.award) : 0
-      if (got) saveProfile()
+      if (got) { saveProfile(); syncPerks() }
       $('endPoints').innerHTML = !win ? '' : got
-        ? `獲得通關點數 <b>+${got}</b>${state.award.flawless ? '（含全程未全滅的加成）' : ''}，目前共 <b class="pts"></b> 點`
+        ? `獲得通關點數 <b>+${got}</b>${state.award.flawless ? '（含全程未全滅的加成）' : ''}${state.award.difficulty ? `（難度 ${state.award.difficulty}）` : ''}，目前共 <b class="pts"></b> 點${profile.diff > was ? `　·　開放<b>難度 ${profile.diff}</b>` : ''}`
         : '這趟旅途的點數已經領過，目前共 <b class="pts"></b> 點'
       $('endShop').style.display = win ? '' : 'none'
       drawPoints()
     }
+    drawDiff()
   }
+  if (mode === 'net' && state.nextDifficulty !== diffSeen) { diffSeen = state.nextDifficulty; drawDiff() }
 }
 // 強化選擇面板：本機模式列出每位要選的旅人，連線模式只列自己；內容變了才重畫
 function updatePicks() {
@@ -445,7 +475,7 @@ function updateHud(now) {
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : ''}"></i>`).join('')
     document.title = `燼之旅　｜　${state.realm}`
-    $('stage').innerHTML = `<b>${state.realm}</b>${state.boss ? '首領' : `小關 ${state.stage + 1}／${state.stages - 1}`}　${esc(state.stageName)}<span id="pips">${pips}</span><small id="wave"></small>`
+    $('stage').innerHTML = `<b>${state.realm}</b>${state.boss ? '首領' : `小關 ${state.stage + 1}／${state.stages - 1}`}　${esc(state.stageName)}${state.difficulty ? `　難度 ${state.difficulty}` : ''}<span id="pips">${pips}</span><small id="wave"></small>`
     $('help').innerHTML = mode === 'duo'
       ? '一號 <kbd>WASD</kbd> 移動 <kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身<br>二號 方向鍵 移動 <kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身<br>倒地的同伴：靠近 2.5 秒可扶起'
       : `<kbd>WASD</kbd>／方向鍵 移動　<kbd>J</kbd> 攻擊　<kbd>K</kbd>／<kbd>空白</kbd> 閃身${mode === 'net' ? '<br>倒地的同伴：靠近 2.5 秒可扶起' : ''}`
@@ -674,7 +704,7 @@ function frame(now) {
   if (mode === 'solo' || mode === 'duo') {
     const want = mode === 'duo' ? min(MAX_PLAYERS, 2 + pads.length) : 1
     // 同機合作：每多接一支手把就多一位旅人
-    for (let i = sim.players.size; i < want; i++) sim.addPlayer('k' + i, `旅人${'一二三四'[i]}`, null, profile.perks)
+    for (let i = sim.players.size; i < want; i++) sim.addPlayer('k' + i, `旅人${'一二三四'[i]}`, null, carry(profile))
     localInputs(sim.players.size, pads).forEach((inp, i) => sim.setInput('k' + i, inp))
     sim.step(dt)
     state = sim.snapshot(); stateAt = now

@@ -2,7 +2,7 @@
 // 瀏覽器（單人、同機合作）與伺服器（連線合作）、Node 測試共用同一份。
 // 座標沿用美術：Y 向上、XZ 為地面、零偏航面向 +Z、正偏航轉向 +X、1 單位約 1 公尺。
 
-import { cleanPerks, CLEAR_POINTS, FLAWLESS_BONUS } from './meta.js'
+import { cleanPerks, CLEAR_POINTS, FLAWLESS_BONUS, MAX_DIFF, diffScale } from './meta.js'
 
 const { PI, sin, cos, atan2, hypot, min, max, abs, floor, round } = Math
 const TAU = PI * 2
@@ -379,6 +379,7 @@ export class EmberSim {
     this.stage = 0; this.wave = -1; this.pt = 0; this.time = 0; this.acc = 0; this.journey = 0; this.gap = 0
     this.realmIndex = 0
     this.journeyId = ''; this.defeats = 0; this.award = null
+    this.difficulty = 0; this.nextDifficulty = 0
   }
   get realm() { return REALMS[this.realmIndex] }
   get tier() { return this.realmIndex } // 境數越後，敵人越強
@@ -416,6 +417,14 @@ export class EmberSim {
   removePlayer(id) { this.players.delete(id) }
   // 這趟旅途中該旅人的進度，供重新連線時還原
   seat(p) { return { journey: this.journey, race: p.race, job: p.job, level: p.level, xp: p.xp, pend: p.pend, up: { ...p.up }, maxHp: p.maxHp, wardUsed: p.wardUsed } }
+  // 選下一趟旅途的難度。只能選到提出的人已開放的級數；開新旅途時生效
+  setDifficulty(id, d) {
+    const p = this.players.get(id)
+    if (!p) return false
+    const cap = (p.nextPerks || p.perks).diff
+    this.nextDifficulty = clamp(floor(Number(d)) || 0, 0, min(MAX_DIFF, cap))
+    return true
+  }
   // 更新永久物品。旅途進行中買的東西從下一趟旅途才生效，免得半路改變數值
   setPerks(id, perks) {
     const p = this.players.get(id)
@@ -434,7 +443,8 @@ export class EmberSim {
     if (Number.isFinite(inp.d)) i.d = inp.d
     i.ah = !!inp.ah
   }
-  roll(p) { p.race = floor(this.rand() * RACES.length); p.job = floor(this.rand() * JOBS.length) }
+  // 種族四選一；職業只從這位旅人已解鎖的職業裡抽
+  roll(p) { p.race = floor(this.rand() * RACES.length); p.job = p.perks.jobs[floor(this.rand() * p.perks.jobs.length)] }
   place(p) {
     const [x, z] = START_SPOTS[p.slot % START_SPOTS.length]
     Object.assign(p, { x, z, yaw: PI, vx: 0, vz: 0, kx: 0, kz: 0, state: p.hp > 0 ? 'idle' : 'down', atkT: -1, dodgeT: -1, hurtT: 0, inv: 1, dodgeCd: 0, gait: 0, revive: 0, bufA: 0, bufD: 0 })
@@ -449,9 +459,11 @@ export class EmberSim {
     // 旅途 ID：通關點數以它為憑，同一趟只能領一次
     this.journeyId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + this.journey
     this.defeats = 0; this.award = null
+    for (const p of this.players.values()) if (p.nextPerks) { p.perks = p.nextPerks; p.nextPerks = null }
+    // 難度不超過在場旅人中開放得最高的那一位（選難度的人可能已經離開）
+    this.difficulty = min(this.nextDifficulty, max(0, ...[...this.players.values()].map((p) => p.perks.diff)))
     for (const p of this.players.values()) {
       this.roll(p)
-      if (p.nextPerks) { p.perks = p.nextPerks; p.nextPerks = null }
       const hp = PLAYER_HP + 10 * p.perks.vigor // 護身符
       Object.assign(p, { dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), pick: null, maxHp: hp, hp, wardUsed: false })
     }
@@ -498,8 +510,8 @@ export class EmberSim {
   }
   makeEnemy(type, x, z, yaw) {
     const def = ENEMY[type], extra = max(0, this.players.size - 1)
-    // 血量隨人數與境數增加
-    const hp = round(def.hp * (1 + (def.elite || def.boss ? 0.75 : 0.25) * extra) * (1 + 0.45 * this.tier))
+    // 血量隨人數、境數與難度增加
+    const hp = round(def.hp * (1 + (def.elite || def.boss ? 0.75 : 0.25) * extra) * (1 + 0.45 * this.tier) * diffScale(this.difficulty).hp)
     return {
       id: this.nextId++, type, def, x, z, yaw, kx: 0, kz: 0,
       hp, maxHp: hp, state: 'spawn', t: 0, cd: 0.6 + this.rand() * 0.8, stag: 0, flash: 0,
@@ -551,7 +563,7 @@ export class EmberSim {
             if (realmDone) p.hp = p.maxHp
           }
           // 通關點數：最後一位首領倒下才發；全程沒有全員倒下過再加一筆。每位旅人各自領進自己的存檔
-          if (last) this.award = { id: this.journeyId, points: CLEAR_POINTS + (this.defeats ? 0 : FLAWLESS_BONUS), flawless: !this.defeats }
+          if (last) this.award = { id: this.journeyId, points: round((CLEAR_POINTS + (this.defeats ? 0 : FLAWLESS_BONUS)) * diffScale(this.difficulty).points), flawless: !this.defeats, difficulty: this.difficulty }
           this.emit({ k: last ? 'victory' : 'clear', stage: this.stage, realmDone, realm: this.realm.name })
         }
       }
@@ -855,7 +867,7 @@ export class EmberSim {
     }
     if (p.inv > 0) return 'none'
     if (this.opts.invincible) return 'none'
-    dmg *= 1 + 0.25 * this.tier // 後面的境敵人打得更痛
+    dmg *= (1 + 0.25 * this.tier) * diffScale(this.difficulty).dmg // 後面的境、較高的難度，敵人打得更痛
     const heavy = dmg >= HEAVY
     if (p.race === 3 && heavy && !p.dragonUsed) { // 龍裔：首次重擊減半並獲得護盾
       p.dragonUsed = true; dmg *= 0.5; p.shield = 30 + 15 * p.up.race; p.shieldT = 10
@@ -1337,7 +1349,7 @@ export class EmberSim {
   snapshot() {
     const st = this.realm.stages[this.stage]
     const out = {
-      phase: this.phase, time: r3(this.time), pt: r3(this.pt), journey: this.journey, journeyId: this.journeyId, award: this.phase === 'victory' ? this.award : null,
+      phase: this.phase, time: r3(this.time), pt: r3(this.pt), journey: this.journey, journeyId: this.journeyId, difficulty: this.difficulty, nextDifficulty: this.nextDifficulty, award: this.phase === 'victory' ? this.award : null,
       realm: this.realm.name, realmIndex: this.realmIndex, realms: REALMS.length, pickLeft: this.phase === 'levelup' ? r3(max(0, PICK_TIME - this.pt)) : 0,
       stage: this.stage, stages: this.realm.stages.length, stageName: st.name, hint: st.hint, boss: !!st.boss,
       wave: this.wave, waves: st.waves.length,
