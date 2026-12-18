@@ -9,6 +9,7 @@ import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { Game } from './game.js';
 import { IslandGame } from './island.js';
+import { createEmberHub } from './ember.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -45,6 +46,7 @@ async function handleHttp(req, res) {
   }
 
   if (pathname === '/ember' || pathname === '/ember/') pathname = '/ember/index.html';
+  if (pathname === '/ember/play' || pathname === '/ember/play/') pathname = '/ember/play/index.html';
   if (pathname === '/') pathname = '/index.html';
   if (pathname === '/display') pathname = '/display.html';
   if (pathname === '/controller' || pathname === '/c') pathname = '/controller.html';
@@ -99,12 +101,12 @@ class Room {
   }
 }
 
-function newRoomCode() {
+function newRoomCode(taken = (code) => rooms.has(code)) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   for (;;) {
     let code = '';
     for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
-    if (!rooms.has(code)) return code;
+    if (!taken(code)) return code;
   }
 }
 
@@ -120,6 +122,9 @@ function safeSend(ws, data) {
   if (ws && ws.readyState === 1) { try { ws.send(data); } catch { /* ignore */ } }
 }
 
+// 《燼之旅》連線合作：自成一組房間與主迴圈，不和球拍／島嶼的房間混用
+const ember = createEmberHub({ newCode: newRoomCode, send: safeSend, info: () => ({ hosts: lanAddresses(), port: PORT, secure: isSecure }) });
+
 // ---------- WebSocket ----------
 const wss = new WebSocketServer({ server });
 
@@ -133,10 +138,10 @@ wss.on('connection', (ws) => {
     let msg;
     try { msg = JSON.parse(raw.toString()); } catch { return; }
     ws.lastSeen = Date.now();
-    try { handleMessage(ws, msg); } catch (e) { console.error('message error', e); }
+    try { if (!ember.handle(ws, msg)) handleMessage(ws, msg); } catch (e) { console.error('message error', e); }
   });
 
-  ws.on('close', () => leave(ws));
+  ws.on('close', () => { ember.leave(ws); leave(ws); });
 });
 
 function handleMessage(ws, msg) {
@@ -372,6 +377,7 @@ server.listen(PORT, () => {
   console.log(`\n🎾 Mobile Sensing Game server`);
   console.log(`   球拍對戰顯示端:      ${proto}://localhost:${PORT}/display`);
   console.log(`   島口大開顯示端:      ${proto}://localhost:${PORT}/island`);
+  console.log(`   燼之旅:              ${proto}://localhost:${PORT}/ember/play`);
   for (const h of lanAddresses()) console.log(`   區網網址:            ${proto}://${h}:${PORT}/`);
   if (!isSecure) {
     const sep = process.platform === 'win32' ? '\\' : '/';

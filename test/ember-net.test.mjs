@@ -1,0 +1,80 @@
+// 《燼之旅》連線合作：實際起伺服器，兩個 WebSocket 客戶端進同一房、開始旅途、各自操作
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { WebSocket } from 'ws';
+
+const PORT = 18000 + Math.floor(Math.random() * 2000);
+const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((res, rej) => { server.stdout.on('data', (d) => { if (String(d).includes('燼之旅')) res(); }); server.on('exit', () => rej(new Error('伺服器沒有啟動'))); setTimeout(() => rej(new Error('伺服器啟動逾時')), 8000); });
+
+function client() {
+  const ws = new WebSocket(`ws://localhost:${PORT}`);
+  const c = { ws, msgs: [], state: null, events: [] };
+  ws.on('message', (raw) => { const m = JSON.parse(raw); if (m.type === 'ember_state') { c.state = m.state; c.events.push(...m.state.events); } else c.msgs.push(m); });
+  c.send = (m) => ws.send(JSON.stringify(m));
+  c.wait = async (fn, what, ms = 6000) => { const t0 = Date.now(); for (;;) { const v = fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('等不到：' + what); await new Promise((r) => setTimeout(r, 20)); } };
+  c.open = new Promise((r) => ws.on('open', r));
+  return c;
+}
+const get = async (path) => { const r = await fetch(`http://localhost:${PORT}${path}`); return { status: r.status, text: await r.text() }; };
+
+try {
+  // 路由：遊玩入口、畫廊與既有遊戲都還在
+  for (const p of ['/ember/play', '/ember/play/play.js', '/ember/play/sim.js', '/ember/kit.js', '/ember', '/ember/art.js', '/island', '/display', '/']) assert.equal((await get(p)).status, 200, p);
+  assert.ok((await get('/ember/play')).text.includes('play.js'));
+  console.log('✓ /ember/play 可開啟，/ember 畫廊與球拍、島嶼路由保留');
+
+  const a = client(), b = client();
+  await a.open; await b.open;
+  a.send({ type: 'ember_join', room: '', name: '甲', cid: 'dev-a' });
+  const joined = await a.wait(() => a.msgs.find((m) => m.type === 'ember_joined'), '房主加入');
+  assert.match(joined.room, /^[A-Z0-9]{4}$/);
+  b.send({ type: 'ember_join', room: 'ZZZZ', name: '乙' });
+  assert.equal((await b.wait(() => b.msgs.find((m) => m.type === 'ember_error'), '錯誤房號')).code, 'no_room');
+  b.send({ type: 'ember_join', room: joined.room.toLowerCase(), name: '乙', cid: 'dev-b' });
+  const joinedB = await b.wait(() => b.msgs.find((m) => m.type === 'ember_joined'), '第二人加入');
+  await a.wait(() => a.msgs.some((m) => m.type === 'ember_roster' && m.players.length === 2), '名單同步');
+  await a.wait(() => a.state && a.state.phase === 'lobby' && a.state.players.length === 2, '大廳狀態');
+  console.log('✓ 建房、以房號加入、名單同步');
+
+  b.send({ type: 'ember_cmd', cmd: 'start' });
+  await a.wait(() => a.state.phase === 'intro', '開始旅途');
+  const mine = (c, id) => c.state.players.find((p) => p.id === id);
+  const pa = mine(a, joined.you), pb = mine(a, joinedB.you);
+  assert.ok(pa.race >= 0 && pa.job >= 0 && pb.race >= 0 && pb.job >= 0, '伺服器為每人抽選');
+  await b.wait(() => b.state && b.state.phase === 'intro', '乙也收到');
+  assert.deepEqual(b.state.players.map((p) => [p.id, p.race, p.job]), a.state.players.map((p) => [p.id, p.race, p.job]), '兩端看到相同的抽選結果');
+  console.log('✓ 伺服器統一抽選種族與職業並同步');
+
+  // 各自操作：甲往右走、乙出手；互不影響
+  const ax = pa.x, bx = pb.x;
+  a.send({ type: 'ember_input', mx: 1, mz: 0, a: 0, d: 0 });
+  b.send({ type: 'ember_input', mx: 0, mz: 0, a: 1, d: 0 });
+  await b.wait(() => mine(b, joined.you).x > ax + 1, '甲的移動同步到乙');
+  assert.ok(Math.abs(mine(b, joinedB.you).x - bx) < 0.2, '乙沒有被甲的輸入帶走');
+  assert.ok(b.events.some((e) => e.k === 'swing' && e.id === joinedB.you), '乙的出手事件有廣播');
+  a.send({ type: 'ember_input', mx: 0, mz: 0, a: 0, d: 0 });
+  await a.wait(() => a.state.phase === 'fight' && a.state.enemies.length === 3, '雙人第一波有三隻赤角靈');
+  console.log('✓ 兩人各自操作、狀態與事件同步、敵人數量依人數調整');
+
+  // 斷線重連：同一裝置回來沿用這趟的種族與職業
+  a.ws.close();
+  await b.wait(() => b.state.players.length === 1, '甲離線後移出');
+  const a2 = client(); await a2.open;
+  a2.send({ type: 'ember_join', room: joined.room, name: '甲', cid: 'dev-a' });
+  const rejoined = await a2.wait(() => a2.msgs.find((m) => m.type === 'ember_joined'), '甲重連');
+  await a2.wait(() => a2.state && a2.state.players.length === 2, '重連後的狀態');
+  const back = mine(a2, rejoined.you);
+  assert.deepEqual([back.race, back.job], [pa.race, pa.job], '重連沿用抽選結果');
+  console.log('✓ 重新連線沿用該趟的種族與職業');
+
+  // 滿房
+  const extra = [client(), client(), client()];
+  for (const c of extra) { await c.open; c.send({ type: 'ember_join', room: joined.room, name: '客' }); }
+  await extra[2].wait(() => extra[2].msgs.find((m) => m.type === 'ember_error' && m.code === 'full'), '第五人被擋');
+  console.log('✓ 最多四人，第五人收到房間已滿');
+  for (const c of [b, a2, ...extra]) c.ws.close();
+  console.log('燼之旅連線：全部通過');
+} finally {
+  server.kill();
+}

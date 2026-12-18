@@ -1,0 +1,95 @@
+// 《燼之旅》連線合作房間：伺服器跑同一份玩法模擬（public/ember/play/sim.js），
+// 每個連線各操作一名旅人；種族與職業由伺服器統一抽選後同步給所有人。
+import { EmberSim, MAX_PLAYERS } from '../public/ember/play/sim.js';
+
+const TICK_HZ = 60;
+const SEND_HZ = 30;
+
+export function createEmberHub({ newCode, send, info }) {
+  const rooms = new Map(); // code -> { code, sim, clients:Set<ws>, seats:Map<cid,{journey,race,job}>, last }
+  let nextId = 1;
+
+  function roster(room) {
+    return [...room.clients].map((ws) => ({ id: ws.ember.id, name: ws.ember.name }));
+  }
+  function broadcast(room, msg) {
+    const data = JSON.stringify(msg);
+    for (const ws of room.clients) send(ws, data);
+  }
+  function leave(ws) {
+    const m = ws.ember;
+    if (!m) return;
+    ws.ember = null;
+    const room = rooms.get(m.room);
+    if (!room) return;
+    room.clients.delete(ws);
+    const p = room.sim.players.get(m.id);
+    // 記下這趟抽到的組合，同一裝置重新連線時沿用
+    if (p && m.cid && p.race >= 0) room.seats.set(m.cid, { journey: room.sim.journey, race: p.race, job: p.job });
+    room.sim.removePlayer(m.id);
+    room.last = Date.now();
+    broadcast(room, { type: 'ember_roster', players: roster(room) });
+  }
+  // 回傳 true 表示訊息已處理
+  function handle(ws, msg) {
+    if (typeof msg.type !== 'string' || !msg.type.startsWith('ember_')) return false;
+    if (msg.type === 'ember_join') {
+      leave(ws);
+      const code = String(msg.room || '').toUpperCase().slice(0, 4);
+      let room = rooms.get(code);
+      if (code && !room) { send(ws, JSON.stringify({ type: 'ember_error', code: 'no_room', text: '找不到這個房號' })); return true; }
+      if (!room) {
+        const c = newCode((x) => rooms.has(x));
+        room = { code: c, sim: new EmberSim(), clients: new Set(), seats: new Map(), last: Date.now() };
+        rooms.set(c, room);
+      }
+      if (room.sim.players.size >= MAX_PLAYERS) { send(ws, JSON.stringify({ type: 'ember_error', code: 'full', text: `房間已滿（最多 ${MAX_PLAYERS} 人）` })); return true; }
+      const id = 'c' + nextId++;
+      const cid = typeof msg.cid === 'string' ? msg.cid.slice(0, 40) : null;
+      const seat = cid ? room.seats.get(cid) : null;
+      const p = room.sim.addPlayer(id, String(msg.name || '').slice(0, 12), seat && seat.journey === room.sim.journey ? seat : null);
+      ws.ember = { room: room.code, id, cid, name: p.name };
+      room.clients.add(ws);
+      room.last = Date.now();
+      send(ws, JSON.stringify({ type: 'ember_joined', room: room.code, you: id, ...info() }));
+      broadcast(room, { type: 'ember_roster', players: roster(room) });
+      return true;
+    }
+    const m = ws.ember;
+    const room = m && rooms.get(m.room);
+    if (!room) return true;
+    room.last = Date.now();
+    if (msg.type === 'ember_input') room.sim.setInput(m.id, { mx: Number(msg.mx), mz: Number(msg.mz), a: Number(msg.a), d: Number(msg.d), ah: !!msg.ah });
+    else if (msg.type === 'ember_cmd') {
+      const sim = room.sim;
+      if (msg.cmd === 'start' && (sim.phase === 'lobby' || sim.phase === 'victory' || sim.phase === 'defeat')) { room.seats.clear(); sim.startJourney(); }
+      else if (msg.cmd === 'retry') sim.retry();
+    } else if (msg.type === 'ember_leave') leave(ws);
+    return true;
+  }
+
+  let last = Date.now();
+  let acc = 0;
+  const timer = setInterval(() => {
+    const now = Date.now();
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    acc += dt;
+    const doSend = acc >= 1 / SEND_HZ;
+    if (doSend) acc = 0;
+    for (const [code, room] of rooms) {
+      if (!room.clients.size) { if (now - room.last > 5 * 60 * 1000) rooms.delete(code); continue; }
+      try {
+        room.sim.step(dt);
+        if (doSend) broadcast(room, { type: 'ember_state', state: room.sim.snapshot() });
+      } catch (e) {
+        console.error(`ember room ${code} error`, e);
+        room.sim = new EmberSim();
+        for (const ws of room.clients) room.sim.addPlayer(ws.ember.id, ws.ember.name);
+      }
+    }
+  }, 1000 / TICK_HZ);
+  timer.unref?.();
+
+  return { handle, leave, rooms };
+}
