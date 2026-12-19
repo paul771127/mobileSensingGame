@@ -13,7 +13,26 @@ const botPick = (p) => {
   }
   let best = 0; p.pick.opts.forEach((o, i) => { if (PREFER.indexOf(o.key) < PREFER.indexOf(p.pick.opts[best].key)) best = i; }); return best; };
 
-export function botInput(sim, id) {
+// 熔池或地刺擋在去路上時改走切線繞過去，不要直直走進去又退出來。
+function skirt(sim, id, inp) {
+  const p = sim.players.get(id), len = Math.hypot(inp.mx || 0, inp.mz || 0);
+  if (!p || len < 1e-6) return inp;
+  const hx = inp.mx / len, hz = inp.mz / len;
+  const foe = sim.enemies.reduce((m, e) => (e.def.prop ? m : Math.min(m, Math.hypot(e.x - p.x, e.z - p.z))), 1e9);
+  for (const o of sim.devices || []) {
+    if (o.type !== 'lava' && o.type !== 'spikes') continue;
+    const cx = o.x - p.x, cz = o.z - p.z, d = Math.hypot(cx, cz), R = o.r + 0.6;
+    const along = cx * hx + cz * hz, cross = cx * hz - cz * hx;
+    if (along <= 0 || along > 3.5 || along > foe - 0.5 || Math.abs(cross) >= R) continue;
+    const side = cross >= 0 ? 1 : -1, base = Math.atan2(cx, cz);
+    const a = base - side * (d > R ? Math.asin(R / d) + 0.2 : Math.PI / 2 + 0.3);
+    inp.mx = Math.sin(a) * len; inp.mz = Math.cos(a) * len;
+    break;
+  }
+  return inp;
+}
+export function botInput(sim, id) { return skirt(sim, id, think(sim, id)); }
+function think(sim, id) {
   const p = sim.players.get(id);
   const inp = { mx: 0, mz: 0, a: p.input.a, d: p.input.d, ah: false };
   if (sim.phase === 'levelup') { if (p.pick) sim.choose(id, botPick(p)); return inp; }
