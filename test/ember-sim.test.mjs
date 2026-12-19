@@ -41,7 +41,7 @@ test('場地：岩石落點、燈籠與動畫倍率和美術套件 kit.js 一致
   env.rocks.forEach((r, i) => { near(r.x, WORLD.rocks[i].x, 1e-9); near(r.z, WORLD.rocks[i].z, 1e-9); near(r.w, WORLD.rocks[i].w, 1e-9); });
   assert.deepEqual(kit.lanterns, LANTERNS);
   assert.equal(env.tops.length, 4, '四座燈籠的上半部各自獨立，可局部淡出');
-  kit.swingScale.forEach((s, j) => assert.equal(s, JOB[j].scale, '動畫時間倍率與模擬一致'));
+  JOB.forEach((job, j) => assert.equal(kit.swingScale[j], job.scale, '動畫時間倍率與模擬一致'));
 });
 
 test('八方向移動：八個方向速度相同，斜向不會變快，面向跟著轉', () => {

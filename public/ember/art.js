@@ -6,6 +6,12 @@ import {
   ball,
   gold,
   races,
+  poseHero,
+  swingScale,
+  swingContact,
+  secondCut,
+  traits,
+  accents,
   jobs,
   techniques,
   themes,
@@ -13,7 +19,6 @@ import {
   spirit,
   disposeHero,
   sparkBurst,
-  smooth,
   ramp,
   keys,
   environment as buildEnvironment,
@@ -82,6 +87,7 @@ const bolt = ball(
 function equip(race, job) {
   if (hero) disposeHero(hero)
   hero = buildHero(scene, race, job)
+  el('trait').textContent = traits[race] + '　·　' + techniques[job]
   el('race').value = race
   el('job').value = job
   el('actions').children[3].textContent = techniques[job]
@@ -93,6 +99,61 @@ function roll() {
   let id = Math.floor(Math.random() * (count - (prior >= 0 ? 1 : 0)))
   if (prior >= 0 && id >= prior) id++
   equip(Math.floor(id / jobs.length), id % jobs.length)
+}
+// 畫廊的預演特效，局部 +Z 為出招方向。
+const fx = group(scene)
+const arcs = Array.from({ length: 3 }, (_, i) => {
+  const material = new T.MeshBasicMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+  })
+  const o = mesh(fx, new T.RingGeometry(0.94, 1, 64, 1, 0, tau), material)
+  o.castShadow = o.receiveShadow = false
+  o.rotation.x = -PI / 2
+  return o
+})
+function showArt(job, u, root) {
+  fx.position.copy(root.position)
+  fx.rotation.y = root.rotation.y
+  arcs.forEach((o, i) => {
+    o.visible = false
+    if (job < 4) return
+    const bell = job === 5,
+      dual = job === 4,
+      fan = job === 7
+    if (dual && i === 2) return
+    const dt =
+      u - (dual && i ? secondCut : swingContact[job]) - (dual ? 0 : i * 0.056)
+    const age =
+      (dt + (dual ? 0.099 : fan ? 0.128 : 0)) /
+      (bell ? 0.439 : fan ? 0.377 : 0.216)
+    if (age <= 0 || age >= 1) return
+    o.visible = true
+    o.material.color.set(dual && i ? 0x8af6ff : accents[job])
+    o.material.opacity = 0.87 * sin(PI * age)
+    o.position.set(
+      0,
+      bell ? 0.08 + i * 0.13 : 1.04,
+      dual ? 0.37 : bell ? 0 : fan ? age * 2 : 0.93 + 0.58 * age,
+    )
+    o.rotation.set(job === 6 ? 0 : PI / 2, 0, 0)
+    const size = bell
+      ? 0.36 + age * 3.5
+      : dual
+        ? 1.22 + 0.46 * age
+        : fan
+          ? 0.51 + age * 1.48
+          : 0.15 + 0.43 * age
+    o.scale.set(size, size, 1)
+    const count = o.geometry.index.count
+    const length = dual ? 0.248 : fan ? 0.28 : 1
+    const start = dual ? 0.07 + 0.129 * (i ? age : 1 - age) : fan ? 0.11 : 0
+    o.geometry.setDrawRange(
+      6 * Math.round((count * start) / 6),
+      6 * Math.round((count * length) / 6),
+    )
+  })
 }
 const flash = sparkBurst(scene)
 const motes = Array.from({ length: 48 }, () =>
@@ -107,13 +168,13 @@ let clip = 0,
   slow = false,
   close = false,
   focus = 0
-const up = new V(0, 1, 0)
+
 function pose(t) {
-  const { root, hip, body, head, pony, eyes, scarf, legs, arms, blade } = hero
-  const { job, tail } = hero
+  const { root, blade } = hero
+  const { job } = hero
   const walk = clip === 0 || clip === 2
   const attackTime = clip === 0 ? t - 5.05 : clip === 3 ? t - 0.42 : -1
-  const swing = attackTime / [1, 1.23, 1.09, 0.78][job]
+  const swing = attackTime / swingScale[job]
   const dodge = clip === 0 ? t - 6.62 : clip === 4 ? t - 0.39 : -1
   // Linear middle section with integrated acceleration and deceleration.
   let u = walk ? T.MathUtils.clamp((t - 0.32) / 4, 0, 1) : 0
@@ -128,32 +189,6 @@ function pose(t) {
     [0.92, -1.76],
     [1.9, 0],
   ])
-  const tuck = keys(dodge, [
-    [0, 0],
-    [0.17, 0.35],
-    [0.37, 1],
-    [0.66, 0.32],
-    [0.96, 0],
-  ])
-  const prep = keys(swing, [
-    [0, 0],
-    [0.32, 1],
-    [0.55, 0],
-  ])
-  const strike = keys(swing, [
-    [0.3, 0],
-    [0.57, 1],
-    [0.73, 0.94],
-    [1.24, 0],
-  ])
-  const act = ramp(swing, 0, 0.27) * (1 - ramp(swing, 0.74, 1.24))
-  const weight = keys(swing, [
-    [0, 0],
-    [0.31, -0.125],
-    [0.555, 0.295],
-    [0.7, 0.27],
-    [1.24, 0],
-  ])
   const yaw = 0.89 * (1 - ramp(t, 0, 0.42) + ramp(t, 4.22, 4.79))
   const facing = walk ? angle + yaw : 0.89
   root.position.set(
@@ -167,158 +202,10 @@ function pose(t) {
     returning = ramp(dodge, 0.92, 1.12) * (1 - ramp(dodge, 1.7, 1.9))
   const gait = speed + returning,
     cycle = phase + tau * ramp(dodge, 0.92, 1.9)
-  const height =
-    0.755 +
-    0.015 * breath +
-    0.043 * gait * sin(2 * cycle - 0.9) -
-    0.11 * prep -
-    0.117 * strike -
-    0.222 * tuck
-  hip.position.set(0.04 * sin(cycle) * gait, height, weight)
-  body.rotation.set(
-    0.18 * gait + 0.42 * tuck + 0.19 * strike,
-    -0.19 * gait * sin(cycle) - 0.91 * prep + 1.15 * strike,
-    0.061 * cos(cycle) * gait - 0.14 * tuck,
-    'YXZ',
-  )
-  tail.rotation.y = 0.43 * sin(4 * t) + 0.23 * gait * sin(cycle)
-  tail.rotation.x = 0.19 * sin(5 * t) + 0.23 * gait
-  if (job === 1) {
-    body.rotation.y *= 0.34
-    body.rotation.x += 0.25 * strike - 0.22 * prep
-  }
-  if (job === 2) {
-    body.rotation.y *= 0.24
-    body.rotation.x -= 0.084 * strike
-  }
-  if (job === 3) {
-    body.rotation.y *= 0.31
-    body.rotation.x += 0.15 * strike
-  }
-  head.rotation.set(
-    -0.104 - body.rotation.x * 0.55 + 0.032 * breath,
-    0.11 * sin(t * 2.5) - body.rotation.y * 0.73,
-    -0.042 * sin(t * 2.2),
-  )
-  for (let eye of eyes)
-    eye.scale.y = 1 - 0.97 * Math.pow(Math.max(0, cos(t * 2.51 - 2.45)), 180)
-  pony.rotation.x =
-    0.22 * sin(t * 5) + gait * 0.31 * sin(2 * cycle - 0.89) + 0.42 * tuck
-  pony.rotation.y = -0.31 * body.rotation.y
-  scarf.forEach((o, i) => {
-    o.rotation.x =
-      i === 0
-        ? -0.39 + 0.44 * gait + 0.58 * tuck
-        : 0.116 * sin(t * 6 - i * 0.65) + 0.061
-    o.rotation.y =
-      i === 0 ? -0.98 : -0.101 * cos(t * 5 - i * 0.45) - 0.085 * body.rotation.y
-  })
-  for (let { s, thigh, shin, foot } of legs) {
-    const f = (cycle / tau + (s === 1 ? 0.5 : 0)) % 1
-    // Foot is stationary in world space in the support half of a step.
-    const z = f < 0.5 ? 0.5 - 2 * f : smooth(2 * f - 1) - 0.5
-    const lift = f < 0.5 ? 0 : sin(PI * (2 * f - 1)) ** 2
-    let footZ = z * 1.0472 * gait + s * (0.082 + 0.147 * strike + 0.179 * tuck)
-    let footY = 0.228 * lift * gait + 0.11 * tuck
-    const x =
-      s * (0.165 + 0.106 * tuck) +
-      speed * (2 - s * 0.165) * (cos((z * PI) / 6) - 1)
-    footZ += speed * ((2 - s * 0.165) * sin((z * PI) / 6) - z * 1.0472)
-    foot.position.set(x, footY, footZ)
-    foot.rotation.x = lift * gait * 0.38
-    const dy = height - 0.129 - footY,
-      dz = footZ - weight
-    const mid = atan2(dz, dy),
-      bend = Math.acos(Math.min(1, Math.hypot(dy, dz) / 0.76))
-    thigh.position.set(x, height, weight)
-    thigh.rotation.x = -mid - bend
-    shin.position.set(
-      x,
-      height - 0.38 * cos(mid + bend),
-      weight + 0.38 * sin(mid + bend),
-    )
-    shin.rotation.x = bend - mid
-  }
-  for (let { s, arm, elbow } of arms) {
-    arm.rotation.set(
-      -0.25 + s * gait * 0.71 * cos(cycle) + 0.53 * tuck,
-      0,
-      s * 0.28,
-    )
-    elbow.rotation.x = -0.61 - 0.46 * gait
-    if (s < 0) {
-      arm.rotation.x += -1.74 * prep - 1.05 * strike
-      arm.rotation.z -= 0.58 * act
-      elbow.rotation.x -= 0.6 * prep
-    } else {
-      arm.rotation.x -= 0.69 * prep
-      arm.rotation.x += 0.862 * strike
-      arm.rotation.z += 0.56 * strike
-    }
-  }
-  const main = arms[0].arm,
-    fore = arms[0].elbow
-  if (job === 1) {
-    main.rotation.x =
-      -0.46 + 0.36 * gait * cos(cycle) - 1.98 * prep - 0.66 * strike
-    main.rotation.z = -0.41 - 0.28 * prep
-    fore.rotation.x = -0.56 - 0.39 * prep
-  } else if (job === 2) {
-    main.rotation.x =
-      -0.48 + 0.29 * gait * cos(cycle) - 0.84 * prep - 0.57 * strike
-    main.rotation.z = -0.4 - 0.18 * prep
-    fore.rotation.x = -0.52 - 0.35 * prep
-    arms[1].arm.rotation.x -= 1.44 * strike
-  } else if (job === 3) {
-    main.rotation.x =
-      -0.33 + 0.23 * gait * cos(cycle) + 0.89 * prep - 1.08 * strike
-    main.rotation.z = -0.27 + 0.16 * strike
-    fore.rotation.x = -0.76 + 0.61 * strike
-  }
-  let az = keys(swing, [
-    [0, -0.49],
-    [0.32, -1.54],
-    [0.56, 1.41],
-    [0.73, 1.45],
-    [1.24, -0.49],
-  ])
-  let el =
-    keys(swing, [
-      [0, 0.068],
-      [0.31, 1.09],
-      [0.51, 0.058],
-      [0.68, -0.24],
-      [1.24, 0.068],
-    ]) +
-    0.26 * tuck
-  if (job === 1) {
-    az = -0.37 - 0.33 * prep + 0.57 * strike
-    el =
-      keys(swing, [
-        [0, 0.49],
-        [0.32, 1.82],
-        [0.52, -0.32],
-        [0.72, -0.36],
-        [1.24, 0.49],
-      ]) +
-      0.26 * tuck
-  } else if (job === 2) {
-    az = -0.63 + 0.61 * strike
-    el = 1.04 + 0.37 * prep - 0.62 * strike
-  } else if (job === 3) {
-    az = -0.26 + 0.64 * strike
-    el = 0.26 + 0.14 * prep - 0.25 * strike + 0.19 * tuck
-  }
-  blade.parent.updateWorldMatrix(true, false)
-  const dir = new V(
-    sin(az) * cos(el),
-    sin(el),
-    cos(az) * cos(el),
-  ).applyAxisAngle(up, facing)
-  const q = blade.parent.getWorldQuaternion(new T.Quaternion()).invert()
-  blade.quaternion.setFromUnitVectors(up, dir.applyQuaternion(q))
-  const range = [1, 1.22, 1.86, 1.24][job]
-  const contact = [0.457, 0.499, 0.671, 0.448][job]
+  poseHero(hero, { t, gait, cycle, swing, dodge })
+  const range = [1, 1.22, 1.86, 1.24, 0.93, 1.26, 0.79, 1.42][job]
+  const contact = job === 4 && swing > 0.55 ? secondCut : swingContact[job]
+  showArt(job, swing, root)
   if (job === 2) {
     const from = blade.localToWorld(new V(0, 1.167, 0))
     bolt.position
@@ -342,6 +229,8 @@ function pose(t) {
     [0.56, 1],
     [0.96, 0],
   ])
+  foe.root.scale.setScalar(1 - ramp(focus, 0.31, 0.81))
+  foe.root.visible = focus < 0.81
   foe.root.position.set(
     1.27 * range + 0.46 * reaction,
     0,
@@ -367,11 +256,11 @@ function pose(t) {
     0.72,
     root.position.z * 0.65,
   )
-  look.lerp(root.position.clone().add(new V(0, 1.06, 0)), focus)
+  look.lerp(root.position.clone().add(new V(0, 1.39, 0)), focus)
   const dist =
-    T.MathUtils.lerp(10.7, 5.6, focus) * Math.max(1, 1.32 / camera.aspect)
+    T.MathUtils.lerp(10.7, 6.95, focus) * Math.max(1, 1.32 / camera.aspect)
   const elev = T.MathUtils.lerp(0.693, 0.25, focus),
-    azimuth = T.MathUtils.lerp(-0.15, 0.29, focus)
+    azimuth = T.MathUtils.lerp(-0.15, 0.6, focus)
   camera.position
     .copy(look)
     .addScaledVector(

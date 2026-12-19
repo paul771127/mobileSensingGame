@@ -94,14 +94,61 @@ export function lock(p, col, a, b, d, r) {
   g.computeVertexNormals()
   return mesh(p, g, col)
 }
-export const races = ['人族', '森精靈', '赤狐族', '龍裔']
-export const jobs = ['劍士', '重錘衛', '星術師', '槍騎士']
-export const techniques = ['迴旋斬', '落岩錘', '流星彈', '疾風刺']
+export const races = [
+  '人族',
+  '森精靈',
+  '赤狐族',
+  '龍裔',
+  '雪兔族',
+  '潮鰓族',
+  '山狸族',
+  '花鹿族',
+]
+export const jobs = [
+  '劍士',
+  '重錘衛',
+  '星術師',
+  '槍騎士',
+  '雙刃客',
+  '鳴鈴師',
+  '拳鬥士',
+  '御風使',
+]
+export const techniques = [
+  '迴旋斬',
+  '落岩錘',
+  '流星彈',
+  '疾風刺',
+  '交月剪',
+  '迴響鐘',
+  '崩山拳',
+  '回風扇',
+]
 export function buildHero(parent, race, job, look = {}) {
-  const hair = look.hair ?? [0x382032, 0xf2c661, 0xb63c19, 0x293674][race]
-  const skin = look.skin ?? [0xffb278, 0xffcf9e, 0xffb686, 0xbd785f][race]
-  const blue = look.cloth ?? [0x1264ac, 0x9f3625, 0x6536b9, 0x107768][job]
-  const red = look.trim ?? [0xdc2824, 0x174761, 0x15abac, 0xffb629][job]
+  const hair =
+    look.hair ??
+    [
+      0x382032, 0xf2c661, 0xb63c19, 0x293674, 0xe8ebff, 0x128493, 0x512834,
+      0x9f4731,
+    ][race]
+  const skin =
+    look.skin ??
+    [
+      0xffb278, 0xffcf9e, 0xffb686, 0xbd785f, 0xffc9b6, 0xffba8e, 0xc47a52,
+      0xffb27e,
+    ][race]
+  const blue =
+    look.cloth ??
+    [
+      0x1264ac, 0x9f3625, 0x6536b9, 0x107768, 0x282253, 0x08867a, 0xbf2724,
+      0x39349d,
+    ][job]
+  const red =
+    look.trim ??
+    [
+      0xdc2824, 0x174761, 0x15abac, 0xffb629, 0xe4296a, 0xffcf46, 0x283046,
+      0x54e4d0,
+    ][job]
   const root = group(parent),
     hip = group(root),
     body = group(hip),
@@ -266,7 +313,11 @@ export function buildHero(parent, race, job, look = {}) {
     arms.push({ arm, elbow, hand, s })
   }
   const tail = group(hip, 0, 0.07, -0.23)
-  body.scale.set([1, 0.95, 0.97, 1.06][race], [1, 1.08, 0.93, 1.02][race], 1)
+  body.scale.set(
+    [1, 0.95, 0.97, 1.06, 0.91, 0.97, 1.12, 0.96][race],
+    [1, 1.08, 0.93, 1.02, 0.92, 1, 0.91, 1.07][race],
+    1,
+  )
   if (race === 2) {
     lock(tail, hair, [0, 0, 0], [0, -0.29, -0.6], [0, 0.43, -0.86], 0.195)
     lock(
@@ -337,7 +388,7 @@ export function buildHero(parent, race, job, look = {}) {
           [sign * (0.6 - 0.08 * i), 0.18 - 0.21 * i, -0.4],
           0.096,
         )
-    } else {
+    } else if (race === 0) {
       box(
         head,
         gold,
@@ -405,7 +456,7 @@ export function buildHero(parent, race, job, look = {}) {
     )
     cone(body, blue, 0, -0.118, 0, 0.316, 0.432, 0.482)
     cone(body, gold, 0, -0.348, 0, 0.433, 0.441, 0.041)
-  } else {
+  } else if (job === 3) {
     cone(blade, boot, 0, 0.285, 0, 0.032, 0.036, 1.79)
     cone(blade, gold, 0, 1.14, 0, 0.085, 0.084, 0.122)
     cone(blade, 0xbdfff4, 0, 1.432, 0, 0, 0.135, 0.515, 4)
@@ -421,7 +472,21 @@ export function buildHero(parent, race, job, look = {}) {
         0.072,
       )
   }
+  const details = adorn({
+    race,
+    job,
+    head,
+    body,
+    arms,
+    tail,
+    pony,
+    blade,
+    hair,
+    blue,
+    red,
+  })
   return {
+    details,
     race,
     job,
     tail,
@@ -519,7 +584,15 @@ export function environment(parent, id, opts = {}) {
       (z < 0 && Math.abs(x) < 1.65)
     )
       continue
-    const big = rock(x, -0.21, z, 0.63 + random(), 0.32 + random() * 0.35, 0.85, slate)
+    const big = rock(
+      x,
+      -0.21,
+      z,
+      0.63 + random(),
+      0.32 + random() * 0.35,
+      0.85,
+      slate,
+    )
     rocks.push({ x, z, w: big.scale.x, d: big.scale.z, yaw: big.rotation.y })
     rock(x, 0.06, z, 0.59, 0.34, 0.54, grass)
   }
@@ -725,12 +798,12 @@ export function disposeHero(hero) {
 }
 export function sparkBurst(parent) {
   const flash = group(parent)
-for (let i = 0; i < 9; i++) {
-  let sp = mesh(flash, new T.OctahedronGeometry(1), glow)
-  sp.position.set(0.6 * cos(i * 2.4), 0.6 * sin(i * 2.4), 0)
-  sp.scale.set(0.19, 0.033, 0.033)
-  sp.rotation.z = i * 2.4
-}
+  for (let i = 0; i < 9; i++) {
+    let sp = mesh(flash, new T.OctahedronGeometry(1), glow)
+    sp.position.set(0.6 * cos(i * 2.4), 0.6 * sin(i * 2.4), 0)
+    sp.scale.set(0.19, 0.033, 0.033)
+    sp.rotation.z = i * 2.4
+  }
   return flash
 }
 export const smooth = (x) => {
@@ -769,8 +842,8 @@ export function lightRig(scene) {
   return { sun, rim, hemi }
 }
 // 各職業揮擊的時間倍率與接觸點（以倍率正規化後的時間），取自畫廊 pose()。
-export const swingScale = [1, 1.23, 1.09, 0.78]
-export const swingContact = [0.457, 0.499, 0.671, 0.448]
+export const swingScale = [1, 1.23, 1.09, 0.78, 0.81, 1.16, 0.92, 1.04]
+export const swingContact = [0.457, 0.499, 0.671, 0.448, 0.34, 0.52, 0.46, 0.49]
 const up = new V(0, 1, 0),
   tmpQ = new T.Quaternion(),
   tmpV = new V()
@@ -782,7 +855,10 @@ const up = new V(0, 1, 0),
 //   swing  揮擊的正規化時間（秒除以 swingScale[job]），未出手為 -1
 //   dodge  閃身的局部時間，秒，未閃身為 -1
 //   hurt   受擊後仰權重 0 至 1（暫代姿勢，待 Codex 補正式動作）
-export function poseHero(hero, { t, gait = 0, cycle = 0, swing = -1, dodge = -1, hurt = 0 }) {
+export function poseHero(
+  hero,
+  { t, gait = 0, cycle = 0, swing = -1, dodge = -1, hurt = 0 },
+) {
   const { root, hip, body, head, pony, eyes, scarf, legs, arms, blade } = hero
   const { job, tail } = hero
   const facing = root.rotation.y
@@ -793,25 +869,31 @@ export function poseHero(hero, { t, gait = 0, cycle = 0, swing = -1, dodge = -1,
     [0.66, 0.32],
     [0.96, 0],
   ])
-  const prep = keys(swing, [
+  let prep = keys(swing, [
     [0, 0],
     [0.32, 1],
     [0.55, 0],
   ])
-  const strike = keys(swing, [
+  let strike = keys(swing, [
     [0.3, 0],
     [0.57, 1],
     [0.73, 0.94],
     [1.24, 0],
   ])
   const act = ramp(swing, 0, 0.27) * (1 - ramp(swing, 0.74, 1.24))
-  const weight = keys(swing, [
+  let weight = keys(swing, [
     [0, 0],
     [0.31, -0.125],
     [0.555, 0.295],
     [0.7, 0.27],
     [1.24, 0],
   ])
+  const motion = job >= 4 ? techniqueMotion(job, swing) : null
+  if (motion) {
+    prep = motion.load
+    strike = motion.extend
+    weight = motion.weight
+  }
   const breath = sin(t * PI * 2)
   const height =
     0.755 +
@@ -842,6 +924,10 @@ export function poseHero(hero, { t, gait = 0, cycle = 0, swing = -1, dodge = -1,
     body.rotation.y *= 0.31
     body.rotation.x += 0.15 * strike
   }
+  if (motion) {
+    body.rotation.y = motion.twist - 0.19 * gait * sin(cycle)
+    body.rotation.x += motion.lean
+  }
   head.rotation.set(
     -0.104 - body.rotation.x * 0.55 + 0.032 * breath,
     0.11 * sin(t * 2.5) - body.rotation.y * 0.73,
@@ -869,11 +955,18 @@ export function poseHero(hero, { t, gait = 0, cycle = 0, swing = -1, dodge = -1,
     const z = f < 0.5 ? 0.5 - 2 * f : smooth(2 * f - 1) - 0.5
     const lift = f < 0.5 ? 0 : sin(PI * (2 * f - 1)) ** 2
     // The spear moves its root 0.50 m during normalized phase .30–.448.
-    const step = job===3?ramp(swing,.30,.448):0
-    const plant=step*(1-ramp(swing,.49,.73))
+    const step = job === 3 ? ramp(swing, 0.3, 0.448) : 0
+    const plant = step * (1 - ramp(swing, 0.49, 0.73))
     const footZ =
-      (s<0?-.5*plant:.081*plant)+z * 1.0472 * gait + s * (0.082 + 0.147 * strike + 0.179 * tuck)
-    const footY = 0.228 * lift * gait + 0.11 * tuck + (s>0?.144*sin(PI*step):.096*sin(PI*plant)*(step===1?1:0))
+      (s < 0 ? -0.5 * plant : 0.081 * plant) +
+      z * 1.0472 * gait +
+      s * (0.082 + 0.147 * strike + 0.179 * tuck)
+    const footY =
+      0.228 * lift * gait +
+      0.11 * tuck +
+      (s > 0
+        ? 0.144 * sin(PI * step)
+        : 0.096 * sin(PI * plant) * (step === 1 ? 1 : 0))
     const x = s * (0.165 + 0.106 * tuck)
     foot.position.set(x, footY, footZ)
     foot.rotation.x = lift * gait * 0.38
@@ -906,6 +999,11 @@ export function poseHero(hero, { t, gait = 0, cycle = 0, swing = -1, dodge = -1,
       arm.rotation.x += 0.862 * strike
       arm.rotation.z += 0.56 * strike
     }
+  }
+  poseDetails(hero, t, gait, cycle, tuck, prep, strike)
+  if (motion) {
+    poseTechnique(hero, motion, gait, cycle, tuck, hurt)
+    return
   }
   const main = arms[0].arm,
     fore = arms[0].elbow
@@ -979,6 +1077,7 @@ export function heroJoints(hero) {
     ...hero.legs.flatMap((l) => [l.thigh, l.shin, l.foot]),
     ...hero.arms.flatMap((a) => [a.arm, a.elbow]),
     hero.blade,
+    ...hero.details.joints,
   ]
 }
 export function capturePose(hero) {
@@ -991,4 +1090,396 @@ export function blendPose(hero, from, w) {
     j.position.lerpVectors(from[i].p, j.position, w)
     j.quaternion.copy(tmpQ.copy(from[i].q).slerp(j.quaternion, w))
   })
+}
+
+// 旅人擴充。活動飾件各有自己的樞軸，姿勢由時間取樣，重播與倒帶不積累狀態。
+export const traits = [
+  '連擊回氣',
+  '靜心追擊',
+  '狐步',
+  '龍鱗',
+  '踏雪',
+  '潮息',
+  '藏果',
+  '春芽',
+]
+export const accents = [
+  0xffdb64, 0xff8846, 0x80eeff, 0xbbffe6, 0xff649a, 0xffdb53, 0xff7028,
+  0x5effdd,
+]
+function adorn({
+  race,
+  job,
+  head,
+  body,
+  arms,
+  tail,
+  pony,
+  blade,
+  hair,
+  blue,
+  red,
+}) {
+  const joints = [],
+    ears = [],
+    ribs = []
+  function joint(...args) {
+    const o = group(...args)
+    joints.push(o)
+    return o
+  }
+  if (race >= 4) {
+    pony.visible = false
+    for (const s of [-1, 1]) {
+      const ear = joint(head, s * 0.31, 0.42, 0)
+      ears.push(ear)
+      if (race === 4) {
+        ball(ear, hair, 0, 0.32, 0, 0.144, 0.48, 0.117)
+        ball(ear, 0xff91ae, 0, 0.37, 0.072, 0.09, 0.34, 0.054)
+        cone(ear, red, 0, 0.157, 0, 0.151, 0.147, 0.086)
+        ball(ear, gold, 0, 0.15, 0.145, 0.046)
+        if (s === 1) ball(tail, ivory, 0, 0.012, -0.185, 0.21)
+      } else if (race === 5) {
+        ear.position.set(0.428 * s, 0.135, -0.062)
+        for (let k = -1; k <= 1; k++) {
+          const fin = group(ear)
+          fin.rotation.z = s * k * 0.66
+          lock(
+            fin,
+            0xe13565,
+            [0, 0, 0],
+            [0.32 * s, 0.044, -0.09],
+            [s * (k === 0 ? 0.58 : 0.47), 0.13, -0.2],
+            0.109,
+          )
+          ball(fin, 0xff968c, 0.32 * s, 0.065, -0.08, 0.134, 0.053, 0.045)
+        }
+        ball(ear, glow, 0.098 * s, 0.014, 0.104, 0.052)
+        lock(
+          tail,
+          hair,
+          [0, 0, 0],
+          [0, -0.4, -0.58],
+          [s * 0.33, 0.19, -0.78],
+          0.12,
+        )
+        lock(
+          head,
+          0x61ebd8,
+          [s * 0.12, 0.57, 0],
+          [s * 0.12, 0.77, -0.27],
+          [s * 0.14, 0.67, -0.55],
+          0.081,
+        )
+      } else if (race === 6) {
+        ball(ear, 0x321e29, 0, 0.04, 0, 0.235, 0.237, 0.128)
+        ball(ear, 0xe98f64, 0, 0.04, 0.083, 0.151, 0.153, 0.067)
+        if (s === 1) {
+          for (let i = 0; i < 6; i++)
+            ball(
+              tail,
+              i % 2 ? 0x43212a : 0xce6c32,
+              0,
+              -0.19 * Math.sin(i * 0.77),
+              -0.117 - i * 0.129,
+              0.17 + 0.063 * sin(i * 0.63),
+              0.196,
+              0.14,
+            )
+          const leaf = group(head, 0, 0.66, 0.07)
+          leaf.rotation.z = -0.38
+          ball(leaf, 0x51b33b, 0, 0, 0, 0.31, 0.068, 0.213)
+          rod(leaf, 0x285536, [-0.24, 0.06, 0], [0.338, 0.09, 0], 0.017)
+        }
+      } else {
+        ear.position.set(0.425 * s, 0.173, 0)
+        ball(ear, hair, 0.135 * s, 0.054, 0, 0.257, 0.118, 0.103).rotation.z =
+          s * 0.43
+        ball(
+          ear,
+          ivory,
+          0.155 * s,
+          0.057,
+          0.065,
+          0.163,
+          0.075,
+          0.052,
+        ).rotation.z = s * 0.43
+        const horn = group(head, 0.274 * s, 0.491, -0.035)
+        rod(horn, 0xa95624, [0, 0, 0], [0.23 * s, 0.35, -0.13], 0.086, 0.055)
+        for (const [x, y] of [
+          [0.13, 0.57],
+          [0.428, 0.428],
+        ]) {
+          rod(
+            horn,
+            gold,
+            [0.196 * s, 0.29, -0.103],
+            [x * s, y, -0.154],
+            0.052,
+            0.027,
+          )
+          ball(horn, 0xff897d, x * s, y, -0.154, 0.069)
+        }
+        for (let i = 0; i < 5; i++)
+          ball(
+            horn,
+            0xffafc0,
+            0.15 * s + 0.088 * sin((i * tau) / 5),
+            0.094 + 0.088 * cos((i * tau) / 5),
+            0.117,
+            0.074,
+          )
+        ball(horn, glow, 0.15 * s, 0.094, 0.166, 0.067)
+        for (let i = 0; i < 3; i++)
+          ball(
+            head,
+            ivory,
+            s * (0.25 + 0.04 * i),
+            -0.034 + 0.026 * (i % 2),
+            0.415 - 0.031 * i,
+            0.02,
+          )
+      }
+    }
+  }
+  let off, clapper
+  if (job === 4) {
+    off = joint(arms[1].hand)
+    for (const [i, b] of [blade, off].entries()) {
+      const c = i ? 0x66f6fb : 0xff75a4
+      cone(b, navy, 0, 0, 0, 0.041, 0.041, 0.399)
+      cone(b, gold, 0, 0.155, 0, 0.145, 0.123, 0.066, 6)
+      lock(
+        b,
+        ivory,
+        [0, 0.186, 0],
+        [0, 0.69, 0],
+        [0, 0.972, -0.172],
+        0.112,
+      ).scale.x = 0.49
+      lock(
+        b,
+        c,
+        [0, 0.186, 0.049],
+        [0, 0.59, 0.121],
+        [0, 0.968, -0.157],
+        0.066,
+      ).scale.x = 0.55
+      ball(b, gold, 0, -0.211, 0, 0.061)
+    }
+  } else if (job === 5) {
+    cone(blade, navy, 0, 0.155, 0, 0.043, 0.049, 0.79)
+    mesh(blade, new T.TorusGeometry(0.21, 0.031, 8, 32), gold, 0, 0.692, 0)
+    clapper = joint(blade, 0, 0.889, 0)
+    cone(clapper, gold, 0, -0.179, 0, 0.062, 0.155, 0.248)
+    cone(clapper, 0xc45820, 0, -0.307, 0, 0.153, 0.187, 0.047)
+    ball(clapper, glow, 0, -0.362, 0, 0.067)
+    ball(blade, 0x38eab8, 0, 0.94, 0, 0.092, 0.138, 0.092)
+    cone(body, blue, 0, -0.128, 0, 0.318, 0.45, 0.44)
+    cone(body, ivory, 0, -0.321, 0, 0.44, 0.46, 0.063)
+    for (const { arm } of arms)
+      cone(arm, ivory, 0, -0.18, 0, 0.146, 0.214, 0.252)
+  } else if (job === 6) {
+    for (const { hand, elbow } of arms) {
+      cone(elbow, gold, 0, -0.132, 0, 0.166, 0.193, 0.137, 8)
+      box(hand, navy, 0, -0.037, 0, 0.42, 0.408, 0.41, 0.109)
+      box(hand, red, 0, -0.121, 0, 0.444, 0.173, 0.431, 0.049)
+      for (let i = -1; i <= 1; i++)
+        box(hand, gold, i * 0.123, -0.223, 0, 0.103, 0.108, 0.316, 0.031)
+      for (const s of [-1, 1])
+        box(
+          hand,
+          0xff6420,
+          0.208 * s,
+          -0.024,
+          0,
+          0.04,
+          0.193,
+          0.193,
+          0.014,
+        ).rotation.x = 0.785
+    }
+  } else if (job === 7) {
+    const paper = joint(blade)
+    for (let i = 0; i <= 10; i++) {
+      const rib = joint(paper)
+      ribs.push(rib)
+      rod(rib, gold, [0, -0.1, 0], [0, 0.872, 0], 0.023, 0.014)
+      if (i === 10) continue
+      for (const [lo, hi, c] of [
+        [0.282, 0.612, i % 2 ? 0x00a697 : 0x42d2b8],
+        [0.612, 0.688, ivory],
+        [0.688, 0.825, i % 2 ? blue : 0x5955c4],
+        [0.825, 0.85, gold],
+      ]) {
+        const g = new T.RingGeometry(lo, hi, 4, 1, PI / 2, 0.235)
+        const front = Array.from(g.index.array)
+        g.setIndex([...front, ...front.reverse()])
+        mesh(rib, g, c, 0, 0, i * 0.003)
+      }
+      ball(rib, glow, -0.072, 0.746, 0.038, 0.031)
+    }
+    ball(blade, gold, 0, 0, 0, 0.082)
+    for (const { arm } of arms) cone(arm, blue, 0, -0.175, 0, 0.15, 0.23, 0.303)
+  }
+  return { joints, ears, ribs, off, clapper }
+}
+function poseDetails(hero, t, gait, cycle, tuck, prep, strike) {
+  const { race, details, tail } = hero
+  const lag =
+    0.09 * sin(t * 4) +
+    0.18 * gait * sin(2 * cycle - 0.69) +
+    0.33 * tuck +
+    0.19 * strike -
+    0.12 * prep
+  for (const [i, o] of details.ears.entries()) {
+    const sign = i * 2 - 1
+    o.rotation.z = -sign * ([0.28, 0, 0.38, 0.07][race - 4] + lag * 0.29)
+    o.rotation.x =
+      race === 4 ? -0.17 - lag - 0.17 * i - 0.29 * gait : lag * 0.56
+    o.rotation.y = sign * (race === 5 ? 0.13 + lag * 0.75 : 0.09)
+  }
+  if (race === 6) tail.rotation.y += 0.45
+  if (race === 4) tail.rotation.x *= 0.36
+}
+
+export const secondCut = 0.608
+function techniqueMotion(job, u) {
+  const hit = swingContact[job]
+  const load = keys(u, [
+    [0, 0],
+    [hit - 0.154, 1],
+    [hit + 0.03, 0],
+  ])
+  const extend = keys(u, [
+    [hit - 0.166, 0],
+    [hit, 1],
+    [hit + 0.099, 0.96],
+    [1.15, 0],
+  ])
+  const follow = keys(u, [
+    [0.417, 0],
+    [secondCut, 1],
+    [0.71, 0.97],
+    [1.18, 0],
+  ])
+  const sweep = keys(u, [
+    [hit - 0.18, 0],
+    [hit + 0.125, 1],
+    [0.754, 0.98],
+    [1.21, 0],
+  ])
+  const twist = [
+    -0.75 * load + 0.87 * extend - 1.36 * follow,
+    0.35 * load - 0.36 * extend,
+    -0.94 * load + 0.83 * extend,
+    -0.88 * load + 1.15 * sweep,
+  ][job - 4]
+  const lean =
+    job === 5 ? -0.24 * extend - 0.12 * load : job === 6 ? 0.14 * extend : 0
+  const weight =
+    job === 5
+      ? -0.065 * load + 0.025 * extend
+      : -0.11 * load + 0.207 * extend + 0.049 * (job === 4 ? follow : 0)
+  return { u, load, extend, follow, sweep, twist, lean, weight }
+}
+// The hand follows the arm, while the weapon direction is specified in hero space.
+const localAim = new T.Quaternion(),
+  axisX = new V(1, 0, 0)
+function aim(hero, weapon, yaw, lift, roll = 0) {
+  // Non-uniform body proportions introduce shear in the world matrix.
+  weapon.quaternion.identity()
+  for (let joint = weapon.parent; joint !== hero.root; joint = joint.parent)
+    weapon.quaternion.premultiply(joint.quaternion)
+  weapon.quaternion.invert()
+  weapon.quaternion.multiply(localAim.setFromAxisAngle(up, yaw))
+  weapon.quaternion.multiply(localAim.setFromAxisAngle(axisX, PI / 2 - lift))
+  weapon.quaternion.multiply(localAim.setFromAxisAngle(up, roll))
+}
+function poseTechnique(hero, m, gait, cycle, tuck, hurt) {
+  const { arms, blade, job, details } = hero
+  const { load: a, extend: b, follow: c, sweep: f, u } = m
+  for (const { s, arm, elbow } of arms) {
+    const main = s < 0
+    let pitch = -0.34,
+      side = 0.36,
+      bend = 0.68
+    if (job === 4) {
+      const cut = main ? b : c
+      const wind = main ? a : b * (1 - c)
+      pitch += 0.36 * wind - 1.08 * cut + (main ? 0.54 * c : 0)
+      side += 0.59 * wind - 0.25 * cut
+      bend += 0.22 * wind - 0.53 * cut
+    } else if (job === 5) {
+      pitch -= main ? 1.62 * a + 0.86 * b : 0.53 * a + 0.99 * b
+      side += main ? 0.26 * a : 0.66 * b
+      bend += 0.28 * a - 0.25 * b
+    } else if (job === 6) {
+      bend = 1.87 + (main ? 0.15 * a - 1.79 * b : -1.06 * a + 0.16 * b)
+      pitch = main ? -0.2 + 0.48 * a - 1.55 * b : -0.31 - 0.69 * a + 0.43 * b
+      side = 0.38 + (main ? 0.28 * a - 0.31 * b : -0.22 * a + 0.24 * b)
+    } else {
+      pitch += main ? -1.47 * a - 0.88 * b : 0.39 * a - 0.61 * b
+      side += main ? 0.52 * a + 0.32 * f : 0.79 * b
+      bend += main ? 0.15 * a - 0.41 * b : 0.19 * b
+    }
+    arm.rotation.set(
+      pitch + s * gait * 0.51 * cos(cycle) + 0.49 * tuck - 0.56 * hurt,
+      0,
+      s * (side + 0.41 * hurt),
+    )
+    elbow.rotation.x = -bend - 0.21 * gait
+  }
+  if (job === 4) {
+    const slash = (start, mid, end) =>
+      keys(u, [
+        [0, 0],
+        [start, -0.83],
+        [mid, 0.39],
+        [end, 1.66],
+        [1.19, 0],
+      ])
+    aim(
+      hero,
+      blade,
+      -0.96 + 0.37 * b + slash(0.195, 0.34, 0.455),
+      0.48 - 0.3 * b + 0.76 * a - 0.29 * b + 0.37 * tuck,
+    )
+    aim(
+      hero,
+      details.off,
+      0.96 - 0.37 * c - slash(0.443, secondCut, 0.743),
+      0.48 - 0.3 * c + 0.59 * b - 0.83 * c + 0.37 * tuck,
+    )
+  } else if (job === 5) {
+    aim(
+      hero,
+      blade,
+      -0.56 + 0.53 * b,
+      1.09 + 0.44 * a - 0.57 * b + 0.19 * tuck,
+      1.08 - 0.87 * b,
+    )
+    const dt = Math.max(0, u - 0.44)
+    details.clapper.rotation.z =
+      0.13 * sin(u * 9) * a +
+      0.9 * sin(dt * 23) * Math.exp(-5 * dt) * (1 - ramp(u, 0.94, 1.2)) +
+      0.16 * gait * sin(cycle)
+  } else if (job === 7) {
+    aim(
+      hero,
+      blade,
+      -0.63 - 0.69 * a + 1.45 * f,
+      0.9 + 0.45 * a - 0.66 * b + 0.29 * tuck,
+      -0.39 + 0.25 * a + 1.14 * b,
+    )
+    const open = keys(u, [
+      [0, 0.74],
+      [0.26, 0.055],
+      [0.44, 1],
+      [0.72, 1],
+      [1.2, 0.74],
+    ])
+    details.ribs.forEach((rib, i) => (rib.rotation.z = (i - 5) * 0.234 * open))
+  }
 }

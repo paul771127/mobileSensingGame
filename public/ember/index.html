@@ -19,9 +19,10 @@ button:hover,select:hover{background:#ffffff30}button[aria-pressed=true]{color:#
 #roster select{padding-inline:.65em}
 @media(max-width:760px){#roster{top:calc(2vh + 58px)}}
 @media(max-height:450px){header>div{display:none}header{justify-content:end}#roster{top:2vh;left:2vw;transform:none}}
+#trait{position:absolute;top:calc(100% + .45em);left:50%;transform:translateX(-50%);background:#172433de;padding:.36em 1em;border-radius:1em;white-space:nowrap;color:#ffe597;font-size:.88em}
 </style></head><body>
 <header><div><h1>燼之旅</h1><small>3D 動作畫廊</small></div><nav><button id="prev" aria-label="上一境">❮</button><select id="place" aria-label="場景"></select><button id="next" aria-label="下一境">❯</button></nav></header>
-<nav id="roster" aria-label="角色組合"><select id="race" aria-label="種族"></select><select id="job" aria-label="職業"></select><button id="roll">⤨　重新抽選</button></nav>
+<nav id="roster" aria-label="角色組合"><span id="trait"></span><select id="race" aria-label="種族"></select><select id="job" aria-label="職業"></select><button id="roll">⤨　重新抽選</button></nav>
 <footer><nav id="actions"></nav><nav><button id="view">角色近景</button><button id="slow">0.5×</button><button id="pause" aria-label="暫停或播放">Ⅱ</button></nav></footer>
 <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
 <script type="module" src="art.js"></script></body></html>
