@@ -83,3 +83,45 @@ console.log('✓ 一至四人攻防倍率、動態血量、體感校正與連續
   assert.equal(s.choose(p.id, 1), true)
   console.log('✓ 暫停保留選卡、倒數與戰鬥進度，不累積按鍵')
 }
+{
+  const H = await import('../public/ember/play/pad-hold.js')
+  const near = (a, b) => assert.ok(Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9, a + ' ≠ ' + b)
+  // 握姿朝自己傾 30 度當中立點，再往「玩家眼中的右、前」傾，三種握法都要得到同一個方向。
+  // 機身座標的重力：x 朝右緣、y 朝下緣。玩家眼中的 (右, 下) 在各握法對應的機身方向如下。
+  const device = { 0: (r, d) => [r, d], 90: (r, d) => [-d, r], 270: (r, d) => [d, -r] }
+  for (const hold of H.HOLDS) {
+    const rest = device[hold](0, 0.5)
+    assert.equal(H.settleHold(rest, hold), hold)
+    const origin = H.toHold(rest, hold)
+    near(origin, [0, 0.5])
+    for (const [r, d] of [[0.2, 0], [-0.2, 0], [0, -0.2], [0.15, 0.1]]) {
+      const now = H.toHold(device[hold](r, 0.5 + d), hold)
+      near([now[0] - origin[0], now[1] - origin[1]], [r, d])
+    }
+  }
+  // 感測器角度換成重力：直拿時機頂抬起（beta 正）下緣朝下，右傾（gamma 正）朝右。
+  near(H.gravity(30, 0), [0, 0.5])
+  assert.ok(H.gravity(0, 30)[0] > 0.49)
+  // gamma 跨過 ±90 度時角度會跳號，重力分量仍然連續（橫拿立起來時會遇到）。
+  assert.ok(Math.abs(H.gravity(20, 89.9)[0] - H.gravity(160, -89.9)[0]) < 0.01)
+  // 橫拿選錯邊，校正時依重力改正；平放或直拿不亂換。
+  assert.equal(H.settleHold(device[270](0, 0.5), 90), 270)
+  assert.equal(H.settleHold(device[90](0, 0.5), 270), 90)
+  assert.equal(H.settleHold([0.05, 0.02], 90), 90)
+  assert.equal(H.settleHold(device[90](0, 0.5), 0), 0)
+  assert.equal(H.settleHold(null, 270), 270)
+  // 系統有沒有自動旋轉，內容都固定在握法的方向。
+  assert.deepEqual(H.stageBox(390, 800, 90, 0), { rel: 90, w: 800, h: 390 })
+  assert.deepEqual(H.stageBox(800, 390, 90, 90), { rel: 0, w: 800, h: 390 })
+  assert.deepEqual(H.stageBox(800, 390, 0, 90), { rel: 270, w: 390, h: 800 })
+  assert.deepEqual(H.stageBox(800, 390, 270, 90), { rel: 180, w: 800, h: 390 })
+  assert.deepEqual(H.stageBox(390, 800, 0, 0), { rel: 0, w: 390, h: 800 })
+  // 內容順時針轉 90 度後，螢幕上往下拖是內容的往右。
+  near(H.toStage(0, 1, 90), [1, 0])
+  near(H.toStage(1, 0, 90), [0, -1])
+  near(H.toStage(1, 2, 0), [1, 2])
+  assert.equal(H.nextHold(0), 90)
+  assert.equal(H.nextHold(270), 0)
+  assert.equal(H.cleanHold('45'), 0)
+  console.log('✓ 手機握法：直拿與橫拿的傾斜方向、校正判斷左右、不隨系統旋轉的版面')
+}

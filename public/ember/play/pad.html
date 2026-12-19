@@ -20,11 +20,27 @@
         font: 600 15px system-ui;
         background: radial-gradient(ellipse at 70% 0, #623533 0, #281929 55%, #131421);
         overscroll-behavior: none;
+        overflow: hidden;
+        --w: 100vw;
+        --h: 100dvh;
+        --u: calc(var(--w) / 100);
+        --v: calc(var(--h) / 100);
+        --m: min(var(--u), var(--v));
+        --edge: max(12px, env(safe-area-inset-top), env(safe-area-inset-right), env(safe-area-inset-bottom), env(safe-area-inset-left));
+      }
+      /* 內容固定在握法的方向，不跟系統自動旋轉。 */
+      #stage {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        width: var(--w);
+        height: var(--h);
+        overflow: hidden auto;
+        transform: translate(-50%, -50%) rotate(var(--turn, 0deg));
       }
       main {
-        height: 100dvh;
-        padding: max(12px, env(safe-area-inset-top)) max(4vw, env(safe-area-inset-right))
-          max(12px, env(safe-area-inset-bottom)) max(4vw, env(safe-area-inset-left));
+        height: var(--h);
+        padding: var(--edge) max(calc(var(--u) * 4), var(--edge));
         display: flex;
         flex-direction: column;
         text-align: center;
@@ -38,7 +54,7 @@
         gap: 8px;
       }
       header {
-        font-size: clamp(13px, 3vw, 17px);
+        font-size: clamp(13px, calc(var(--u) * 3), 17px);
         letter-spacing: 0.12em;
       }
       #link {
@@ -62,14 +78,15 @@
       }
       #paused:not([hidden]) {
         display: grid;
-        min-height: 100dvh;
+        min-height: var(--h);
         align-content: center;
         justify-items: center;
       }
       #resume { background: #ffdd89; color: #33212d; font-size: 20px; }
       #pausePick { float: right; margin: 0 0 6px 8px; }
       #cards { clear: both; }
-      #pause, #pausePick, #zero { padding: .65em .85em; }
+      #pause, #pausePick, #zero, #hold { padding: .65em .85em; }
+      #hold { letter-spacing: 0.08em; }
       #zero {
         font-size: 16px;
         letter-spacing: 0.12em;
@@ -87,10 +104,10 @@
         place-content: center;
         justify-items: center;
         gap: 0.17em;
-        height: min(41vw, 63dvh);
+        height: min(calc(var(--u) * 41), calc(var(--v) * 63));
         aspect-ratio: 1;
         border-radius: 50%;
-        font-size: clamp(24px, 8vmin, 52px);
+        font-size: clamp(24px, calc(var(--m) * 8), 52px);
         letter-spacing: 0.1em;
         font-weight: 900;
         color: #341a28;
@@ -137,22 +154,24 @@
         border-radius: 50%;
         background: #fff0b0;
       }
-      @media (orientation: portrait) {
-        #keys {
-          flex-direction: column-reverse;
-        }
-        #keys button {
-          height: min(67vw, 35dvh);
-        }
+      .tall #keys {
+        flex-direction: column-reverse;
+      }
+      .tall #keys button {
+        height: min(calc(var(--u) * 67), calc(var(--v) * 35));
+      }
+      .tall header {
+        flex-wrap: wrap;
+        justify-content: center;
       }
       section {
         text-align: center;
-        padding: max(10px, env(safe-area-inset-top)) 4vw max(20px, env(safe-area-inset-bottom));
-        min-height: 100dvh;
+        padding: var(--edge) calc(var(--u) * 4) max(20px, var(--edge));
+        min-height: var(--h);
       }
       h2 {
         margin: 0;
-        font-size: clamp(20px, 4.5vw, 32px);
+        font-size: clamp(20px, calc(var(--u) * 4.5), 32px);
       }
       p {
         margin: 8px auto 14px;
@@ -176,7 +195,7 @@
         border-top: 3px solid #ffcb71;
         background: linear-gradient(130deg, #6e3937, #311f2f);
         line-height: 1.5;
-        min-height: 36dvh;
+        min-height: calc(var(--v) * 36);
       }
       #cards button:nth-child(2) {
         border-color: #7ce9cd;
@@ -197,21 +216,20 @@
       #pass {
         margin-top: 12px;
       }
-      @media (orientation: portrait) {
-        #cards {
-          grid-auto-flow: row;
-        }
-        #cards button {
-          min-height: 16dvh;
-          justify-content: center;
-        }
+      .tall #cards {
+        grid-auto-flow: row;
+      }
+      .tall #cards button {
+        min-height: calc(var(--v) * 16);
+        justify-content: center;
       }
     </style>
   </head>
   <body>
+    <div id="stage">
     <main id="battle">
       <header>
-        <strong id="seat">燼之旅</strong><span id="link">連線中</span><button id="pause" hidden>Ⅱ 暫停</button><button id="zero">校正</button>
+        <strong id="seat">燼之旅</strong><span id="link">連線中</span><button id="pause" hidden>Ⅱ 暫停</button><button id="hold">直拿</button><button id="zero">校正</button>
       </header>
       <div id="keys">
         <button id="dodge">
@@ -242,6 +260,7 @@
       <p>任何旅人都能繼續遊戲</p>
       <button id="resume">▶ 繼續遊戲</button>
     </section>
+    </div>
     <script type="module" src="pad.js"></script>
   </body>
 </html>

@@ -1,3 +1,4 @@
+import { HOLD_NAME, cleanHold, nextHold, gravity, toHold, settleHold, stageBox, toStage } from './pad-hold.js'
 const el = (id) => document.getElementById(id)
 const key = location.hash.slice(1)
 let ws,
@@ -10,7 +11,46 @@ let ws,
   x = 0,
   z = 0,
   drag = null,
-  view = null
+  view = null,
+  hold0 = null,
+  rel = 0
+const screenAngle = () => (((screen.orientation?.angle ?? window.orientation ?? 0) % 360) + 360) % 360
+try {
+  hold0 = localStorage.getItem('ember-pad-hold')
+} catch {}
+// 沒選過握法時，照開啟當下的拿法。
+let grip = hold0 === null ? cleanHold(screenAngle()) : cleanHold(hold0)
+function layout() {
+  const box = stageBox(innerWidth, innerHeight, grip, screenAngle())
+  rel = box.rel
+  const st = document.body.style
+  st.setProperty('--w', box.w + 'px')
+  st.setProperty('--h', box.h + 'px')
+  st.setProperty('--turn', rel + 'deg')
+  document.body.classList.toggle('tall', box.h > box.w)
+  el('hold').textContent = HOLD_NAME[grip]
+}
+// 能鎖就請系統鎖住方向（Android 全螢幕）；鎖不了（iPhone）也沒關係，畫面本來就不跟著轉。
+async function lock() {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
+    await screen.orientation?.lock?.(grip === 0 ? 'portrait-primary' : grip === 90 ? 'landscape-primary' : 'landscape-secondary')
+  } catch {}
+  layout()
+}
+function setGrip(g, keep) {
+  grip = cleanHold(g)
+  try {
+    localStorage.setItem('ember-pad-hold', grip)
+  } catch {}
+  layout()
+  if (!keep) {
+    // 換握法後傾斜的基準跟著換，用新握姿重新歸零。
+    origin = null
+    neutral()
+    if (enabled) hint('已改為' + HOLD_NAME[grip] + ' · 以目前握姿歸零')
+  }
+}
 const write = (m) => {
   if (online && ws.readyState === 1) ws.send(JSON.stringify(m))
 }
@@ -65,7 +105,7 @@ function show(m) {
       for (const b of el('pick').querySelectorAll('button')) b.disabled = true
     }
   }
-  window.scrollTo(0, 0)
+  el('stage').scrollTop = 0
 }
 function connect() {
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host)
@@ -114,14 +154,22 @@ window.addEventListener('blur', neutral)
 const hint = (t) => (el('hint').textContent = t)
 function calibrate() {
   neutral()
-  origin = latest
+  // 橫拿時用重力確認機頂朝哪一邊，方向才不會左右相反。
+  const real = settleHold(latest, grip)
+  if (real !== grip) setGrip(real, true)
+  origin = latest && toHold(latest, grip)
   write({ type: 'pad_zero' })
-  hint(origin ? '已校正 · 傾斜移動，長按連攻' : '保持握姿，等待感測器')
+  hint(origin ? '已校正（' + HOLD_NAME[grip] + '）· 傾斜移動，長按連攻' : '保持握姿，等待感測器')
   setTimeout(() => {
     if (!origin) hint('無感測資料，可拖曳空白處移動')
   }, 2400)
 }
+el('hold').onclick = () => {
+  setGrip(nextHold(grip))
+  lock()
+}
 el('zero').onclick = async () => {
+  lock()
   try {
     if (!isSecureContext || !window.DeviceOrientationEvent) throw Error()
     if (
@@ -138,24 +186,21 @@ el('zero').onclick = async () => {
     hint('體感需 HTTPS 與授權，可拖曳空白處移動')
   }
 }
-window.addEventListener('orientationchange', () => {
-  latest = origin = null
-  neutral()
-  if (enabled) hint('旋轉螢幕後請重新校正')
-})
+// 系統轉了畫面也只重新排版：內容與傾斜方向都跟握法，不必重新校正。
+for (const ev of ['resize', 'orientationchange']) window.addEventListener(ev, layout)
+screen.orientation?.addEventListener?.('change', layout)
+document.addEventListener('fullscreenchange', layout)
+layout()
 window.addEventListener('deviceorientation', (e) => {
   if (document.hidden || !Number.isFinite(e.gamma) || !Number.isFinite(e.beta)) return
-  const rad = Math.PI / 180,
-    a = (screen.orientation?.angle ?? window.orientation ?? 0) * rad
-  const dx = Math.sin(e.gamma * rad) * Math.cos(e.beta * rad),
-    dz = Math.sin(e.beta * rad)
-  latest = [dx * Math.cos(a) + dz * Math.sin(a), dz * Math.cos(a) - dx * Math.sin(a)]
+  latest = gravity(e.beta, e.gamma)
   if (!enabled) return
+  const now = toHold(latest, grip)
   if (!origin) {
-    origin = latest
-    hint('已校正 · 傾斜移動，長按連攻')
+    origin = now
+    hint('已校正（' + HOLD_NAME[grip] + '）· 傾斜移動，長按連攻')
   }
-  if (!drag && !el('battle').hidden) move((latest[0] - origin[0]) / 0.29, (latest[1] - origin[1]) / 0.29)
+  if (!drag && !el('battle').hidden) move((now[0] - origin[0]) / 0.29, (now[1] - origin[1]) / 0.29)
 })
 // The empty space doubles as a fallback for browsers without motion permission.
 el('battle').onpointerdown = (e) => {
@@ -165,7 +210,7 @@ el('battle').onpointerdown = (e) => {
 }
 el('battle').onpointermove = (e) => {
   if (drag?.pointerId === e.pointerId)
-    move((e.clientX - drag.clientX) / 55, (e.clientY - drag.clientY) / 55)
+    move(...toStage((e.clientX - drag.clientX) / 55, (e.clientY - drag.clientY) / 55, rel))
 }
 el('battle').onlostpointercapture = (e) => {
   if (drag?.pointerId === e.pointerId) {
