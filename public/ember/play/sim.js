@@ -53,8 +53,8 @@ export const JOB_NOTES = [
   '重拳擊退身前第一個敵人，撞牆再受傷',
   '扇形風刃向外擴散，可吹散小型飛彈',
   '直線箭矢最多貫穿兩個敵人；會被障礙物擋下',
-  '舉盾時正面受傷減半，擋下後盾擊加重',
-  '拋瓶到敵人腳下爆開，留下一片燃燒區',
+  '舉盾時正面受傷減半，擋下後盾擊加重；盾擊命中或擋下攻擊，自己與身旁旅人獲得護盾',
+  '拋瓶到敵人腳下爆開，留下一片燃燒區；擊倒的敵人與場上的木箱陶瓶更容易掉補血品',
   '擲出輪刃再飛回手中，去程回程各算一次',
 ]
 
@@ -78,9 +78,13 @@ export const JOB = [
   // 機弩手：contact 即 kit.releaseAt[8] 出箭；最多貫穿兩隻，第二隻受 second
   { scale: 0.88, contact: 0.386, dmg: 23, second: 16, boltSpeed: 15, range: 9, speed: 3.6, aim: 9 },
   // 盾衛：進度 guardFrom–guardTo 正面 guardArc 受傷減半；向前 reach 盾擊，擋下過再加 extra
-  { scale: 1.1, contact: 0.55, guardFrom: 0.2, guardTo: 0.48, guardArc: (110 * PI) / 180, dmg: 24, reach: 1.5, width: 1.2, extra: 10, speed: 3.3, aim: 2 },
+  { scale: 1.1, contact: 0.55, guardFrom: 0.2, guardTo: 0.48, guardArc: (110 * PI) / 180, dmg: 24, reach: 1.5, width: 1.2, extra: 10, speed: 3.3, aim: 2,
+    // 日輪庇護（使用者指定）：盾擊打中敵人給 aegis 點護盾，擋下攻擊給 aegisGuard 點；自己與 aegisR 公尺內的旅人都有，由此疊到 aegisCap 為止
+    aegis: 5, aegisGuard: 10, aegisR: 3.5, aegisCap: 30 },
   // 煉金師：contact 即 kit.releaseAt[10] 放手，land 落地；半徑 radius 爆開，留 burn 秒燃燒區每 every 秒 burnDmg
-  { scale: 1.16, contact: 0.448, land: 0.73, dmg: 15, radius: 1.6, burn: 2, every: 0.5, burnDmg: 4, range: 4.5, toss: 3.2, speed: 3.6, aim: 4.5 },
+  { scale: 1.16, contact: 0.448, land: 0.73, dmg: 15, radius: 1.6, burn: 2, every: 0.5, burnDmg: 4, range: 4.5, toss: 3.2, speed: 3.6, aim: 4.5,
+    // 調藥（使用者指定）：親手擊倒的敵人有 potion 的機率掉補血品；隊上有煉金師時木箱陶瓶的補血掉落率見 wild.js
+    potion: 0.1 },
   // 輪刃使：contact 即 kit.releaseAt[11] 放手，out 到最遠處，back（kit.returnCut）回到手中；回程再中同敵加 again
   { scale: 1.12, contact: 0.365, out: 0.53, back: 0.862, dmg: 13, again: 5, reach: 3.56, speed: 3.6, aim: 3.8 },
 ]
@@ -575,6 +579,8 @@ function barrier(p,amt,duration=10) {
   p.shieldT=max(duration,p.shieldT)
 }
 const active=p=>p.currentPath??p.build.path
+// 可以掉補血品的敵人：不含場景物件、晶核與分身
+const droppable = (e) => !e.def.prop && !e.def.still && !e.def.shade
 const chimePeriod = (p,path=active(p)) => path === 0 || (path === 1 && refined(p.build,1)) ? 2 : 3
 const newUps = () => ({ atk: 0, hp: 0, spd: 0, cd: 0, crit: 0, leech: 0, tech: 0, race: 0 })
 
@@ -996,6 +1002,16 @@ export class EmberSim {
     }
   }
 
+  // 盾衛的日輪庇護：自己與 aegisR 公尺內站著的旅人獲得護盾。由這招疊加的護盾以 aegisCap 為上限，不會蓋掉別處來的更厚護盾
+  aegis(p, amt) {
+    const G = JOB[9]
+    for (const q of this.alive()) {
+      if (hypot(q.x - p.x, q.z - p.z) > G.aegisR) continue
+      const to = max(q.shield, min(G.aegisCap, q.shield + amt))
+      if (to > q.shield) { q.shield = to; q.shieldT = max(q.shieldT, 10); this.emit({ k: 'buff', id: q.id, what: 'shield', x: r3(q.x), z: r3(q.z) }) }
+    }
+  }
+
   // ----- 玩家 -----
   updatePlayer(p, dt) {
     const J = JOB[p.job], inp = p.input
@@ -1362,6 +1378,7 @@ export class EmberSim {
       this.emit({ k: 'loose', id: p.id })
     } else if (p.job === 9 && crossed) {
       // 盾衛：向前盾擊；這次出手擋下過攻擊就加重
+      const dealtBefore = p.dealt
       if (path === 2) {
         this.pulse(p, J.reach + (deep ? .65 : 0), J.dmg * bonus + 4*tech, p.x, p.z, deep ? 10 : 5, false)
       } else {
@@ -1375,6 +1392,7 @@ export class EmberSim {
         }
         this.emit({ k: 'bash', id: p.id, x: r3(p.x + fx), z: r3(p.z + fz), big: !!extra })
       }
+      if (p.dealt > dealtBefore) this.aegis(p, J.aegis) // 盾擊打中敵人：自己與身旁旅人上盾
     } else if (p.job === 10 && crossed) {
       // 煉金師：放手當下鎖定落點。瞄準的敵人仍在射程內且看得到就落在牠腳下，否則落在身前（被障礙擋住就落在障礙前）
       const t = this.enemies.find((e) => e.id === p.aimId && e.hp > 0)
@@ -1471,6 +1489,8 @@ export class EmberSim {
     }
     this.emit({ k: 'hit', who: 'e', job: p?.job, id: e.id, x: r3(e.x), z: r3(e.z), dmg, big: dmg >= 40 || crit, crit })
     if (e.hp <= 0) {
+      // 煉金師調藥：親手擊倒的敵人有機率掉補血品
+      if (p && p.job === 10 && droppable(e) && this.fieldRand() < JOB[10].potion) this.drops.push({ id: this.nextId++, type: 'heart', x: e.x, z: e.z })
       if (p) { p.kills++; if(road.has(p,'ember')&&p.state!=='down')barrier(p,9); if (p.up.leech && p.state !== 'down') barrier(p,3 * p.up.leech) }
       // 經驗各自計算：依每位旅人對牠造成的傷害比例分配
       const total = Object.values(e.dmgBy).reduce((a, b) => a + b, 0)
@@ -1528,7 +1548,7 @@ export class EmberSim {
     dmg *= (1 + 0.25 * this.tier) * diffScale(this.difficulty).dmg // 後面的境、較高的難度，敵人打得更痛
     if (p.build.gifts.includes('gamble')) dmg *= 1.15
     // 盾衛：舉盾期間正面來的攻擊減半，不被打斷也不被擊退；這次出手的盾擊加重
-    let guard = false
+    let guard = false, aegisNow = false
     if (p.job === 9 && p.state === 'attack' && !ground) {
       const G = JOB[9], n = p.atkT / G.scale
       const path=active(p), deep=refined(p.build,path)
@@ -1537,6 +1557,7 @@ export class EmberSim {
         dmg *= path===0 && deep ? .2 : .5
         if (path===0) this.pulse(p,2.2,22)
         if (path===1 && deep) barrier(p,8)
+        aegisNow = !p.guarded // 擋下攻擊：這一下結算完再上盾（每次出手一次）
         p.guarded = true
         this.emit({ k: 'buff', id: p.id, what: 'guard', x: r3(p.x), z: r3(p.z) })
       }
@@ -1566,6 +1587,7 @@ export class EmberSim {
       p.hp = 0; p.state = 'down'; p.atkT = -1; p.dodgeT = -1; p.revive = 0; p.kx = p.kz = 0
       this.emit({ k: 'down', id: p.id, x: r3(p.x), z: r3(p.z) })
     } else if (dmg > 0 && !guard) { p.state = 'hurt'; p.hurtT = heavy ? 0.4 : 0.25; p.atkT = -1; p.dodgeT = -1 }
+    if (aegisNow && p.state !== 'down') this.aegis(p, JOB[9].aegisGuard) // 盾衛擋下攻擊：自己與身旁旅人上盾
     return 'hit'
   }
 

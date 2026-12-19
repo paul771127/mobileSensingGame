@@ -1327,4 +1327,62 @@ test('逐關獎勵與多人：同機看整場累計只入帳一次；途中加�
   assert.equal(mine.points, 138); assert.equal(mine.clears, 1); assert.equal(mine.diff, 1);
 });
 
+const await_wild = await import('../public/ember/play/wild.js');
+test('盾衛的日輪庇護：盾擊命中或擋下攻擊，自己與身旁旅人獲得護盾；揮空不給、太遠不給、倒地不給、有上限', () => {
+  const G = JOB[9];
+  const sim = sandbox({ players: 3, job: 9, race: 0 }); const a = P(sim, 0), b = P(sim, 1), c = P(sim, 2);
+  const bash = () => { a.hitSet = new Set(); a.guarded = false; for (let i = 0; i < 100; i++) sim.strike(a, G, i / 100, (i + 1) / 100); };
+  put(a, 0, 0, 0); put(b, 1.5, 0, 0); put(c, 6, 0, 0);
+  bash(); assert.deepEqual([a.shield, b.shield, c.shield], [0, 0, 0], '揮空不上盾');
+  const e = foe(sim, 'charger', 0, 1.2, { hp: 9999 });
+  bash(); assert.deepEqual([a.shield, b.shield, c.shield], [G.aegis, G.aegis, 0], '命中：自己與 3.5 公尺內的旅人，遠處的沒有');
+  assert.ok(a.shieldT > 0 && b.shieldT > 0);
+  b.hp = 0; b.state = 'down'; b.shield = 0;
+  bash(); assert.equal(a.shield, G.aegis * 2); assert.equal(b.shield, 0, '倒地的旅人不上盾');
+  b.hp = 50; b.state = 'idle';
+  for (let i = 0; i < 12; i++) bash();
+  assert.equal(a.shield, G.aegisCap, '疊到上限為止'); assert.equal(b.shield, G.aegisCap);
+  a.shield = 60; bash(); assert.equal(a.shield, 60, '不會蓋掉別處來的更厚護盾');
+  // 火藥桶等場景物件不算命中
+  const s2 = sandbox({ job: 9 }); const q = P(s2); put(q, 0, 0, 0);
+  const jar = s2.makeEnemy('jar', 0, 1.1, 0); Object.assign(jar, { state: 'idle' }); s2.enemies.push(jar);
+  q.hitSet = new Set(); for (let i = 0; i < 100; i++) s2.strike(q, G, i / 100, (i + 1) / 100);
+  assert.equal(q.shield, 0, '打破陶瓶不上盾');
+  // 擋下攻擊：每次出手給一次，自己與身旁旅人都有
+  const s3 = sandbox({ players: 2, job: 9, race: 0 }); const g = P(s3, 0), h = P(s3, 1);
+  put(g, 0, 0, 0); put(h, 1, 0, 0); g.state = 'attack'; g.atkT = G.scale * (G.guardFrom + 0.05); g.guarded = false; g.inv = 0; g.hp = 80;
+  s3.hurtPlayer(g, 20, 0, 3); assert.equal(g.guarded, true);
+  assert.equal(h.shield, G.aegisGuard, '身旁旅人獲得護盾'); assert.equal(g.shield, G.aegisGuard); assert.equal(g.hp, 80 - Math.round(20 * 1.3 * 0.5), '這一下照舊減半（兩人隊伍敵人攻擊 ×1.3），剛拿到的護盾不抵這一下');
+  g.inv = 0; s3.hurtPlayer(g, 20, 0, 3); assert.equal(h.shield, G.aegisGuard, '同一次出手不重複給');
+  // 背後挨打不算擋下
+  const s4 = sandbox({ job: 9, race: 0 }); const k = P(s4); put(k, 0, 0, 0); k.state = 'attack'; k.atkT = G.scale * (G.guardFrom + 0.05); k.inv = 0;
+  s4.hurtPlayer(k, 20, 0, -3); assert.equal(k.shield, 0);
+});
+
+test('煉金師調藥：隊上有站著的煉金師時木箱陶瓶更常掉補血品；親手擊倒的敵人有機率掉補血品，別人擊倒的、晶核與分身不掉', () => {
+  const wild = await_wild;
+  const rate = (job, down = false) => {
+    const sim = sandbox({ job, seed: 11 }); const p = P(sim); if (down) { p.hp = 0; p.state = 'down'; sim.addPlayer('x'); const x = sim.players.get('x'); x.job = 0; x.hp = 50; x.state = 'idle'; }
+    const hitter = down ? sim.players.get('x') : p; let n = 0;
+    for (let i = 0; i < 3000; i++) { sim.drops = []; const j = sim.makeEnemy('jar', 0, 0, 0); sim.enemies = [j]; wild.hitProp(sim, j, hitter); n += sim.drops.length; }
+    return n / 3000;
+  };
+  assert.equal(wild.heartChance(sandbox({ job: 0 })), wild.HEART_CHANCE); assert.equal(wild.heartChance(sandbox({ job: 10 })), wild.ALCHEMIST_HEART);
+  near(rate(0), wild.HEART_CHANCE, 0.03, '沒有煉金師'); near(rate(10), wild.ALCHEMIST_HEART, 0.03, '有煉金師');
+  near(rate(10, true), wild.HEART_CHANCE, 0.03, '煉金師倒地時不算');
+  // 兩人：煉金師在隊上，隊友打破的也算
+  const duo = sandbox({ players: 2, job: 0 }); P(duo, 1).job = 10; assert.equal(wild.heartChance(duo), wild.ALCHEMIST_HEART);
+  // 擊倒敵人
+  const kills = (job, type = 'imp') => {
+    const sim = sandbox({ job, seed: 5 }); const p = P(sim); let n = 0;
+    for (let i = 0; i < 3000; i++) { sim.drops = []; const e = foe(sim, type, 0, 2); sim.hurtEnemy(e, 9999, p, {}); n += sim.drops.filter((o) => o.type === 'heart').length; sim.enemies = []; }
+    return n / 3000;
+  };
+  near(kills(10), JOB[10].potion, 0.025, '煉金師擊倒'); assert.equal(kills(0), 0, '其他職業擊倒不掉');
+  assert.equal(kills(10, 'core'), 0); assert.equal(kills(10, 'foxShade'), 0);
+  // 掉出來的補血品照一般規則撿
+  const sim = sandbox({ job: 10 }); const p = P(sim); p.hp = 40; put(p, 0, 0, 0); sim.drops.push({ id: 999, type: 'heart', x: 0.3, z: 0 });
+  wild.collect(sim, () => false); assert.equal(p.hp, 50); assert.equal(sim.drops.length, 0);
+});
+
 console.log(`燼之旅模擬：${passed} 項通過（${Date.now() - t0} ms）`);

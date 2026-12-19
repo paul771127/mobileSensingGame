@@ -14,6 +14,10 @@ export const PROP = Object.fromEntries(
   ]),
 )
 export const CHEST_CHANCE = 0.12
+// 木箱與陶瓶掉補血品的機率；隊上有站著的煉金師（職業 10）時提高（使用者指定）
+export const HEART_CHANCE = 0.15
+export const ALCHEMIST_HEART = 0.4
+export const heartChance = (s) => (s.alive().some((p) => p.job === 10) ? ALCHEMIST_HEART : HEART_CHANCE)
 export const labels = { heart: '體力 +10', ruby: '體力 +30', power: '傷害 +5%', life: '體力上限 +20' }
 function event(s, o, text, r = 0, cue = 'block') {
   s.emit({ k: 'wild', x: o.x, z: o.z, text, r, cue })
@@ -59,7 +63,7 @@ export function hitProp(s, e, p) {
     const type =
       e.type === 'chest'
         ? ['life', 'power', 'ruby'][Math.floor(s.fieldRand() * 3)]
-        : s.fieldRand() < 0.15
+        : s.fieldRand() < heartChance(s)
           ? 'heart'
           : null
     event(s, e, type ? '掉落寶物' : '', 0, 'shatter')
