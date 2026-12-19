@@ -49,7 +49,11 @@ for (const key of Object.keys(road.routes)) {
   s.tick()
   assert.equal(s.phase, 'fight')
   assert.ok(s.snapshot().objective.includes(road.routes[key][0]))
-  if (key === 'elite') assert.ok(s.enemies.some((e) => e.def.elite))
+  if (key === 'elite') {
+    const base = s.realm.stages[s.stage].waves[0].reduce((count, wave) => count + wave[2], 0)
+    assert.equal(s.enemies.filter(e => !e.def.prop).length, base + 2)
+    assert.ok(!s.enemies.some(e => e.def.elite))
+  }
   if (key === 'shrine') {
     const lamp = s.snapshot().field.find((o) => o.type === 'beacon')
     assert.ok(lamp)

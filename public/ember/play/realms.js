@@ -119,18 +119,8 @@ export const atlas = [
     '天光盡處',
   ],
 ]
-const routes = [
-  null,
-  null,
-  null,
-  '炭火渡口 爐心長橋 黑石礦脈 鐵鎖崖口 沸岩祭場',
-  '雪松關 冰河迴廊 琉璃階 凝霜庭 極光王座',
-  '微光入口 晶簇階地 倒影潭 共鳴石柱 七稜鏡室',
-  '暮色碼頭 紅紙傘巷 雙拱橋 燈籠市集 花火樓',
-  '斷柱門 沉星臺 燼灰長廊 血月庭 最後日晷',
-]
 export function stageTitle(r, k) {
-  return REALMS[r]?.stages[k].name ?? (k === 5 ? atlas[r][1] : routes[r].split(' ')[k])
+  return REALMS[r].stages[k].name
 }
 // 場地資料（邊界、掩體）由玩法端的 sim.js 提供，畫面與模擬共用同一份
 export function layout(r, k) {
@@ -159,13 +149,13 @@ function lamp(p, x, y, z, c) {
 }
 export function realmCourt(scene, r, k) {
   const [, , , , , ink, main, stone, sea, light] = atlas[r],
-    boss = k === 5
+    boss = !!REALMS[r].stages[k].boss
   const world = group(scene),
     p = group(world),
     faders = [],
     map = layout(r, k)
-  const sky = new T.Color(themes[r][1]).lerp(new T.Color(ink), [0.12, 0.28, 0.04, 0.42, 0.26, 0.54][k])
-  const tint = new T.Color(stone).lerp(new T.Color(main), [0.03, 0.11, 0.01, 0.2, 0.08, 0.19][k])
+  const sky = new T.Color(themes[r][1]).lerp(new T.Color(ink), [0.12, 0.28, 0.04, 0.42, 0.26, 0.15, 0.49, 0.54][k])
+  const tint = new T.Color(stone).lerp(new T.Color(main), [0.03, 0.11, 0.01, 0.2, 0.08, 0.14, 0.24, 0.19][k])
   const own = [],
     cover = group(world)
   p.scale.set(S, 1, S)
@@ -201,7 +191,7 @@ export function realmCourt(scene, r, k) {
     for (const z of [-4.59, 4.4]) box(p, ink, 3.72 * s, -0.068, z, 4.62, 0.22, 0.135)
     for (const z of [-4.59, 4.4]) box(p, light, 3.72 * s, 0.009, z, 4.5, 0.01, 0.043)
   }
-  // Six floor inlays: dotted trail, twin lanes, three medallions, diamond, trial circle, boss seal.
+  // Each stage has a distinct floor pattern.
   const mark = new T.Color(stone).lerp(new T.Color(ink), 0.37)
   if (k < 2) {
     for (let j = -4; j <= 4; j++)
@@ -216,7 +206,15 @@ export function realmCourt(scene, r, k) {
       o.rotation.y = (i * PI) / 2 + PI / 4
       box(o, mark, 0, 0.003, 2.83, 5.66, 0.006, 0.069)
     }
-  else {
+  else if (k === 5) {
+    for (const side of [-1, 1]) for (let j = -3; j <= 3; j += 2) {
+      circle(p, mark, side * 3, .004, j, .78, .054)
+      box(p, mark, side * 3, .004, j, .48, .006, .48).rotation.y = PI / 4
+    }
+  } else if (k === 6) {
+    for (const side of [-1, 1]) for (let j = -3; j <= 3; j += 1.5)
+      box(p, mark, side * 1.65, .004, j, 3.47, .006, .12).rotation.y = side * .31
+  } else {
     for (const a of [3.43, 3.29, 1.17]) circle(p, boss ? light : mark, 0, 0.004, 0, a, 0.035)
     for (let i = 0; i < (boss ? 16 : 8); i++) {
       const o = group(p)
@@ -383,6 +381,13 @@ export function realmCourt(scene, r, k) {
       }
       mesh(arch, new T.TorusGeometry(1.07, 0.093, 8, 36), main, 0, 1.86, 0)
       mesh(arch, new T.TorusGeometry(0.89, 0.023, 6, 36), light, 0, 1.86, 0)
+    } else if (k === 5 || k === 6) {
+      for (let j = 0; j < 4; j++) {
+        const x = s * (2.2 + j * 1.13), h = k === 5 ? 1.5 + j * .38 : 3.4 - j * .48
+        pillar(p, x, -5.62, h)
+        if (k === 5) lamp(p, x, h + .32, -5.62, light)
+        else spire(p, x, h, -5.62, .9, main, light)
+      }
     } else {
       for (let j = 0; j < 3; j++) {
         const x = s * (2.71 + j * 1.19),

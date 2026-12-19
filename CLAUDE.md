@@ -4,17 +4,17 @@
 
 第一階段請新增 /ember/play，先完成可玩的單人原型。開新旅途隨機抽種族和職業，支援八方向移動、閃身、四職攻擊、障礙碰撞、角靈追擊、受傷與勝敗重試。實測不能穿過燈座或隔柱傷人，攻擊時間與動畫同步。完成後報告啟動方法、按鍵、測試和未完成項目。
 
-後續依交接文件加入多人合作、升級、八境各五小關及首領、通關點數、商店、職業解鎖和難度提升。
+後續依交接文件加入多人合作、升級、八境各八關、通關點數、商店、職業解鎖和難度提升。
 
 ## 目前進度
 
-第一至四階段與八境已完成：`/ember/play` 可單人、同機合作與連線合作，內容為八境表的八境（夕楓城至蝕日殿），各五個小關與首領；有升級與強化選擇、通關點數與餘燼商店、職業解鎖、難度提升。夕楓城已用 Codex 的正式美術（maple-*.js），第二、三境已接上 realms.js 與 realm-cast.js。經驗與等級每位旅人各自計算（依傷害比例分配），不做隊伍共用池——這是使用者指定的。境名與首領一律照 docs/ember-handoff.md 的八境表（第四境是熔火峰），不要自創名稱。做法、按鍵、測試與美術交接見 docs/ember-play.md。模型與姿勢取樣已抽到 public/ember/kit.js，畫廊與玩法共用；玩法規則在 public/ember/play/sim.js，永久資料（點數、商店）規則在 public/ember/play/meta.js，兩者都不依賴瀏覽器，改動後請跑 npm test。前三境的場地在 sim.js 的 `WORLDS`，後五境每小關的掩體在 `COVER`（由 `worldAt(境, 小關)` 產生，realms.js 的 `layout` 讀同一份）；各境的波次在 `REALMS`。
+第一至四階段與八境已完成：`/ember/play` 可單人、同機合作與連線合作，內容為八境表的八境（夕楓城至蝕日殿），每境八關，第 4 關固定菁英、第 8 關固定首領；有升級與強化選擇、通關點數與餘燼商店、職業解鎖、難度提升。夕楓城已用 Codex 的正式美術（maple-*.js），第二、三境已接上 realms.js 與 realm-cast.js。經驗與等級每位旅人各自計算（依傷害比例分配），不做隊伍共用池——這是使用者指定的。境名與首領一律照 docs/ember-handoff.md 的八境表（第四境是熔火峰），不要自創名稱。做法、按鍵、測試與美術交接見 docs/ember-play.md。模型與姿勢取樣已抽到 public/ember/kit.js，畫廊與玩法共用；玩法規則在 public/ember/play/sim.js，永久資料（點數、商店）規則在 public/ember/play/meta.js，兩者都不依賴瀏覽器，改動後請跑 npm test。前三境的場地在 sim.js 的 `WORLDS`，後五境每小關的掩體在 `COVER`（由 `worldAt(境, 小關)` 產生，realms.js 的 `layout` 讀同一份）；各境的波次在 `REALMS`。
 
 ## 夕楓城美術已整合
 
 以本分支的 `public/ember/play/` 為可玩版。請先讀 `docs/ember-maple.md` 和 `docs/ember-play.md`。敵人逐招檢視頁為 `/ember/play/studio.html`，美術測試為 `node test/maple-art.test.mjs`。沿用 `sim.js` 的接觸時刻與場地座標。開發下一境時請先為場地和敵人依 realm 選取模組，避免不同境共用 stage 索引。
 
-夕楓城五小關與落楓劍聖的配樂、四職及敵人音效已接入。請讀 [聲音交接](docs/ember-audio.md)，保留敵方受擊事件的攻擊者職業欄位 `hit.job`，前後端一起更新。
+夕楓城前七關與落楓劍聖的配樂、四職及敵人音效已接入。請讀 [聲音交接](docs/ember-audio.md)，保留敵方受擊事件的攻擊者職業欄位 `hit.job`，前後端一起更新。
 
 八族十二職美術已在 /ember 動作畫廊展示，也已接入實戰：`/ember/play` 的單人、合作、連線都會抽八族與已解鎖的十二職，後八職各 80 點解鎖。規格見 [新增旅人設計與接觸時間](docs/ember-travelers.md)，數值在 `sim.js` 的 `JOB`，飛行道具與持續區域是快照的 `shots`、`zones`。後八職的音效、圖示與實戰特效已接入，事件規格在 `docs/ember-play.md` 的「七、八族十二職」。
 

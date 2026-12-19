@@ -156,10 +156,10 @@ export const inPool = (x, z) => WORLD.pools.some((o) => hypot(x - o.x, z - o.z) 
 export let WORLD = WORLDS[0]
 let OBS = WORLD.obstacles
 // 第四境以後：每一小關的掩體位置不同（配置取自 Codex 的七境場地提案，場景 realms.js 也讀這一份）。
-// 每筆是東半邊的掩體座標（未乘 MAP_SCALE），西半邊對稱擺放；第六筆是首領場。
-const COVER = [[[3.6, -2]], [[2.1, 1.3], [4, -2]], [[3, 0], [1.3, -2.8]], [[4, 2], [2, -1]], [[3, -2], [3, 2]], [[3.9, -1.8], [3.9, 1.8]]]
+// 每筆是東半邊的掩體座標（未乘 MAP_SCALE），西半邊對稱擺放；最後一筆是首領場。
+const COVER = [[[3.6, -2]], [[2.1, 1.3], [4, -2]], [[3, 0], [1.3, -2.8]], [[3, -2], [3, 2]], [[4, 2], [2, -1]], [[2.5, 2.7], [4.4, -.6]], [[1.7, -2.4], [4.3, 1.6]], [[3.9, -1.8], [3.9, 1.8]]]
 const stageWorlds = new Map()
-// r：境（零起算），k：小關（5 為首領場）。前三境整境共用一張場地，之後每小關一張
+// r：境（零起算），k：小關（7 為首領場）。前三境整境共用一張場地，之後每小關一張
 export function worldAt(r, k = 0) {
   if (WORLDS[r]) return WORLDS[r]
   const key = r * 10 + k
@@ -167,7 +167,7 @@ export function worldAt(r, k = 0) {
     const obstacles = []
     for (const side of [-1, 1]) {
       obstacles.push({ x: side * 1.84 * MAP_SCALE, z: -4.72 * MAP_SCALE, r: 0.25, tag: 'gate' })
-      for (const [x, z] of COVER[k] || COVER[0]) obstacles.push({ x: x * side * MAP_SCALE, z: (k === 5 ? z : z * side) * MAP_SCALE, r: r === 5 ? 0.49 : 0.42, tag: 'cover' })
+      for (const [x, z] of COVER[k] || COVER[0]) obstacles.push({ x: x * side * MAP_SCALE, z: (k === 7 ? z : z * side) * MAP_SCALE, r: r === 5 ? 0.49 : 0.42, tag: 'cover' })
     }
     stageWorlds.set(key, { id: 100 + key, main: MAIN, path: PATH, rocks: [], pools: [], obstacles })
   }
@@ -352,7 +352,7 @@ export const ENEMY = {
   tide: { name: '潮靈', hp: 42, r: 0.4, speed: 2.0, scale: 0.9, ring: 11, xp: 13 },
   tideGuard: { name: '潮衛', hp: 250, r: 0.65, speed: 2.0, scale: 1.5, elite: true, xp: 75 },
   dragon: { name: '滄海龍王', hp: 1150, r: 0.6, speed: 2.4, scale: 1.7, boss: true, summon: 'tide', xp: 300 },
-  // 第四境以後每境只有雜兵與首領兩個模型：第五小關的菁英借用雜兵模型放大（model 欄位），名稱為程式暫定
+  // 菁英使用獨立骨架，model 指定所屬境的美術索引。
   // 熔火峰
   magma: { name: '熔岩鬼', hp: 48, r: 0.42, speed: 2.0, scale: 0.95, bomb: 12, xp: 15 },
   magmaChief: { name: '鎔爐炎衛', model: 'magma', hp: 260, r: 0.65, speed: 2.0, scale: 1.45, elite: true, xp: 90 },
@@ -401,11 +401,15 @@ export const REALM1 = {
       waves: [[['imp', 'N', 2], ['imp', 'S', 2]], [['charger', 'N', 1], ['charger', 'S', 1], ['imp', 'E', 2], ['imp', 'W', 1]]] },
     { name: '燈影攻防', hint: '石燈籠能擋下火彈；誘使突進的角靈撞上燈座，牠會暈眩',
       waves: [[['lamp', 'N', 1], ['lamp', 'E', 1], ['charger', 'W', 1]], [['lamp', 'W', 1], ['lamp', 'S', 1], ['charger', 'N', 1], ['charger', 'E', 1]]] },
+    { elite: true, name: '護法試刀', hint: '繞到護法背後躲開正面斬。菁英半血破甲，趁機追擊！',
+      waves: [[['guard', 'N', 1], ['imp', 'S', 2]], [['imp', 'N', 1], ['lamp', 'E', 1], ['charger', 'W', 1]]] },
     { name: '混合敵群', hint: '先處理遠處吐火的燈角靈，再回頭收拾近身的',
       waves: [[['imp', 'S', 3], ['lamp', 'N', 1], ['charger', 'N', 1]], [['charger', 'E', 1], ['charger', 'W', 1], ['lamp', 'N', 1], ['imp', 'S', 2]],
         [['charger', 'N', 2], ['lamp', 'E', 1], ['imp', 'S', 3]]] },
-    { name: '護法試刀', hint: '繞到護法背後躲開正面斬。菁英半血破甲，趁機追擊！',
-      waves: [[['guard', 'N', 1], ['imp', 'S', 2]], [['imp', 'N', 1], ['lamp', 'E', 1], ['charger', 'W', 1]]] },
+    { name: '踏燈長街', hint: '先沿街邊逼近燈角靈，別讓火彈封住退路。',
+      waves: [[['lamp', 'E', 1], ['lamp', 'W', 1], ['imp', 'S', 2]], [['charger', 'N', 1], ['lamp', 'S', 1], ['imp', 'W', 2]]] },
+    { name: '朱門夜襲', hint: '第一波從南北夾擊，第二波注意兩側突進。',
+      waves: [[['charger', 'N', 1], ['charger', 'S', 1], ['imp', 'E', 2]], [['charger', 'E', 1], ['charger', 'W', 1], ['lamp', 'N', 1], ['lamp', 'S', 1]]] },
     { name: '落楓劍聖', boss: true, hint: '扇形斬後必接回身斬；等牠收刀的空檔再出手',
       waves: [[['saint', 'N', 1]]] },
   ],
@@ -420,11 +424,15 @@ export const REALM2 = {
       waves: [[['ninja', 'N', 1], ['imp', 'S', 3]], [['ninja', 'E', 1], ['ninja', 'W', 1], ['charger', 'N', 1], ['imp', 'S', 2]]] },
     { name: '破土筍陣', hint: '筍靈會讓竹筍從腳下破土，紅圈出現就走開；竹叢能擋下突刺與火彈',
       waves: [[['sprout', 'N', 1], ['sprout', 'E', 1], ['ninja', 'W', 1]], [['sprout', 'W', 1], ['sprout', 'S', 1], ['lamp', 'N', 1], ['ninja', 'E', 1]]] },
+    { elite: true, name: '天狗衛試刃', hint: '天狗衛會接連切出兩條直線——第二條的角度不同，別往同一邊躲',
+      waves: [[['tenguGuard', 'N', 1], ['ninja', 'S', 1]], [['ninja', 'N', 1], ['sprout', 'E', 1], ['ninja', 'W', 1]]] },
     { name: '竹林亂陣', hint: '先清掉遠處的筍靈與燈角靈，再對付穿梭的竹影忍',
       waves: [[['ninja', 'N', 2], ['sprout', 'S', 1], ['imp', 'E', 2]], [['charger', 'N', 1], ['ninja', 'W', 1], ['sprout', 'E', 1], ['lamp', 'S', 1]],
         [['ninja', 'N', 2], ['ninja', 'S', 1], ['sprout', 'W', 1], ['charger', 'E', 1]]] },
-    { name: '天狗衛試刃', hint: '天狗衛會接連切出兩條直線——第二條的角度不同，別往同一邊躲',
-      waves: [[['tenguGuard', 'N', 1], ['ninja', 'S', 1]], [['ninja', 'N', 1], ['sprout', 'E', 1], ['ninja', 'W', 1]]] },
+    { name: '竹橋飛影', hint: '東西兩翼的突刺會交錯，先繞向一側。',
+      waves: [[['ninja', 'E', 1], ['ninja', 'W', 1], ['sprout', 'N', 1]], [['sprout', 'S', 1], ['ninja', 'N', 2], ['imp', 'E', 2]]] },
+    { name: '鳴風石階', hint: '躲開破土的竹筍，再借竹叢擋住衝刺。',
+      waves: [[['sprout', 'E', 1], ['sprout', 'W', 1], ['charger', 'S', 1]], [['ninja', 'W', 1], ['ninja', 'E', 1], ['lamp', 'N', 1], ['sprout', 'S', 1]]] },
     { name: '青竹天狗', boss: true, hint: '直線斬左右交替；牠躍起時看地上的紅圈，貼近時當心風扇把你吹開',
       waves: [[['tengu', 'N', 1]]] },
   ],
@@ -439,11 +447,15 @@ export const REALM3 = {
       waves: [[['tide', 'E', 1], ['tide', 'W', 1], ['imp', 'S', 2]], [['tide', 'N', 1], ['ninja', 'E', 1], ['ninja', 'W', 1], ['imp', 'S', 2]]] },
     { name: '潮池淺灘', hint: '踩進潮池腳步會變慢，閃身不受影響；別在水裡等水圈和突進',
       waves: [[['charger', 'N', 1], ['tide', 'E', 1], ['tide', 'W', 1]], [['charger', 'E', 1], ['charger', 'W', 1], ['tide', 'N', 1], ['sprout', 'S', 1]]] },
+    { elite: true, name: '潮衛試浪', hint: '潮衛會讓你腳下那一道和旁邊一道先後掀浪——等旁邊那道過了再踏過去',
+      waves: [[['tideGuard', 'N', 1], ['tide', 'S', 1]], [['tide', 'N', 1], ['tide', 'E', 1], ['imp', 'W', 2]]] },
     { name: '怒潮亂陣', hint: '先清掉吐水圈的潮靈，場面就單純得多',
       waves: [[['tide', 'N', 2], ['ninja', 'S', 1], ['imp', 'E', 2]], [['charger', 'N', 1], ['tide', 'W', 1], ['lamp', 'E', 1], ['ninja', 'S', 1]],
         [['tide', 'N', 1], ['tide', 'S', 1], ['sprout', 'W', 1], ['charger', 'E', 1]]] },
-    { name: '潮衛試浪', hint: '潮衛會讓你腳下那一道和旁邊一道先後掀浪——等旁邊那道過了再踏過去',
-      waves: [[['tideGuard', 'N', 1], ['tide', 'S', 1]], [['tide', 'N', 1], ['tide', 'E', 1], ['imp', 'W', 2]]] },
+    { name: '回流渡口', hint: '先離開淺灘，拉開兩道水圈的間距。',
+      waves: [[['tide', 'S', 1], ['ninja', 'N', 2]], [['tide', 'E', 1], ['tide', 'W', 1], ['imp', 'N', 2]]] },
+    { name: '聽潮長堤', hint: '沿堤側走，穿過水圈後反擊。',
+      waves: [[['tide', 'N', 1], ['lamp', 'E', 1], ['lamp', 'W', 1]], [['tide', 'S', 1], ['tide', 'N', 1], ['charger', 'E', 1], ['ninja', 'W', 1]]] },
     { name: '滄海龍王', boss: true, hint: '掀浪時整片場地分四道依序拍下，站到已經拍過的那一道；牠吐的大水圈要閃身穿過',
       waves: [[['dragon', 'N', 1]]] },
   ],
@@ -459,11 +471,15 @@ export const REALM4 = {
       waves: [[['magma', 'N', 1], ['magma', 'S', 1], ['imp', 'E', 2]], [['magma', 'E', 1], ['magma', 'W', 1], ['charger', 'N', 1], ['imp', 'S', 2]]] },
     { name: '黑石礦脈', hint: '玄武岩擋得住突進與水圈，擋不住從天而降的火球',
       waves: [[['charger', 'N', 1], ['magma', 'E', 1], ['tide', 'W', 1]], [['magma', 'N', 2], ['charger', 'E', 1], ['ninja', 'W', 1]]] },
+    { elite: true, name: '沸岩祭場', hint: '鎔爐炎衛讓腳邊的地面隔塊裂開——站到沒有發紅的那幾塊',
+      waves: [[['magmaChief', 'N', 1], ['magma', 'S', 1]], [['magma', 'N', 1], ['magma', 'E', 1], ['imp', 'W', 2]]] },
     { name: '鐵鎖崖口', hint: '先處理遠處拋火球的熔岩鬼，再回頭收拾近身的',
       waves: [[['magma', 'N', 2], ['imp', 'S', 3]], [['charger', 'E', 1], ['charger', 'W', 1], ['magma', 'N', 1], ['tide', 'S', 1]],
         [['magma', 'N', 2], ['ninja', 'E', 1], ['ninja', 'W', 1], ['imp', 'S', 2]]] },
-    { name: '沸岩祭場', hint: '鎔爐炎衛讓腳邊的地面隔塊裂開——站到沒有發紅的那幾塊',
-      waves: [[['magmaChief', 'N', 1], ['magma', 'S', 1]], [['magma', 'N', 1], ['magma', 'E', 1], ['imp', 'W', 2]]] },
+    { name: '爐灰棧道', hint: '火球會越過掩體，看到落點就換邊。',
+      waves: [[['magma', 'E', 1], ['magma', 'W', 1], ['imp', 'N', 2]], [['magma', 'S', 1], ['ninja', 'E', 1], ['ninja', 'W', 1]]] },
+    { name: '赤鐵封門', hint: '突進與落火交錯，先引開赤角靈。',
+      waves: [[['charger', 'N', 1], ['charger', 'S', 1], ['magma', 'W', 1]], [['magma', 'E', 1], ['magma', 'W', 1], ['sprout', 'N', 1], ['imp', 'S', 2]]] },
     { name: '獄炎羅剎', boss: true, hint: '地縫隔塊引爆：先站在沒發紅的那塊，第一輪炸完立刻換到剛炸過的那塊',
       waves: [[['raksha', 'N', 1]]] },
   ],
@@ -478,11 +494,15 @@ export const REALM5 = {
       waves: [[['archer', 'E', 1], ['archer', 'W', 1], ['imp', 'S', 2]], [['archer', 'N', 2], ['charger', 'S', 1], ['imp', 'E', 2]]] },
     { name: '琉璃階', hint: '冰柱擋得住箭，擋不住熔岩鬼的火球',
       waves: [[['archer', 'N', 1], ['magma', 'E', 1], ['ninja', 'W', 1]], [['archer', 'E', 1], ['archer', 'W', 1], ['magma', 'N', 1], ['charger', 'S', 1]]] },
+    { elite: true, name: '極光王座', hint: '冰鏡弓將的光束先射向冰柱，再折向你——看第二段預兆線的方向',
+      waves: [[['archerChief', 'N', 1], ['archer', 'S', 1]], [['archer', 'N', 1], ['archer', 'E', 1], ['imp', 'W', 2]]] },
     { name: '凝霜庭', hint: '弓手站得遠——用掩體靠近，或先清掉近身的',
       waves: [[['archer', 'N', 2], ['imp', 'S', 3]], [['archer', 'E', 1], ['tide', 'W', 1], ['charger', 'N', 1], ['magma', 'S', 1]],
         [['archer', 'N', 2], ['archer', 'S', 1], ['ninja', 'E', 1], ['ninja', 'W', 1]]] },
-    { name: '極光王座', hint: '冰鏡弓將的光束先射向冰柱，再折向你——看第二段預兆線的方向',
-      waves: [[['archerChief', 'N', 1], ['archer', 'S', 1]], [['archer', 'N', 1], ['archer', 'E', 1], ['imp', 'W', 2]]] },
+    { name: '飛雪獵徑', hint: '弓手從兩翼包抄，借冰柱切斷射線。',
+      waves: [[['archer', 'E', 1], ['archer', 'W', 1], ['imp', 'S', 2]], [['archer', 'N', 1], ['ninja', 'E', 1], ['ninja', 'W', 1]]] },
+    { name: '碎冰關隘', hint: '留意慢箭，等第二箭擦身後再靠近。',
+      waves: [[['archer', 'S', 1], ['tide', 'N', 1], ['charger', 'W', 1]], [['archer', 'N', 1], ['archer', 'E', 1], ['magma', 'W', 1], ['imp', 'S', 2]]] },
     { name: '雪夜女王', boss: true, hint: '光束經冰柱反射後才打到你；離反射的冰柱遠一點，看清第二段的方向再走',
       waves: [[['queen', 'N', 1]]] },
   ],
@@ -497,11 +517,15 @@ export const REALM6 = {
       waves: [[['prism', 'E', 1], ['prism', 'W', 1], ['imp', 'S', 2]], [['prism', 'N', 2], ['archer', 'S', 1], ['imp', 'E', 2]]] },
     { name: '倒影潭', hint: '水晶柱擋得住光束的任一段',
       waves: [[['prism', 'N', 1], ['archer', 'E', 1], ['charger', 'W', 1]], [['prism', 'E', 1], ['prism', 'W', 1], ['magma', 'N', 1], ['ninja', 'S', 1]]] },
+    { elite: true, name: '七稜鏡室', hint: '琉光晶衛一次射出一道折線，轉折後特別長',
+      waves: [[['prismChief', 'N', 1], ['prism', 'S', 1]], [['prism', 'N', 1], ['prism', 'E', 1], ['imp', 'W', 2]]] },
     { name: '共鳴石柱', hint: '折線、箭與火球同時來；優先打掉最近的施法者',
       waves: [[['prism', 'N', 2], ['imp', 'S', 3]], [['prism', 'E', 1], ['archer', 'W', 1], ['magma', 'N', 1], ['charger', 'S', 1]],
         [['prism', 'N', 2], ['prism', 'S', 1], ['tide', 'E', 1], ['ninja', 'W', 1]]] },
-    { name: '七稜鏡室', hint: '琉光晶衛一次射出一道折線，轉折後特別長',
-      waves: [[['prismChief', 'N', 1], ['prism', 'S', 1]], [['prism', 'N', 1], ['prism', 'E', 1], ['imp', 'W', 2]]] },
+    { name: '斜光棧橋', hint: '注意折線末端，別在稜鏡旁停步。',
+      waves: [[['prism', 'N', 1], ['ninja', 'W', 1], ['ninja', 'E', 1]], [['prism', 'S', 1], ['prism', 'W', 1], ['imp', 'E', 2]]] },
+    { name: '裂晶迴廊', hint: '先避開箭線，再切入晶巫身旁。',
+      waves: [[['prism', 'N', 1], ['archer', 'E', 1], ['imp', 'W', 2]], [['prism', 'W', 1], ['prism', 'E', 1], ['charger', 'N', 1], ['lamp', 'S', 1]]] },
     { name: '千鏡巫王', boss: true, hint: '場上還有發亮的晶核時巫王打不動——先把晶核全部擊破',
       waves: [[['oracle', 'N', 1]]] },
   ],
@@ -516,11 +540,15 @@ export const REALM7 = {
       waves: [[['wisp', 'E', 1], ['wisp', 'W', 1], ['imp', 'S', 2]], [['wisp', 'N', 2], ['prism', 'S', 1], ['imp', 'E', 2]]] },
     { name: '雙拱橋', hint: '燈籠是拋過來的，掩體擋不住；箭與光束才擋得住',
       waves: [[['wisp', 'N', 1], ['archer', 'E', 1], ['charger', 'W', 1]], [['wisp', 'E', 1], ['wisp', 'W', 1], ['prism', 'N', 1], ['ninja', 'S', 1]]] },
+    { elite: true, name: '花火樓', hint: '巡夜燈使的燈籠串更長；貼近時當心牠的掃擊',
+      waves: [[['wispChief', 'N', 1], ['wisp', 'S', 1]], [['wisp', 'N', 1], ['wisp', 'E', 1], ['imp', 'W', 2]]] },
     { name: '燈籠市集', hint: '場面最亂的一關；先清掉會放範圍招的',
       waves: [[['wisp', 'N', 2], ['imp', 'S', 3]], [['wisp', 'E', 1], ['magma', 'W', 1], ['archer', 'N', 1], ['charger', 'S', 1]],
         [['wisp', 'N', 2], ['wisp', 'S', 1], ['prism', 'E', 1], ['ninja', 'W', 1]]] },
-    { name: '花火樓', hint: '巡夜燈使的燈籠串更長；貼近時當心牠的掃擊',
-      waves: [[['wispChief', 'N', 1], ['wisp', 'S', 1]], [['wisp', 'N', 1], ['wisp', 'E', 1], ['imp', 'W', 2]]] },
+    { name: '流螢汀洲', hint: '從燈串側面突破包圍。',
+      waves: [[['wisp', 'W', 1], ['wisp', 'E', 1], ['ninja', 'N', 1]], [['wisp', 'S', 1], ['tide', 'E', 1], ['imp', 'W', 2]]] },
+    { name: '夜市盡頭', hint: '燈火點亮時，先找兩串燈籠之間的空隙。',
+      waves: [[['wisp', 'N', 1], ['archer', 'W', 1], ['charger', 'S', 1]], [['wisp', 'E', 1], ['wisp', 'W', 1], ['prism', 'S', 1], ['imp', 'N', 2]]] },
     { name: '萬燈狐仙', boss: true, hint: '狐仙會分成三隻：沒有影子的是分身，一碰就散；找有影子的本體打',
       waves: [[['fox', 'N', 1]]] },
   ],
@@ -535,11 +563,15 @@ export const REALM8 = {
       waves: [[['blade', 'N', 1], ['blade', 'S', 1], ['imp', 'E', 2]], [['blade', 'E', 1], ['blade', 'W', 1], ['wisp', 'N', 1], ['imp', 'S', 2]]] },
     { name: '燼灰長廊', hint: '前幾境的敵人都回來了；斷柱擋得住箭與光束',
       waves: [[['blade', 'N', 1], ['archer', 'E', 1], ['prism', 'W', 1]], [['blade', 'E', 1], ['blade', 'W', 1], ['magma', 'N', 1], ['wisp', 'S', 1]]] },
+    { elite: true, name: '最後日晷', hint: '殘月刃衛躍擊之後接兩道直線斬',
+      waves: [[['bladeChief', 'N', 1], ['blade', 'S', 1]], [['blade', 'N', 1], ['blade', 'E', 1], ['wisp', 'W', 1]]] },
     { name: '血月庭', hint: '七境的招式混在一起；看清地上每一種預兆',
       waves: [[['blade', 'N', 2], ['tide', 'S', 1], ['ninja', 'E', 1]], [['blade', 'E', 1], ['prism', 'W', 1], ['archer', 'N', 1], ['magma', 'S', 1]],
         [['blade', 'N', 2], ['blade', 'S', 1], ['wisp', 'E', 1], ['charger', 'W', 1]]] },
-    { name: '最後日晷', hint: '殘月刃衛躍擊之後接兩道直線斬',
-      waves: [[['bladeChief', 'N', 1], ['blade', 'S', 1]], [['blade', 'N', 1], ['blade', 'E', 1], ['wisp', 'W', 1]]] },
+    { name: '逆月浮橋', hint: '躍擊落地時繞到蝕刃身後。',
+      waves: [[['blade', 'N', 1], ['blade', 'S', 1], ['lamp', 'E', 1]], [['blade', 'W', 1], ['prism', 'N', 1], ['archer', 'E', 1]]] },
+    { name: '殘陽王門', hint: '引開躍擊，再直取後排燈火妖。',
+      waves: [[['blade', 'E', 1], ['blade', 'W', 1], ['wisp', 'N', 1]], [['blade', 'N', 1], ['blade', 'S', 1], ['wisp', 'E', 1], ['magma', 'W', 1]]] },
     { name: '噬日魔君', boss: true, hint: '魔君輪流使出前七境首領的招式——直線斬、掀浪、地縫、折線、燈籠串，你都見過了',
       waves: [[['eclipse', 'N', 1]]] },
   ],
@@ -765,6 +797,8 @@ export class EmberSim {
     for (const p of this.players.values()) p.tally = { seq: p.tally.seq + 1, total: p.tally.total + points }
   }
   beginStage() {
+    const st = this.realm.stages[this.stage]
+    if (st.boss || st.elite) this.route = null
     useWorld(this.realmIndex, this.stage)
     this.devices=[]; this.drops=[]
     this.enemies = []; this.shots = []; this.hazards = []; this.zones = []; this.pending = []
@@ -784,8 +818,7 @@ export class EmberSim {
       if(p.build.gifts.includes('shelter'))barrier(p,20,30)
       this.place(p)
     }
-    const st = this.realm.stages[this.stage]
-    this.emit({ k: 'stage', stage: this.stage, realm: this.realmIndex, name: st.name, boss: !!st.boss })
+    this.emit({ k: 'stage', stage: this.stage, realm: this.realmIndex, name: st.name, elite: !!st.elite, boss: !!st.boss })
   }
   spawnWave(w,reinforcement=false) {
     this.wave = w
@@ -799,15 +832,10 @@ export class EmberSim {
     // 多人：雜兵數量隨人數增加，菁英與首領改為加厚血量
     const grunts = list.filter(([t]) => !ENEMY[t].elite && !ENEMY[t].boss)
     for (let i = 0; i < round(grunts.length * 0.5 * extra); i++) list.push(grunts[i % grunts.length])
-    // 第五小關已帶隊的菁英只出場一次。菁英路線增派護衛，生存援軍只補雜兵。
-    if (!w && !reinforcement && this.route === 'elite' && !st.boss) {
-      if (list.some(([t]) => ENEMY[t].elite)) {
-        const escort = grunts[0]?.[0] ?? 'imp'
-        list.push([escort, 'E'], [escort, 'W'])
-      } else {
-        const chief = ['guard','tenguGuard','tideGuard','magmaChief','archerChief','prismChief','wispChief','bladeChief'][this.realmIndex]
-        list.push([chief, 'N'])
-      }
+    // 斷橋第一波從兩側增援，守關菁英只在固定關卡登場。
+    if (!w && !reinforcement && this.route === 'elite' && grunts.length) {
+      const escort = grunts[0][0]
+      list.push([escort, 'E'], [escort, 'W'])
     }
     const count = {}
     for (const [type, gate] of list) {
@@ -937,7 +965,8 @@ export class EmberSim {
     if (this.stage + 1 >= this.realm.stages.length) { this.realmIndex++; this.stage = 0; this.emit({ k: 'realm', index: this.realmIndex, name: this.realm.name }) }
     else this.stage++
     useWorld(this.realmIndex,this.stage)
-    if(this.stage>0&&this.stage<this.realm.stages.length-1)return road.fork(this)
+    const next = this.realm.stages[this.stage]
+    if (this.stage > 0 && !next.elite && !next.boss) return road.fork(this)
     this.route=null
     this.beginStage()
   }
@@ -2380,7 +2409,7 @@ export class EmberSim {
       phase: this.phase, time: r3(this.time), pt: r3(this.pt), journey: this.journey, journeyId: this.journeyId, difficulty: this.difficulty, nextDifficulty: this.nextDifficulty, award: this.phase === 'victory' ? this.award : null,
       tally: this.tally, gain: this.gain, pickFor: this.phase === 'levelup' ? this.afterPick : '',
       realm: this.realm.name, realmIndex: this.realmIndex, realms: REALMS.length, pickLeft: this.opts.manualPicks ? null : this.phase === 'levelup' ? r3(max(0, PICK_TIME - this.pt)) : 0,
-      stage: this.stage, stages: this.realm.stages.length, stageName: st.name, hint: st.hint, boss: !!st.boss,
+      stage: this.stage, stages: this.realm.stages.length, stageName: st.name, hint: st.hint, elite: !!st.elite, boss: !!st.boss,
       wave: this.wave, waves: st.waves.length,
       players: [...this.players.values()].map((p) => ({
         id: p.id, slot: p.slot, name: p.name, race: p.race, job: p.job, x: r3(p.x), z: r3(p.z), yaw: r3(p.yaw),

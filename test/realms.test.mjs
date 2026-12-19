@@ -29,7 +29,7 @@ useWorld(0)
 const songs = new Set()
 for (let i = 1; i < atlas.length; i++) {
   const labels = new Set()
-  for (let k = 0; k <= 5; k++) {
+  for (let k = 0; k < 8; k++) {
     const env = realmCourt(scene, i, k)
     labels.add(stageTitle(i, k))
     assert.equal(env.index, i + '-' + k)
@@ -43,7 +43,7 @@ for (let i = 1; i < atlas.length; i++) {
     env.dispose()
     assert.equal(scene.children.length, 0)
   }
-  assert.equal(labels.size, 6)
+  assert.equal(labels.size, 8)
   for (const boss of [false, true]) {
     const name = trackFor(i, boss)
     const data = readFileSync(new URL('../public/ember/play/audio/' + name + '.mp3', import.meta.url))
@@ -79,4 +79,4 @@ for (let i = 1; i < atlas.length; i++) {
   }
 }
 assert.equal(songs.size, 14)
-console.log('雙倍場地與尋路、42 場景、七境敵人及首領演出、14 首配樂通過')
+console.log('雙倍場地與尋路、56 場景、七境敵人及首領演出、14 首配樂通過')

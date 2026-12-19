@@ -65,9 +65,9 @@ function setCourt(realm, stage){
  scene.background=new T.Color(env.sky)
  scene.fog=new T.FogExp2(env.sky,realm === 0 ? .022 : .028)
  sun.color.set(env.sunColor)
- const night = realm === 0 && stage === 2
+ const night = realm === 0 && (stage === 2 || stage === 6)
  hemi.intensity=night?1.12:1.49
- rim.color.set(night?0x86caff:realm === 0 && stage===5?0xff6a42:0xffe9c2)
+ rim.color.set(night?0x86caff:realm === 0 && stage===7?0xff6a42:0xffe9c2)
 }
 setCourt(0, 0)
 const motes = Array.from({ length: 48 }, () => kit.mesh(scene, new T.OctahedronGeometry(0.043), kit.gold))
@@ -486,6 +486,9 @@ function drawDefeatCard() {
   const boss = state.enemies.find(e => ENEMY[e.type]?.boss)
   $('endPoints').innerHTML = progressCard(profile, defeatGain, mine.reduce((n, p) => n + p.pend, 0), savedOk) + retrySummary(state, mine[0], boss)
 }
+function stageLabel(stage, count) {
+  return `第 ${stage.stage + 1}／${count} 關${stage.boss ? '・首領' : stage.elite ? '・菁英' : ''}`
+}
 function onState() {
   pauseUI()
   soundtrack(state)
@@ -546,7 +549,7 @@ function onState() {
     }
     else if (e.k === 'phase') banner(`<h2><small>${ENEMY[e.type].name}</small>${P2_NAME[e.type] || '第二階段'}</h2><p>${P2_HINT[e.type] || ''}</p>`, 2.6)
     else if (e.k === 'stage') {
-      const head = e.boss ? '首領' : `小關 ${e.stage + 1}／${state.stages - 1}`
+      const head = stageLabel(e, state.stages)
       banner(`<h2><small>第${'一二三四五六七八'[state.realmIndex]}境　${state.realm}　${head}</small>${esc(e.name)}</h2><p>${esc(routes[state.route]?.[1]||state.hint)}</p>${e.stage === 0 && state.realmIndex === 0 ? rollCards() : ''}`, e.stage === 0 ? 4.2 : 3)
     } else if (e.k === 'clear') { const pts = e.points ? `<p><span class="award">${emblem('points')}餘燼點數 <b>+${e.points}</b></span>　持有 ${profile.points} 點</p>` : ''; banner(e.realmDone
       ? `<h2><small>${esc(e.realm)}　通關</small>餘燼歸於平靜</h2><p>啟程前往下一境</p>${pts}`
@@ -651,9 +654,9 @@ function updateHud(now) {
       <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}<br>衝刺・${DASH_TRAITS[p.race]?.slice(0,2).join('　') || ''}</p>
       <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div>
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')
-    const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : ''}"></i>`).join('')
+    const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : i === 3 ? 'elite' : ''}"></i>`).join('')
     document.title = `燼之旅　｜　${state.realm}`
-    $('stage').innerHTML = `<b>${state.realm}</b>${state.boss ? '首領' : `小關 ${state.stage + 1}／${state.stages - 1}`}　${esc(state.stageName)}${state.difficulty ? `　難度 ${state.difficulty}` : ''}<span id="pips">${pips}</span><small id="wave"></small>`
+    $('stage').innerHTML = `<b>${state.realm}</b>${stageLabel(state, state.stages)}　${esc(state.stageName)}${state.difficulty ? `　難度 ${state.difficulty}` : ''}<span id="pips">${pips}</span><small id="wave"></small>`
     $('help').innerHTML = mode === 'duo'
       ? '一號 <kbd>WASD</kbd> 移動 <kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身<br>二號 方向鍵 移動 <kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身<br>倒地的同伴：靠近 2.5 秒可扶起'
       : `<kbd>WASD</kbd>／方向鍵 移動　<kbd>J</kbd> 攻擊　<kbd>K</kbd>／<kbd>空白</kbd> 閃身${mode === 'net' ? '<br>倒地的同伴：靠近 2.5 秒可扶起' : ''}`

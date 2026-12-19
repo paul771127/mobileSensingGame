@@ -12,8 +12,10 @@ const swatches = [
   [0xffdf95, 0x89ac55, 0xd4b993, 0xff9a27, 0xc83624, 0x57b0ac, 0xffedcf],
   [0x95e4e2, 0x4b9365, 0xc18755, 0xf5cb51, 0x167871, 0x208da9, 0xfff5d9],
   [0x505497, 0x314965, 0x627294, 0xff8449, 0xa32c56, 0x244077, 0xb7caff],
-  [0xf79673, 0x909744, 0xae8876, 0xf0ac1f, 0xd64a22, 0x557283, 0xffcf92],
   [0x8fb2c5, 0x537469, 0x859897, 0xe47736, 0x156456, 0x3a6274, 0xeaf3ff],
+  [0xf79673, 0x909744, 0xae8876, 0xf0ac1f, 0xd64a22, 0x557283, 0xffcf92],
+  [0xefacc7, 0x537e70, 0xbb8e84, 0xffb048, 0xba3054, 0x356a86, 0xffddd0],
+  [0x373660, 0x364554, 0x625674, 0xff7530, 0xab2333, 0x293254, 0xb1c9ff],
   [0xa33848, 0x4c2037, 0x4b3b51, 0xff7825, 0xab1731, 0x541a32, 0xffbe85],
 ]
 const lit = new T.MeshBasicMaterial({ color: 0xffb448 })
@@ -71,7 +73,7 @@ function house(p, x, z, k, tier) {
 export function court(scene, index) {
   const stage = index | 0,
     [sky, turf, stone, leaf, crown, water, key] = swatches[stage]
-  const night = stage === 2 || stage === 5,
+  const night = stage === 2 || stage >= 6,
     world = group(scene),
     tops = [],
     faders = []
@@ -106,7 +108,7 @@ export function court(scene, index) {
     }
   }
   const tint = (n) => new T.Color(stone).multiplyScalar(0.81 + n * 0.07)
-  if (stage === 1 || stage === 4) {
+  if (stage === 1 || stage === 3) {
     for (let i = 0; i < 27; i++) {
       const x = -6 + ((i + 0.5) * 12) / 27
       for (let j = 0; j < 3; j++)
@@ -123,11 +125,11 @@ export function court(scene, index) {
         const x = i - 5.5,
           z = j - 4.1
         if (stage === 0 && abs(x) > 1 && abs(z) > 0.84 && Math.hypot(x, z) > 3.2 + rand() * 0.66) continue
-        if (stage === 3 && (i + j) % 4 === 0) continue
+        if (stage === 4 && (i + j) % 4 === 0) continue
         box(world, tint(Math.floor(rand() * 5)), x, -0.077, z, 0.983, 0.144, 0.983, 0.041)
       }
   }
-  // Unique compositions: garden, timber crossing, festival quay, market, dojo, eclipse dais.
+  // Unique compositions: garden, timber crossing, festival quay, dojo, market, promenade, torch gate, eclipse dais.
   if (stage === 0) {
     for (let s of [-1, 1])
       for (let i = 0; i < 5; i++) {
@@ -155,15 +157,25 @@ export function court(scene, index) {
         ring(world, gold, 1.17, 0.027, 0.001, x, z)
         crest(world, x, 0.002, z, 0.72, 0xcb855a)
       }
-  } else if (stage === 3) {
+  } else if (stage === 4) {
     for (let s of [-1, 1]) {
       box(world, 0x974030, 0, 0.002, 0, 2.25, 0.007, 9.01)
       box(world, gold, s * 0.976, 0.007, 0, 0.041, 0.004, 9.01)
       for (let i = -3; i <= 3; i++)
         box(world, 0xd78345, s * 0.758, 0.009, i * 1.19, 0.24, 0.005, 0.24).rotation.y = 0.785
     }
+  } else if (stage === 5) {
+    for (const x of [-3, 3]) for (let z = -3; z <= 3; z += 2) {
+      ring(world, cream, .7, .032, .004, x, z)
+      crest(world, x, .006, z, .48, wood)
+    }
+  } else if (stage === 6) {
+    for (const side of [-1, 1]) for (let z = -3; z <= 3; z += 1.5) {
+      box(world, gold, side * 1.25, .004, z, 2.56, .006, .07).rotation.y = side * .31
+      disk(world, red, .16, .008, side * 2.65, z - .42)
+    }
   } else {
-    const boss = stage === 5
+    const boss = stage === 7
     disk(world, boss ? 0x402739 : 0xa59874, 3.88, 0.001)
     for (let i of [1.48, 1.58, 3.52, 3.78]) ring(world, boss ? gold : ink, i, 0.035, 0.005)
     for (let i = 0; i < 32; i++) {
@@ -189,11 +201,11 @@ export function court(scene, index) {
   }
   // North and lateral architecture remains beyond play bounds.
   box(world, ink, 0, -0.48, -11.4, 29, 0.95, 5.55)
-  house(world, 0, -12.1, stage === 5 ? 1.59 : 1.02, stage === 5 ? 4 : 2)
+  house(world, 0, -12.1, stage === 7 ? 1.59 : 1.02, stage === 7 ? 4 : 2)
   for (let s of [-1, 1]) {
     for (let i = 0; i < 2; i++)
       house(world, s * (5 + i * 4.7), -11 + rand(), 0.78 + rand() * 0.34, 1 + ((stage + i) % 3))
-    if (stage === 3)
+    if (stage === 4)
       for (let i = 0; i < 3; i++) {
         const x = 7.68 * s,
           z = -4.22 + i * 3
@@ -208,7 +220,7 @@ export function court(scene, index) {
     if (o.tag === 'rock') {
       const h = o.z > 3.34 ? 0.214 : 0.51
       cone(cover, 0x52516a, o.x, -0.05, o.z, o.r * 0.72, o.r, h, 10)
-      rock(cover, stage === 5 ? 0x743741 : turf, o.x, h * 0.38, o.z, o.r * 0.71, h * 0.285, o.r * 0.68)
+      rock(cover, stage === 7 ? 0x743741 : turf, o.x, h * 0.38, o.z, o.r * 0.71, h * 0.285, o.r * 0.68)
     } else if (o.tag === 'tree') {
       const p = group(cover, o.x, 0, o.z)
       rock(p, ink, 0, -0.34, 0, 0.701, 0.471, 0.672)
@@ -231,7 +243,7 @@ export function court(scene, index) {
         z = -5.68 - rand() * 3
       rock(world, ink, x, -0.46, z, 1.39, 0.589)
       rock(world, crown, x, 0.02, z, 1.23, 0.57)
-      if (stage === 4) {
+      if (stage === 3) {
         for (let k = 0; k < 5; k++)
           cone(
             world,
@@ -303,7 +315,7 @@ export function court(scene, index) {
   }
 
   for (let s of [-1, 1]) {
-    if (stage === 2 || stage === 5)
+    if (stage === 2 || stage >= 6)
       for (let j = 0; j < 6; j++) {
         const x = s * (2.62 + j * 0.76)
         const y = 2.08 - 0.48 * sin(j * 0.58)
@@ -316,11 +328,11 @@ export function court(scene, index) {
           0.018,
         )
       }
-    if (stage === 4 || stage === 5)
+    if (stage === 3 || stage === 7)
       for (let j = 0; j < 3; j++) {
         const x = s * (2.93 + j * 1.31)
         rod(world, gold, [x, 0, -4.99], [x, 2.96, -4.99], 0.047)
-        box(world, stage === 4 ? ink : red, x, 1.99, -4.99, 0.721, 1.69, 0.046)
+        box(world, stage === 3 ? ink : red, x, 1.99, -4.99, 0.721, 1.69, 0.046)
         box(world, gold, x, 1.47, -4.954, 0.519, 0.052, 0.018)
         box(world, cream, x, 2.21, -4.956, 0.315, 0.315, 0.014).rotation.z = PI / 4
       }

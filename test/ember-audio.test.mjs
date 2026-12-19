@@ -78,13 +78,13 @@ assert.deepEqual(sounds.splice(0), [
   'starHit',
   'spearHit',
 ])
-for (let stage = 0; stage < 5; stage++) {
+for (let stage = 0; stage < 7; stage++) {
   frame({ stage })
   assert.equal(track, 'courtyard')
   frame({ stage, phase: 'levelup' })
   assert.ok(volume < 1)
 }
-const boss = (props) => frame({ stage: 5, boss: true, ...props })
+const boss = (props) => frame({ stage: 7, boss: true, ...props })
 for (const dur of [0.8, 0.55, 0.45]) {
   for (const t of [0, 0.1, 0.3]) boss({ enemies: [{ id: 5, state: 'fan', dur, t }] })
   boss({ events: [{ k: 'slash' }], enemies: [{ id: 5, state: 'fan', dur, t: dur }] })
@@ -100,7 +100,7 @@ assert.equal(track, 'saint')
 for(let realmIndex=1;realmIndex<8;realmIndex++){
   frame({realmIndex})
   assert.equal(track,'field'+(realmIndex+1))
-  frame({realmIndex,stage:5,boss:true})
+  frame({realmIndex,stage:7,boss:true})
   assert.equal(track,'boss'+(realmIndex+1))
 }
 frame()
