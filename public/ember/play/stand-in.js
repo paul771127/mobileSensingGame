@@ -64,3 +64,32 @@ export function drawThrown(g, s, t, age) {
     inner.rotation.set(PI / 2, 0, t * 26)
   }
 }
+
+
+// ---------- 千鏡巫王的晶核（暫代模型） ----------
+// 介面比照 realm-cast.js：makeCore 對應 actor、drawCore 對應 poseActor（state 為 'dead' 時演出碎裂）、disposeCore 對應 releaseActor
+export function makeCore(scene, e, def) {
+  const root = new T.Group(); root.position.set(e.x, 0, e.z); scene.add(root)
+  const mat = (color, opacity = 1) => new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9, roughness: 0.3, transparent: opacity < 1, opacity })
+  const base = new T.Mesh(new T.CylinderGeometry(0.34, 0.42, 0.16, 6), new T.MeshStandardMaterial({ color: 0x3a2a55, roughness: 0.9 })); base.position.y = 0.08
+  const gem = new T.Mesh(new T.OctahedronGeometry(0.34), mat(0x70ffe6)); gem.scale.set(1, 1.7, 1); gem.castShadow = true
+  const shell = new T.Mesh(new T.OctahedronGeometry(0.46), mat(0xaf65fc, 0.28)); shell.scale.set(1, 1.6, 1)
+  const ring = new T.Mesh(new T.RingGeometry(0.5, 0.62, 32).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0x70ffe6, transparent: true, opacity: 0.7, depthWrite: false })); ring.position.y = 0.04
+  root.add(base, gem, shell, ring)
+  return { core: true, root, gem, shell, ring, x: e.x, z: e.z, last: e, react: 0, scale: (def && def.scale) || 0.8 }
+}
+export function drawCore(v, e, dt, t) {
+  v.last = e; v.x = e.x; v.z = e.z
+  v.react = Math.max(0, v.react - dt * 4)
+  const born = e.state === 'spawn' ? Math.min(1, e.t / 0.9) : 1, dead = e.state === 'dead' ? Math.min(1, e.t / 0.58) : 0
+  v.root.position.set(e.x, 0, e.z)
+  v.root.scale.setScalar(v.scale * born * (1 - dead) + 1e-4)
+  v.gem.position.y = v.shell.position.y = 0.95 + 0.07 * Math.sin(t * 2.6 + e.id) + 0.5 * dead
+  v.gem.rotation.y = t * 1.4; v.shell.rotation.y = -t * 0.8
+  v.gem.material.emissiveIntensity = 0.75 + 0.3 * Math.sin(t * 5 + e.id) + (e.flash || v.react > 0 ? 1.4 : 0)
+  v.ring.material.opacity = 0.45 + 0.25 * Math.sin(t * 5 + e.id)
+}
+export function disposeCore(v) {
+  v.root.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose() } })
+  v.root.removeFromParent()
+}

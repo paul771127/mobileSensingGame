@@ -138,7 +138,25 @@ export const inPool = (x, z) => WORLD.pools.some((o) => hypot(x - o.x, z - o.z) 
 // 目前生效的場地。碰撞、視線與尋路都看它；每個 EmberSim 在推進前會切到自己所在的境。
 export let WORLD = WORLDS[0]
 let OBS = WORLD.obstacles
-export function useWorld(i) { WORLD = WORLDS[i] || WORLDS[0]; OBS = WORLD.obstacles; return WORLD }
+// 第四境以後：每一小關的掩體位置不同（配置取自 Codex 的七境場地提案，場景 realms.js 也讀這一份）。
+// 每筆是東半邊的掩體座標（未乘 MAP_SCALE），西半邊對稱擺放；第六筆是首領場。
+const COVER = [[[3.6, -2]], [[2.1, 1.3], [4, -2]], [[3, 0], [1.3, -2.8]], [[4, 2], [2, -1]], [[3, -2], [3, 2]], [[3.9, -1.8], [3.9, 1.8]]]
+const stageWorlds = new Map()
+// r：境（零起算），k：小關（5 為首領場）。前三境整境共用一張場地，之後每小關一張
+export function worldAt(r, k = 0) {
+  if (WORLDS[r]) return WORLDS[r]
+  const key = r * 10 + k
+  if (!stageWorlds.has(key)) {
+    const obstacles = []
+    for (const side of [-1, 1]) {
+      obstacles.push({ x: side * 1.84 * MAP_SCALE, z: -4.72 * MAP_SCALE, r: 0.25, tag: 'gate' })
+      for (const [x, z] of COVER[k] || COVER[0]) obstacles.push({ x: x * side * MAP_SCALE, z: (k === 5 ? z : z * side) * MAP_SCALE, r: r === 5 ? 0.49 : 0.42, tag: 'cover' })
+    }
+    stageWorlds.set(key, { id: 100 + key, main: MAIN, path: PATH, rocks: [], pools: [], obstacles })
+  }
+  return stageWorlds.get(key)
+}
+export function useWorld(i, k = 0) { WORLD = worldAt(i, k); OBS = WORLD.obstacles; return WORLD }
 
 // 圓心可在的範圍＝庭院內縮 r ∪ 木道內縮 r；回傳是否被邊界擋住
 function clampArea(p, r) {
@@ -316,6 +334,43 @@ export const ENEMY = {
   tide: { name: '潮靈', hp: 42, r: 0.4, speed: 2.0, scale: 0.9, ring: 11, xp: 13 },
   tideGuard: { name: '潮衛', hp: 250, r: 0.65, speed: 2.0, scale: 1.5, elite: true, xp: 75 },
   dragon: { name: '滄海龍王', hp: 1150, r: 0.6, speed: 2.4, scale: 1.7, boss: true, summon: 'tide', xp: 300 },
+  // 第四境以後每境只有雜兵與首領兩個模型：第五小關的菁英借用雜兵模型放大（model 欄位），名稱為程式暫定
+  // 熔火峰
+  magma: { name: '熔岩鬼', hp: 48, r: 0.42, speed: 2.0, scale: 0.95, bomb: 12, xp: 15 },
+  magmaChief: { name: '炎衛', model: 'magma', hp: 260, r: 0.65, speed: 2.0, scale: 1.45, elite: true, xp: 90 },
+  raksha: { name: '獄炎羅剎', hp: 1000, r: 0.6, speed: 2.4, scale: 1.7, boss: true, summon: 'magma', xp: 340 },
+  // 霜雪宮
+  archer: { name: '霜弓衛', hp: 44, r: 0.38, speed: 2.3, scale: 0.9, arrow: 10, xp: 16 },
+  archerChief: { name: '霜衛', model: 'archer', hp: 250, r: 0.62, speed: 2.1, scale: 1.45, elite: true, xp: 100 },
+  queen: { name: '雪夜女王', hp: 950, r: 0.55, speed: 2.5, scale: 1.65, boss: true, summon: 'archer', xp: 380 },
+  // 紫晶窟。晶核 core 不會動也不攻擊；還有晶核亮著時千鏡巫王不受傷害
+  prism: { name: '晶巫', hp: 46, r: 0.4, speed: 2.0, scale: 0.9, beam: 12, xp: 17 },
+  prismChief: { name: '晶衛', model: 'prism', hp: 250, r: 0.62, speed: 2.0, scale: 1.45, elite: true, xp: 110 },
+  core: { name: '晶核', hp: 55, r: 0.4, speed: 0, scale: 0.8, still: true, xp: 4 },
+  oracle: { name: '千鏡巫王', hp: 850, r: 0.55, speed: 2.2, scale: 1.65, boss: true, summon: 'prism', cores: true, xp: 420 },
+  // 百燈街。分身 foxShade 與本體同模型但沒有影子，一碰就散
+  wisp: { name: '燈火妖', hp: 42, r: 0.36, speed: 2.4, scale: 0.85, lantern: 10, xp: 18 },
+  wispChief: { name: '燈衛', model: 'wisp', hp: 240, r: 0.6, speed: 2.3, scale: 1.45, elite: true, xp: 120 },
+  foxShade: { name: '燈影分身', model: 'fox', hp: 1, r: 0.55, speed: 2.6, scale: 1.65, elite: true, shade: true, xp: 0 },
+  fox: { name: '萬燈狐仙', hp: 850, r: 0.55, speed: 2.6, scale: 1.65, boss: true, summon: 'wisp', xp: 460 },
+  // 蝕日殿
+  blade: { name: '蝕刃', hp: 50, r: 0.38, speed: 2.8, scale: 0.9, bite: 9, drop: 13, xp: 19 },
+  bladeChief: { name: '蝕衛', model: 'blade', hp: 260, r: 0.62, speed: 2.4, scale: 1.45, elite: true, xp: 130 },
+  eclipse: { name: '噬日魔君', hp: 1000, r: 0.6, speed: 2.6, scale: 1.75, boss: true, summon: 'blade', xp: 520 },
+}
+// 站在遠處施法的雜兵。LOBBERS 的招式是拋過去或從地下來的，不需要視線
+const CASTERS = new Set(['lamp', 'sprout', 'tide', 'magma', 'archer', 'prism', 'wisp'])
+const LOBBERS = new Set(['sprout', 'magma', 'wisp'])
+// 第四境以後雜兵的出招（施法 0.8 秒後呼叫）；各自設定下一次出招的冷卻
+const NEW_CAST = {
+  // 熔岩鬼：火球落在目標稍前方，落點先出現影子
+  magma(sim, e, tgt, def) { sim.hazards.push({ id: sim.nextId++, kind: 'circle', owner: 0, x: tgt.x + tgt.vx * 0.5, z: tgt.z + tgt.vz * 0.5, r: 1.25, t: 0, dur: 1.05, dmg: def.bomb }); e.cd = 2.8 + sim.rand() * 0.9 },
+  // 霜弓衛：一快一慢兩支箭
+  archer(sim, e, tgt, def) { sim.frost(e, e.yaw, def.arrow); e.cd = 2.6 + sim.rand() * 0.9 },
+  // 晶巫：一道折線
+  prism(sim, e, tgt, def) { sim.refract(e, tgt, 1, def.beam, 0.9); e.cd = 3.2 + sim.rand() * 1.0; e.side = -e.side },
+  // 燈火妖：一串四盞燈籠
+  wisp(sim, e, tgt, def) { sim.lanterns(e.x, e.z, atan2(tgt.x - e.x, tgt.z - e.z), 4, def.lantern, def.r + 0.9); e.cd = 3.0 + sim.rand() * 0.9 },
 }
 // 第一境：夕楓城。五個小關依序為新敵、雙向夾擊、地形應用、混合敵群、首領招式預演，之後才生成首領。
 // 每波為 [敵種, 入口, 數量]；入口 N＝北面木道、S＝南緣、E／W＝東西緣。
@@ -375,7 +430,103 @@ export const REALM3 = {
       waves: [[['dragon', 'N', 1]]] },
   ],
 }
-export const REALMS = [REALM1, REALM2, REALM3]
+// 第四至八境。境名、首領與招式主題照 docs/ember-handoff.md 的八境表；小關名用 Codex 的場景提案（realms.js 的 routes）。
+// 第四境：熔火峰。熔岩鬼拋出有落點影子的火球；首領獄炎羅剎把周圍分成六塊，隔塊引爆地縫。
+export const REALM4 = {
+  name: '熔火峰',
+  stages: [
+    { name: '炭火渡口', hint: '熔岩鬼拋出的火球會越過掩體——看地上的落點影子，影子填滿前離開',
+      waves: [[['magma', 'N', 2]], [['magma', 'E', 1], ['magma', 'W', 1], ['imp', 'N', 2]]] },
+    { name: '爐心長橋', hint: '火球從兩頭拋來；別停在同一個地方太久',
+      waves: [[['magma', 'N', 1], ['magma', 'S', 1], ['imp', 'E', 2]], [['magma', 'E', 1], ['magma', 'W', 1], ['charger', 'N', 1], ['imp', 'S', 2]]] },
+    { name: '黑石礦脈', hint: '玄武岩擋得住突進與水圈，擋不住從天而降的火球',
+      waves: [[['charger', 'N', 1], ['magma', 'E', 1], ['tide', 'W', 1]], [['magma', 'N', 2], ['charger', 'E', 1], ['ninja', 'W', 1]]] },
+    { name: '鐵鎖崖口', hint: '先處理遠處拋火球的熔岩鬼，再回頭收拾近身的',
+      waves: [[['magma', 'N', 2], ['imp', 'S', 3]], [['charger', 'E', 1], ['charger', 'W', 1], ['magma', 'N', 1], ['tide', 'S', 1]],
+        [['magma', 'N', 2], ['ninja', 'E', 1], ['ninja', 'W', 1], ['imp', 'S', 2]]] },
+    { name: '沸岩祭場', hint: '炎衛讓腳邊的地面隔塊裂開——站到沒有發紅的那幾塊',
+      waves: [[['magmaChief', 'N', 1], ['magma', 'S', 1]], [['magmaChief', 'N', 1], ['magma', 'E', 1], ['imp', 'W', 2]]] },
+    { name: '獄炎羅剎', boss: true, hint: '地縫隔塊引爆：先站在沒發紅的那塊，第一輪炸完立刻換到剛炸過的那塊',
+      waves: [[['raksha', 'N', 1]]] },
+  ],
+}
+// 第五境：霜雪宮。霜弓衛一次射出一快一慢兩支箭；首領雪夜女王讓光束經冰柱反射。
+export const REALM5 = {
+  name: '霜雪宮',
+  stages: [
+    { name: '雪松關', hint: '霜弓衛一次射兩支箭，一快一慢——躲過第一支別急著站回原位',
+      waves: [[['archer', 'N', 2]], [['archer', 'E', 1], ['archer', 'W', 1], ['imp', 'N', 2]]] },
+    { name: '冰河迴廊', hint: '兩邊的箭會交錯；躲到冰柱後面可以擋下',
+      waves: [[['archer', 'E', 1], ['archer', 'W', 1], ['imp', 'S', 2]], [['archer', 'N', 2], ['charger', 'S', 1], ['imp', 'E', 2]]] },
+    { name: '琉璃階', hint: '冰柱擋得住箭，擋不住熔岩鬼的火球',
+      waves: [[['archer', 'N', 1], ['magma', 'E', 1], ['ninja', 'W', 1]], [['archer', 'E', 1], ['archer', 'W', 1], ['magma', 'N', 1], ['charger', 'S', 1]]] },
+    { name: '凝霜庭', hint: '弓手站得遠——用掩體靠近，或先清掉近身的',
+      waves: [[['archer', 'N', 2], ['imp', 'S', 3]], [['archer', 'E', 1], ['tide', 'W', 1], ['charger', 'N', 1], ['magma', 'S', 1]],
+        [['archer', 'N', 2], ['archer', 'S', 1], ['ninja', 'E', 1], ['ninja', 'W', 1]]] },
+    { name: '極光王座', hint: '霜衛的光束先射向冰柱，再折向你——看第二段預兆線的方向',
+      waves: [[['archerChief', 'N', 1], ['archer', 'S', 1]], [['archerChief', 'N', 1], ['archer', 'E', 1], ['imp', 'W', 2]]] },
+    { name: '雪夜女王', boss: true, hint: '光束經冰柱反射後才打到你；離反射的冰柱遠一點，看清第二段的方向再走',
+      waves: [[['queen', 'N', 1]]] },
+  ],
+}
+// 第六境：紫晶窟。晶巫先點亮一顆稜鏡，光束在那裡轉折；首領千鏡巫王要先擊破發亮的晶核才打得動。
+export const REALM6 = {
+  name: '紫晶窟',
+  stages: [
+    { name: '微光入口', hint: '晶巫先在旁邊點亮稜鏡，光束會在那裡轉折——兩段預兆線都要避開',
+      waves: [[['prism', 'N', 2]], [['prism', 'E', 1], ['prism', 'W', 1], ['imp', 'N', 2]]] },
+    { name: '晶簇階地', hint: '兩道折線會交叉；站在兩段線都沒蓋到的地方',
+      waves: [[['prism', 'E', 1], ['prism', 'W', 1], ['imp', 'S', 2]], [['prism', 'N', 2], ['archer', 'S', 1], ['imp', 'E', 2]]] },
+    { name: '倒影潭', hint: '水晶柱擋得住光束的任一段',
+      waves: [[['prism', 'N', 1], ['archer', 'E', 1], ['charger', 'W', 1]], [['prism', 'E', 1], ['prism', 'W', 1], ['magma', 'N', 1], ['ninja', 'S', 1]]] },
+    { name: '共鳴石柱', hint: '折線、箭與火球同時來；優先打掉最近的施法者',
+      waves: [[['prism', 'N', 2], ['imp', 'S', 3]], [['prism', 'E', 1], ['archer', 'W', 1], ['magma', 'N', 1], ['charger', 'S', 1]],
+        [['prism', 'N', 2], ['prism', 'S', 1], ['tide', 'E', 1], ['ninja', 'W', 1]]] },
+    { name: '七稜鏡室', hint: '晶衛一次射出一道折線，轉折後特別長',
+      waves: [[['prismChief', 'N', 1], ['prism', 'S', 1]], [['prismChief', 'N', 1], ['prism', 'E', 1], ['imp', 'W', 2]]] },
+    { name: '千鏡巫王', boss: true, hint: '場上還有發亮的晶核時巫王打不動——先把晶核全部擊破',
+      waves: [[['oracle', 'N', 1]]] },
+  ],
+}
+// 第七境：百燈街。燈火妖點燃一串燈籠；首領萬燈狐仙會分出沒有影子的分身。
+export const REALM7 = {
+  name: '百燈街',
+  stages: [
+    { name: '暮色碼頭', hint: '燈火妖朝你點燃一串燈籠，由近到遠依序爆開——往旁邊走，別沿著那一串後退',
+      waves: [[['wisp', 'N', 2]], [['wisp', 'E', 1], ['wisp', 'W', 1], ['imp', 'N', 2]]] },
+    { name: '紅紙傘巷', hint: '兩串燈籠會交叉；留意哪一串先亮',
+      waves: [[['wisp', 'E', 1], ['wisp', 'W', 1], ['imp', 'S', 2]], [['wisp', 'N', 2], ['prism', 'S', 1], ['imp', 'E', 2]]] },
+    { name: '雙拱橋', hint: '燈籠是拋過來的，掩體擋不住；箭與光束才擋得住',
+      waves: [[['wisp', 'N', 1], ['archer', 'E', 1], ['charger', 'W', 1]], [['wisp', 'E', 1], ['wisp', 'W', 1], ['prism', 'N', 1], ['ninja', 'S', 1]]] },
+    { name: '燈籠市集', hint: '場面最亂的一關；先清掉會放範圍招的',
+      waves: [[['wisp', 'N', 2], ['imp', 'S', 3]], [['wisp', 'E', 1], ['magma', 'W', 1], ['archer', 'N', 1], ['charger', 'S', 1]],
+        [['wisp', 'N', 2], ['wisp', 'S', 1], ['prism', 'E', 1], ['ninja', 'W', 1]]] },
+    { name: '花火樓', hint: '燈衛的燈籠串更長；貼近時當心牠的掃擊',
+      waves: [[['wispChief', 'N', 1], ['wisp', 'S', 1]], [['wispChief', 'N', 1], ['wisp', 'E', 1], ['imp', 'W', 2]]] },
+    { name: '萬燈狐仙', boss: true, hint: '狐仙會分成三隻：沒有影子的是分身，一碰就散；找有影子的本體打',
+      waves: [[['fox', 'N', 1]]] },
+  ],
+}
+// 第八境：蝕日殿。蝕刃躍起後落在影子上；首領噬日魔君輪流使出前七境首領的招式。
+export const REALM8 = {
+  name: '蝕日殿',
+  stages: [
+    { name: '斷柱門', hint: '蝕刃躍起後會落在地上的影子處——影子出現就離開那一圈',
+      waves: [[['blade', 'N', 2]], [['blade', 'E', 1], ['blade', 'W', 1], ['imp', 'N', 2]]] },
+    { name: '沉星臺', hint: '蝕刃在空中打不到；等牠落地再出手',
+      waves: [[['blade', 'N', 1], ['blade', 'S', 1], ['imp', 'E', 2]], [['blade', 'E', 1], ['blade', 'W', 1], ['wisp', 'N', 1], ['imp', 'S', 2]]] },
+    { name: '燼灰長廊', hint: '前幾境的敵人都回來了；斷柱擋得住箭與光束',
+      waves: [[['blade', 'N', 1], ['archer', 'E', 1], ['prism', 'W', 1]], [['blade', 'E', 1], ['blade', 'W', 1], ['magma', 'N', 1], ['wisp', 'S', 1]]] },
+    { name: '血月庭', hint: '七境的招式混在一起；看清地上每一種預兆',
+      waves: [[['blade', 'N', 2], ['tide', 'S', 1], ['ninja', 'E', 1]], [['blade', 'E', 1], ['prism', 'W', 1], ['archer', 'N', 1], ['magma', 'S', 1]],
+        [['blade', 'N', 2], ['blade', 'S', 1], ['wisp', 'E', 1], ['charger', 'W', 1]]] },
+    { name: '最後日晷', hint: '蝕衛躍擊之後接兩道直線斬',
+      waves: [[['bladeChief', 'N', 1], ['blade', 'S', 1]], [['bladeChief', 'N', 1], ['blade', 'E', 1], ['wisp', 'W', 1]]] },
+    { name: '噬日魔君', boss: true, hint: '魔君輪流使出前七境首領的招式——直線斬、掀浪、地縫、折線、燈籠串，你都見過了',
+      waves: [[['eclipse', 'N', 1]]] },
+  ],
+}
+export const REALMS = [REALM1, REALM2, REALM3, REALM4, REALM5, REALM6, REALM7, REALM8]
 // 掀浪把場地沿東西向分成四道，各寬 3 公尺
 const LANES = 4, LANE_W = (MAIN.x1-MAIN.x0)/LANES, LANE_X0 = MAIN.x0
 const laneOf = (x) => clamp(floor((x - LANE_X0) / LANE_W), 0, LANES - 1)
@@ -523,7 +674,7 @@ export class EmberSim {
     return true
   }
   beginStage() {
-    useWorld(this.realmIndex)
+    useWorld(this.realmIndex, this.stage)
     this.enemies = []; this.shots = []; this.hazards = []; this.zones = []; this.pending = []
     this.wave = -1; this.pt = 0; this.gap = 0; this.phase = 'intro'
     for (const p of this.players.values()) {
@@ -557,12 +708,12 @@ export class EmberSim {
   makeEnemy(type, x, z, yaw) {
     const def = ENEMY[type], extra = max(0, this.players.size - 1)
     // 血量隨人數、境數與難度增加
-    const hp = round(def.hp * (1 + (def.elite || def.boss ? 0.75 : 0.25) * extra) * (1 + 0.45 * this.tier) * diffScale(this.difficulty).hp)
+    const hp = def.shade ? 1 : round(def.hp * (1 + (def.elite || def.boss ? 0.75 : 0.25) * extra) * (1 + 0.45 * this.tier) * diffScale(this.difficulty).hp)
     return {
       id: this.nextId++, type, def, x, z, yaw, kx: 0, kz: 0,
       hp, maxHp: hp, state: 'spawn', t: 0, cd: 0.6 + this.rand() * 0.8, stag: 0, flash: 0,
       target: null, path: null, repath: this.rand() * 0.3, hitSet: null, seq: null, step: null, p2: false,
-      rainCd: 4, leapCd: 3, side: this.rand() < 0.5 ? 1 : -1, moved: 0, dmgBy: {},
+      rainCd: 4, leapCd: 3, coreCd: 0.5, turn: 0, side: this.rand() < 0.5 ? 1 : -1, moved: 0, dmgBy: {},
     }
   }
   emit(e) { this.events.push(e) }
@@ -577,7 +728,7 @@ export class EmberSim {
     const dt = TICK
     this.time += dt; this.pt += dt
     if (this.phase === 'lobby' || this.phase === 'defeat') return
-    useWorld(this.realmIndex)
+    useWorld(this.realmIndex, this.stage)
     if (this.phase === 'levelup') return this.updatePicks()
     for (const p of this.players.values()) this.updatePlayer(p, dt)
     if (this.phase === 'victory') return
@@ -887,7 +1038,7 @@ export class EmberSim {
       }
       if (best) {
         const wall = J.wall + 3 * tech
-        if (best.def.boss || best.def.elite) this.hurtEnemy(best, J.dmg * bonus + wall / 2, p, {})
+        if (best.def.boss || best.def.elite || best.def.still) this.hurtEnemy(best, J.dmg * bonus + wall / 2, p, {})
         else {
           this.hurtEnemy(best, J.dmg * bonus, p, { stag: 0.4 })
           if (best.hp > 0) {
@@ -980,6 +1131,10 @@ export class EmberSim {
   // quiet：由投射物或持續區域造成，不動這次出手的命中紀錄（它們自己回報連擊結果）
   hurtEnemy(e, dmg, p, { kb = 0, stag = 0, fromX, fromZ, quiet = false } = {}) {
     if (e.hp <= 0 || e.state === 'spawn' || e.invuln) return false
+    if (e.def.cores && this.coresLit()) { // 千鏡巫王：還有晶核亮著就打不動
+      if (!quiet) this.emit({ k: 'block', x: r3(e.x), z: r3(e.z), core: true })
+      return false
+    }
     if (e.state === 'dazed') dmg *= 1.5
     let crit = false
     if (p) { // 強化：利刃、會心
@@ -993,7 +1148,7 @@ export class EmberSim {
     e.hp -= dmg; e.flash = 0.25
     const ox = fromX ?? (p ? p.x : e.x), oz = fromZ ?? (p ? p.z : e.z)
     const d = hypot(e.x - ox, e.z - oz) || 1
-    if (!e.def.boss && !e.def.elite) {
+    if (!e.def.boss && !e.def.elite && !e.def.still) {
       e.kx += ((e.x - ox) / d) * kb; e.kz += ((e.z - oz) / d) * kb
       // 一般敵人受擊會中斷蓄勢；突進中與暈眩中不變
       if (stag && e.state !== 'charge' && e.state !== 'dazed' && e.state !== 'thrust') {
@@ -1012,6 +1167,8 @@ export class EmberSim {
       }
       this.hazards = this.hazards.filter((h) => h.owner !== e.id)
       this.emit({ k: 'die', id: e.id, type: e.type, x: r3(e.x), z: r3(e.z) })
+      // 首領倒下：牠的晶核與分身一起消失
+      if (e.def.boss) for (const m of this.enemies) if (m.hp > 0 && (m.def.still || m.def.shade)) { m.hp = 0; this.emit({ k: 'die', id: m.id, type: m.type, x: r3(m.x), z: r3(m.z) }) }
     }
     return true
   }
@@ -1159,6 +1316,8 @@ export class EmberSim {
       if (hypot(e.kx, e.kz) < 0.05) e.kx = e.kz = 0
     }
     if (e.state === 'spawn') { if (e.t >= 0.9) this.setState(e, 'chase'); return }
+    if (def.still) return // 晶核：不動也不攻擊
+    if (def.shade && (e.life -= dt) <= 0) { e.hp = 0; this.emit({ k: 'die', id: e.id, type: e.type, x: r3(e.x), z: r3(e.z) }); return } // 分身時間到就散去
     if (e.stag > 0) { e.stag -= dt; return }
     const tgt = this.pickTarget(e)
     if (!tgt) return
@@ -1185,8 +1344,17 @@ export class EmberSim {
           }
           break
         }
-        if (e.type === 'lamp' || e.type === 'sprout' || e.type === 'tide') {
-          const sight = e.type === 'sprout' || !segmentBlocked(e.x, e.z, tgt.x, tgt.z, 0.12) // 筍靈從地下出招，不需要視線
+        if (e.type === 'blade' && e.cd <= 0 && d > 1.6 && d < 7) {
+          // 蝕刃：躍起後落在目標腳下，落點先出現影子；空中打不到
+          const q = { x: tgt.x + tgt.vx * 0.3, z: tgt.z + tgt.vz * 0.3 }
+          resolve(q, def.r)
+          this.setState(e, 'leap'); this.face(e, tgt, 99, 1)
+          Object.assign(e, { fx: e.x, fz: e.z, tx: q.x, tz: q.z, invuln: true, air: true })
+          this.hazards.push({ id: this.nextId++, kind: 'circle', owner: 0, x: q.x, z: q.z, r: 1.0, t: 0, dur: 1, dmg: def.drop })
+          break
+        }
+        if (CASTERS.has(e.type)) {
+          const sight = LOBBERS.has(e.type) || !segmentBlocked(e.x, e.z, tgt.x, tgt.z, 0.12) // 筍靈從地下出招、火球與燈籠是拋的，不需要視線
           if (sight && e.cd <= 0 && d < (e.type === 'tide' ? 5.5 : 8)) {
             this.setState(e, 'cast')
             // 潮靈鼓起時腳下先出現一小圈水紋
@@ -1252,8 +1420,15 @@ export class EmberSim {
         if (e.moved <= 0.01 || (hit && went < want * 0.5)) { this.setState(e, 'recover'); e.cd = 2.3 + this.rand() * 0.9; e.side = -e.side }
         break
       }
+      case 'leap': { // 蝕刃躍擊：傷害由落點的影子圈結算
+        const u = smooth(min(1, e.t))
+        e.x = e.fx + (e.tx - e.fx) * u; e.z = e.fz + (e.tz - e.fz) * u
+        if (e.t >= 1) { e.x = e.tx; e.z = e.tz; e.invuln = false; e.air = false; this.setState(e, 'recover'); e.cd = 2.6 + this.rand() * 0.9 }
+        break
+      }
       case 'cast': // 燈角靈聚火後吐出火彈；筍靈讓竹筍從目標腳下破土
         this.face(e, tgt, 6, dt)
+        if (e.t >= 0.8 && NEW_CAST[e.type]) { NEW_CAST[e.type](this, e, tgt, def); this.setState(e, 'recover'); break }
         if (e.type === 'tide') {
           if (e.t >= 0.9) { this.ring(e.x, e.z, { speed: 3.2, maxR: 5.5, dmg: def.ring }); this.setState(e, 'recover'); e.cd = 3.4 + this.rand() * 1.0 }
         } else if (e.t >= 0.8 && e.type === 'sprout') {
@@ -1329,6 +1504,65 @@ export class EmberSim {
       }
       return null
     }
+    const p2 = !!e.p2, wait = (dur) => ({ kind: 'wait', dur })
+    const sweep = (dmg, arc = 2.2) => ({ kind: 'fan', dur: 0.8, turn: 0, track: 0.45, arc, r: boss ? 3.3 : 3.0, dmg })
+    // 地縫：周圍分六塊，隔塊引爆；waves 輪，每輪換另一半
+    const rift = (waves, lead, dmg, r) => ({ kind: 'rift', show: 'fan', waves, gap: 0.75, lead, r, dmg, dur: lead + 0.75 * (waves - 1) + 0.2 })
+    const volley = (n, dmg, dur = 0.8) => ({ kind: 'volley', show: 'cast', dur, n, dmg })
+    const mirror = (n, dmg) => ({ kind: 'mirror', show: 'spit', dur: 1.6, lead: 1.1, n, dmg })
+    const refract = (n, dmg) => ({ kind: 'refract', show: 'cast', dur: 1.45, lead: 0.95, n, dmg })
+    const chain = (yaws, dmg, n = 6) => ({ kind: 'chain', show: 'cast', dur: 0.9 + 0.22 * n, yaws, n, dmg })
+    if (e.type === 'magmaChief' || e.type === 'raksha') {
+      // 熔火峰：炎衛與獄炎羅剎。分區引爆地縫，不需要視線
+      if (boss && p2 && e.rainCd <= 0) { e.rainCd = 9; return [{ kind: 'rain', dur: 2.4, r: 1.25, dmg: 15 }, wait(0.6)] } // 火球雨
+      if (e.leapCd <= 0 && d < 9) { e.leapCd = boss ? (p2 ? 6 : 8) : 7; return [boss ? rift(p2 ? 3 : 2, 1.0, 20, 7.5) : rift(1, 1.1, 16, 5.5), wait(0.7)] }
+      return sight && d < 2.6 ? [sweep(boss ? 22 : 18), wait(1.0)] : null
+    }
+    if (e.type === 'archerChief' || e.type === 'queen') {
+      // 霜雪宮：霜衛與雪夜女王。光束經冰柱反射；平時射一快一慢的箭
+      if (e.leapCd <= 0 && d < 12) { e.leapCd = boss ? (p2 ? 6.5 : 8.5) : 7.5; return [mirror(boss && p2 ? 2 : 1, boss ? 18 : 15), wait(0.8)] }
+      if (sight && d < 2.5) return [sweep(boss ? 20 : 16), wait(0.9)]
+      if (sight && d < 10) return boss && p2 ? [volley(5, 11), wait(1.0)] : [volley(boss ? 3 : 1, 11), wait(1.1)]
+      return null
+    }
+    if (e.type === 'prismChief' || e.type === 'oracle') {
+      // 紫晶窟：晶衛與千鏡巫王。巫王先召出晶核護體；晶核全破後過一陣子再召
+      if (def.cores && e.coreCd <= 0 && !this.coresLit()) { e.coreCd = 20; return [{ kind: 'cores', show: 'roar', dur: 1.0, n: p2 ? 4 : 3 }, wait(0.5)] }
+      if (sight && d < 2.5 && this.rand() < 0.6) return [sweep(boss ? 20 : 16), wait(0.9)]
+      return d < 11 ? [refract(boss ? (p2 ? 3 : 2) : 1, boss ? 18 : 15), wait(0.9)] : null
+    }
+    if (e.type === 'wispChief' || e.type === 'fox' || e.type === 'foxShade') {
+      // 百燈街：燈衛、萬燈狐仙與牠的分身。狐仙定時分身換位；分身照樣點燈籠，但一碰就散
+      if (boss && e.leapCd <= 0) { e.leapCd = p2 ? 11 : 15; return [{ kind: 'split', show: 'roar', dur: 0.8 }, wait(0.4)] }
+      if (sight && d < 2.5 && this.rand() < 0.6) return [sweep(def.shade ? 10 : boss ? 18 : 16, 2.4), wait(0.9)]
+      return d < 9 ? [chain(boss ? (p2 ? [-0.7, -0.35, 0, 0.35, 0.7] : [-0.4, 0, 0.4]) : [0], def.shade ? 10 : boss ? 16 : 13, boss || def.shade ? 6 : 7), wait(1.0)] : null
+    }
+    if (e.type === 'bladeChief' || e.type === 'eclipse') {
+      // 蝕日殿：蝕衛與噬日魔君。魔君輪流使出前七境首領的招式，過半血後加入後三境的
+      const line = (dur, turn, track) => ({ kind: 'cut', dur, turn, track, len: 11, w: 1.2, dmg: boss ? 20 : 16 })
+      const side = this.rand() < 0.5 ? 1 : -1
+      const drop = { kind: 'leap', dur: 0.95, r: boss ? 1.9 : 1.6, dmg: boss ? 20 : 16 }
+      if (!boss) {
+        if (e.leapCd <= 0 && d > 2.5) { e.leapCd = 6; return [drop, line(0.7, 0, 0.4), line(0.5, 0.5 * side, 0), wait(1.0)] }
+        return sight && d < 8 ? [line(0.85, 0, 0.45), line(0.6, 0.5 * side, 0), wait(1.0)] : null
+      }
+      const rest = wait(p2 ? 0.6 : 0.9)
+      if (sight && d < 2.6 && this.rand() < 0.45) return [sweep(22), { ...sweep(22), dur: 0.55, turn: PI, track: 0 }, rest] // 落楓劍聖的扇形斬接回身斬
+      const moves = p2 ? ['cut', 'surge', 'rift', 'drop', 'volley', 'refract', 'chain', 'mirror'] : ['cut', 'surge', 'rift', 'drop']
+      switch (moves[e.turn++ % moves.length]) {
+        case 'cut': return [line(0.75, 0, 0.4), line(0.5, 0.5 * side, 0), line(0.5, -0.5 * side, 0), rest] // 青竹天狗
+        case 'surge': { // 滄海龍王
+          const cols = this.rand() < 0.5 ? [0, 1, 2, 3] : [3, 2, 1, 0]
+          return [{ kind: 'surge', cols, gap: 0.5, lead: 0.95, dmg: 20, dur: 0.95 + 0.5 * 3 + 0.15 }, rest]
+        }
+        case 'rift': return [rift(2, 1.0, 20, 7.5), rest] // 獄炎羅剎
+        case 'drop': return [drop, rest]
+        case 'volley': return [volley(5, 13), rest] // 雪夜女王
+        case 'refract': return [refract(2, 18), rest] // 千鏡巫王
+        case 'chain': return [chain([-0.4, 0, 0.4], 16), rest] // 萬燈狐仙
+        default: return [mirror(1, 20), rest]
+      }
+    }
     // 幽竹祠：天狗衛與青竹天狗。直線斬先對準目標，之後幾刀左右交替偏開
     const cut = (dur, turn, track) => ({ kind: 'cut', dur, turn, track, len: 11, w: 1.2, dmg: boss ? 20 : 16 })
     const side = this.rand() < 0.5 ? 1 : -1
@@ -1355,6 +1589,7 @@ export class EmberSim {
     }
     if (e.state !== 'seq') {
       e.rainCd -= dt; e.leapCd -= dt
+      if (!this.coresLit()) e.coreCd -= dt
       if (e.cd <= 0) {
         e.seq = this.chooseSeq(e, tgt, d)
         if (e.seq) { e.state = 'seq'; e.step = null }
@@ -1395,6 +1630,20 @@ export class EmberSim {
         e.invuln = true; e.air = true
         this.face(e, tgt, 99, 1)
         this.hazards.push({ id: this.nextId++, kind: 'circle', owner: 0, x: q.x, z: q.z, r: s.r, t: 0, dur: s.dur, dmg: s.dmg })
+      } else if (s.kind === 'rift') {
+        // 地縫：以此刻的位置為圓心分六塊，第一輪炸偶數塊、下一輪炸奇數塊（由 updateHazards 結算）
+        for (let w = 0; w < s.waves; w++) for (let i = w % 2; i < 6; i += 2)
+          this.hazards.push({ id: this.nextId++, kind: 'fan', owner: 0, x: e.x, z: e.z, yaw: wrap(e.yaw + ((i + 0.5) * TAU) / 6), r: s.r, arc: TAU / 6, t: -s.gap * w, dur: s.lead, dmg: s.dmg })
+        this.emit({ k: 'rift', id: e.id, x: r3(e.x), z: r3(e.z) })
+      } else if (s.kind === 'mirror') {
+        this.face(e, tgt, 99, 1); this.mirror(e, tgt, s)
+      } else if (s.kind === 'refract') {
+        this.face(e, tgt, 99, 1); this.refract(e, tgt, s.n, s.dmg, s.lead)
+      } else if (s.kind === 'chain') {
+        this.face(e, tgt, 99, 1)
+        for (const a of s.yaws) this.lanterns(e.x, e.z, e.yaw + a, s.n, s.dmg, def.r + 0.9)
+      } else if (s.kind === 'split' || s.kind === 'cores') {
+        e.invuln = true
       } else if (s.kind === 'roar') {
         e.invuln = true
         for (const p of this.players.values()) {
@@ -1460,7 +1709,81 @@ export class EmberSim {
         for (const p of this.players.values()) if (p.state !== 'down')
           this.hazards.push({ id: this.nextId++, kind: 'circle', owner: 0, x: p.x + p.vx * 0.3, z: p.z + p.vz * 0.3, r: s.r, t: 0, dur: 0.95, dmg: s.dmg })
       if (e.t >= s.dur) e.step = null
+    } else if (s.kind === 'volley') {
+      // 一快一慢的箭，n 個方向散開
+      if (e.t < s.dur - 0.2) this.face(e, tgt, 6, dt)
+      if (e.t >= s.dur) {
+        for (let i = 0; i < s.n; i++) this.frost(e, e.yaw + (i - (s.n - 1) / 2) * 0.3, s.dmg)
+        e.step = null
+      }
+    } else if (s.kind === 'cores' && e.t >= s.dur) {
+      // 晶核：繞著場中央一圈
+      const a0 = this.rand() * TAU
+      for (let i = 0; i < s.n; i++) {
+        const a = a0 + (i * TAU) / s.n, q = { x: sin(a) * 4.2, z: -0.4 + cos(a) * 3.4 }
+        resolve(q, ENEMY.core.r + 0.1)
+        this.enemies.push(this.makeEnemy('core', q.x, q.z, a))
+      }
+      this.emit({ k: 'cores', id: e.id, n: s.n })
+      e.invuln = false; e.step = null
+    } else if (s.kind === 'split' && e.t >= s.dur) {
+      // 分身：本體與兩個分身換到場中央周圍的三個位置，誰在哪裡是隨機的
+      for (const m of this.enemies) if (m.def.shade && m.hp > 0) { m.hp = 0; this.emit({ k: 'die', id: m.id, type: m.type, x: r3(m.x), z: r3(m.z) }) }
+      const a0 = this.rand() * TAU, real = floor(this.rand() * 3), from = { x: r3(e.x), z: r3(e.z) }
+      const spots = [0, 1, 2].map((i) => { const q = { x: sin(a0 + (i * TAU) / 3) * 3.8, z: -0.4 + cos(a0 + (i * TAU) / 3) * 3.2 }; resolve(q, def.r); return q })
+      spots.forEach((q, i) => {
+        if (i === real) { e.x = q.x; e.z = q.z; e.path = null; return }
+        const m = this.makeEnemy('foxShade', q.x, q.z, atan2(-q.x, -q.z))
+        Object.assign(m, { state: 'chase', cd: 0.6 + this.rand() * 0.6, life: 12, leapCd: 99, p2: e.p2 })
+        this.enemies.push(m)
+      })
+      this.face(e, tgt, 99, 1)
+      this.emit({ k: 'split', id: e.id, from, spots: spots.map((q) => [r3(q.x), r3(q.z)]) })
+      e.invuln = false; e.step = null
     } else if (e.t >= s.dur) { e.invuln = false; e.step = null }
+  }
+  // ----- 第四境以後的招式零件 -----
+  coresLit() { return this.enemies.some((c) => c.def.still && c.hp > 0) }
+  // 光束：owner 0 的直線預兆，填滿時沿線結算（障礙後方打不到）。delay 秒後才開始填
+  beam(x, z, yaw, len, w, dmg, lead, delay = 0) {
+    this.hazards.push({ id: this.nextId++, kind: 'line', beam: true, owner: 0, x, z, yaw, len, w, t: -delay, dur: lead, dmg })
+  }
+  // 霜箭：同方向一快一慢兩支
+  frost(e, yaw, dmg) {
+    const r = e.def.r + 0.1
+    for (const speed of [11, 5.2]) this.shots.push({ id: this.nextId++, kind: 'frost', x: e.x + sin(yaw) * r, z: e.z + cos(yaw) * r, vx: sin(yaw) * speed, vz: cos(yaw) * speed, life: 11 / speed, owner: e.id, dmg })
+  }
+  // 折線：先點亮旁邊的稜鏡，光束射到稜鏡後折向目標。n 道分居左右
+  refract(e, tgt, n, dmg, lead) {
+    const d = hypot(tgt.x - e.x, tgt.z - e.z), base = atan2(tgt.x - e.x, tgt.z - e.z)
+    for (let i = 0; i < n; i++) {
+      const side = (i % 2 ? -1 : 1) * (e.side || 1), a = base + side * (0.55 + 0.25 * floor(i / 2)), reach = clamp(d * 0.6, 2, 4.5)
+      const q = { x: e.x + sin(a) * reach, z: e.z + cos(a) * reach }
+      clampArea(q, 0.3)
+      const a1 = atan2(q.x - e.x, q.z - e.z), a2 = atan2(tgt.x - q.x, tgt.z - q.z)
+      this.hazards.push({ id: this.nextId++, kind: 'circle', owner: 0, x: q.x, z: q.z, r: 0.4, t: 0, dur: lead + 0.3 }) // 稜鏡亮起（不傷人）
+      this.beam(e.x, e.z, a1, hypot(q.x - e.x, q.z - e.z), 0.55, dmg, lead)
+      this.beam(q.x, q.z, a2, 9, 0.55, dmg, lead, 0.3)
+    }
+  }
+  // 冰柱反射：光束射向離目標最近的 n 根冰柱（場上的掩體），再從冰柱折向目標；沒有冰柱就直射
+  mirror(e, tgt, s) {
+    const near = (o) => hypot(o.x - tgt.x, o.z - tgt.z)
+    const pillars = WORLD.obstacles.filter((o) => o.tag === 'cover').sort((a, b) => near(a) - near(b)).slice(0, s.n)
+    if (!pillars.length) return this.beam(e.x, e.z, atan2(tgt.x - e.x, tgt.z - e.z), 11, 0.6, s.dmg, s.lead)
+    for (const o of pillars) {
+      const a1 = atan2(o.x - e.x, o.z - e.z), a2 = atan2(tgt.x - o.x, tgt.z - o.z)
+      this.beam(e.x, e.z, a1, max(0.5, hypot(o.x - e.x, o.z - e.z) - o.r), 0.5, s.dmg, s.lead)
+      this.beam(o.x + sin(a2) * (o.r + 0.15), o.z + cos(a2) * (o.r + 0.15), a2, 10, 0.6, s.dmg, s.lead, 0.3)
+    }
+  }
+  // 燈籠串：沿 yaw 方向一串圓圈，由近到遠依序爆開；燈籠是拋的，不受掩體影響
+  lanterns(x, z, yaw, n, dmg, start = 1.2) {
+    for (let i = 0; i < n; i++) {
+      const lx = x + sin(yaw) * (start + 1.15 * i), lz = z + cos(yaw) * (start + 1.15 * i)
+      if (!inArea(lx, lz, 0)) break
+      this.hazards.push({ id: this.nextId++, kind: 'circle', owner: 0, x: lx, z: lz, r: 0.85, t: -0.22 * i, dur: 0.9, dmg })
+    }
   }
   // 敵人互相推開；被玩家擋住時由敵人讓位
   separate() {
@@ -1475,10 +1798,10 @@ export class EmberSim {
         const dx = b.x - a.x, dz = b.z - a.z, rr = a.def.r + b.def.r, d = hypot(dx, dz)
         if (d >= rr) continue
         const nx = d > 1e-6 ? dx / d : 1, nz = d > 1e-6 ? dz / d : 0, k = (rr - d) * 0.5
-        const wa = a.def.boss || a.def.elite ? 0.2 : 1, wb = b.def.boss || b.def.elite ? 0.2 : 1
+        const wa = a.def.still ? 0 : a.def.boss || a.def.elite ? 0.2 : 1, wb = b.def.still ? 0 : b.def.boss || b.def.elite ? 0.2 : 1
         a.x -= nx * k * wa; a.z -= nz * k * wa; b.x += nx * k * wb; b.z += nz * k * wb
       }
-      if (!rush) for (const p of this.players.values()) {
+      if (!rush && !a.def.still) for (const p of this.players.values()) {
         if (p.state === 'down') continue
         const dx = a.x - p.x, dz = a.z - p.z, rr = a.def.r + PLAYER_R, d = hypot(dx, dz)
         if (d >= rr || d < 1e-6) continue
@@ -1603,7 +1926,7 @@ export class EmberSim {
           if (this.hurtEnemy(e, z.dmg, owner, { kb: 5, stag: 0.25, fromX: z.x, fromZ: z.z, quiet: true })) z.any = true
         }
         // 吹散小型飛彈（燈靈的火球）；首領的落葉與場地機關不是飛彈，不受影響
-        for (const s of this.shots) if (s.kind === 'ember' && inside(s.x, s.z, 0.1)) { s.life = -1; this.emit({ k: 'block', x: r3(s.x), z: r3(s.z) }) }
+        for (const s of this.shots) if ((s.kind === 'ember' || s.kind === 'frost') && inside(s.x, s.z, 0.1)) { s.life = -1; this.emit({ k: 'block', x: r3(s.x), z: r3(s.z) }) }
         if (z.t >= z.dur && owner) this.comboResult(owner, z.any)
       } else if (z.kind === 'fire') {
         const J = JOB[10]
@@ -1641,9 +1964,27 @@ export class EmberSim {
           if (segmentBlocked(h.x, h.z, p.x, p.z)) continue
           if (this.hurtPlayer(p, h.dmg, h.x, h.z, true) !== 'none') h.hit.add(p.id) // 命中或閃過都只算一次
         }
-      } else if (h.kind === 'circle' && h.t >= h.dur) {
+      } else if (h.kind === 'circle' && h.dmg && h.t >= h.dur) { // 沒有 dmg 的圈只是標記（例如亮起的稜鏡）
         this.emit({ k: 'slam', x: r3(h.x), z: r3(h.z), r: h.r, foe: true })
         for (const p of this.players.values()) if (hypot(p.x - h.x, p.z - h.z) < h.r + PLAYER_R * 0.5) this.hurtPlayer(p, h.dmg, h.x, h.z, true)
+      } else if (h.kind === 'fan' && h.dmg && h.t >= h.dur) {
+        // 地縫：這一塊引爆。掩體後方炸不到
+        this.emit({ k: 'slash', x: r3(h.x), z: r3(h.z), yaw: r3(h.yaw), r: h.r, arc: h.arc, rift: true })
+        for (const p of this.players.values()) {
+          if (hypot(p.x - h.x, p.z - h.z) > h.r + PLAYER_R || abs(wrap(atan2(p.x - h.x, p.z - h.z) - h.yaw)) > h.arc / 2) continue
+          if (segmentBlocked(h.x, h.z, p.x, p.z)) continue
+          this.hurtPlayer(p, h.dmg, h.x, h.z, true)
+        }
+      } else if (h.kind === 'line' && h.beam && h.t >= h.dur) {
+        // 光束：沿線結算；障礙物後方打不到
+        const fx = sin(h.yaw), fz = cos(h.yaw)
+        this.emit({ k: 'cut', x: r3(h.x), z: r3(h.z), yaw: r3(h.yaw), len: h.len, beam: true })
+        for (const p of this.players.values()) {
+          const dx = p.x - h.x, dz = p.z - h.z, along = dx * fx + dz * fz
+          if (along < 0 || along > h.len || abs(dx * fz - dz * fx) > h.w / 2 + PLAYER_R * 0.5) continue
+          if (segmentBlocked(h.x, h.z, p.x, p.z)) continue
+          this.hurtPlayer(p, h.dmg, h.x, h.z)
+        }
       } else if (h.kind === 'line' && h.dmg && h.t >= h.dur) {
         // 掀浪：整道從北到南一起拍下。yaw 固定為 0（朝 +Z），所以直接比 x 與 z
         this.emit({ k: 'surge', x: r3(h.x), z: r3(h.z), w: h.w, len: h.len })
@@ -1675,8 +2016,8 @@ export class EmberSim {
       })),
       enemies: this.enemies.map((e) => ({
         id: e.id, type: e.type, x: r3(e.x), z: r3(e.z), yaw: r3(e.yaw), hp: max(0, e.hp), maxHp: e.maxHp,
-        state: e.state === 'seq' && e.step ? e.step.kind : e.state, t: r3(e.t), dur: e.step ? e.step.dur : 0,
-        go: !!(e.step && e.step.go), flash: e.flash > 0, p2: !!e.p2, stag: e.stag > 0, air: !!e.air,
+        state: e.state === 'seq' && e.step ? e.step.show || e.step.kind : e.state, t: r3(e.t), dur: e.step ? e.step.dur : 0,
+        go: !!(e.step && e.step.go), flash: e.flash > 0, p2: !!e.p2, stag: e.stag > 0, air: !!e.air, warded: !!e.def.cores && this.coresLit(),
       })),
       shots: this.shots.map((s) => ({ id: s.id, kind: s.kind, x: r3(s.x), z: r3(s.z), vx: r3(s.vx), vz: r3(s.vz), owner: s.owner, ...(s.kind === 'flask' ? { p: r3(s.p || 0), tx: r3(s.tx), tz: r3(s.tz) } : s.kind === 'glaive' ? { ret: s.ret } : null) })),
       zones: this.zones.map((z) => ({ id: z.id, kind: z.kind, x: r3(z.x), z: r3(z.z), yaw: r3(z.yaw || 0), r: r3(z.r), arc: z.arc, owner: z.owner, p: r3(min(1, z.t / z.dur)) })),

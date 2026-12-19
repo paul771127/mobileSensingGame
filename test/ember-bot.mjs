@@ -58,7 +58,7 @@ export function botInput(sim, id) {
   }
   // 找最近、打得到的敵人
   let tgt = null, bd = 1e9;
-  for (const e of sim.enemies) { const d = Math.hypot(e.x - p.x, e.z - p.z) + (e.type === 'lamp' || e.type === 'sprout' ? -1.5 : 0) + (e.air ? 50 : 0); if (d < bd) { bd = d; tgt = e; } }
+  for (const e of sim.enemies) { const d = Math.hypot(e.x - p.x, e.z - p.z) + (e.type === 'lamp' || e.type === 'sprout' ? -1.5 : 0) + (e.air ? 50 : 0) + (e.def.cores && sim.coresLit() ? 99 : 0); if (d < bd) { bd = d; tgt = e; } }
   if (!tgt) { if (Math.hypot(p.x, p.z - 1.5) > 0.5) goto(0, 1.5); return inp; }
   const J = JOB[p.job], d = Math.hypot(tgt.x - p.x, tgt.z - p.z);
   const range = [1.5, 2.0, 6, 2.4, 1.3, 2.4, 1.1, 3.6, 6, 1.2, 3.6, 2.8][p.job] + tgt.def.r;

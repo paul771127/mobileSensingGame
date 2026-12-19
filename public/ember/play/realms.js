@@ -16,7 +16,7 @@ import {
   themes,
   disposeHero,
 } from '../kit.js'
-import { WORLDS, REALMS, MAP_SCALE as S, MAIN, PATH } from './sim.js'
+import { worldAt, REALMS, MAP_SCALE as S } from './sim.js'
 const { PI, sin, cos } = Math
 export const atlas = [
   null,
@@ -132,42 +132,9 @@ const routes = [
 export function stageTitle(r, k) {
   return REALMS[r]?.stages[k].name ?? (k === 5 ? atlas[r][1] : routes[r].split(' ')[k])
 }
+// 場地資料（邊界、掩體）由玩法端的 sim.js 提供，畫面與模擬共用同一份
 export function layout(r, k) {
-  if (WORLDS[r]) return WORLDS[r]
-  const obs = []
-  for (const s of [-1, 1]) {
-    obs.push({ x: s * 1.84, z: -4.72, r: 0.25, tag: 'gate' })
-    for (const [x, z] of [
-      [[3.6, -2]],
-      [
-        [2.1, 1.3],
-        [4, -2],
-      ],
-      [
-        [3, 0],
-        [1.3, -2.8],
-      ],
-      [
-        [4, 2],
-        [2, -1],
-      ],
-      [
-        [3, -2],
-        [3, 2],
-      ],
-      [
-        [3.9, -1.8],
-        [3.9, 1.8],
-      ],
-    ][k]) {
-      obs.push({ x: x * s, z: k === 5 ? z : z * s, r: r === 5 ? 0.49 : 0.42, tag: 'cover' })
-    }
-  }
-  for (const o of obs) {
-    o.x *= S
-    o.z *= S
-  }
-  return { main: MAIN, path: PATH, obstacles: obs, pools: [] }
+  return worldAt(r, k)
 }
 function circle(p, c, x, y, z, r, w) {
   return mesh(

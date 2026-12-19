@@ -11,7 +11,7 @@ import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, priceOf, unlockJob
 import {impact} from './realm-fx.js'
 import {realmCourt} from './realms.js'
 import {hasCast,actor,poseActor,releaseActor} from './realm-cast.js'
-import {makeZone,drawZone,disposeZone,makeThrown,drawThrown} from './stand-in.js'
+import {makeZone,drawZone,disposeZone,makeThrown,drawThrown,makeCore,drawCore,disposeCore} from './stand-in.js'
 
 const { T, V } = kit
 const { PI, sin, cos, min, max, abs, hypot } = Math
@@ -85,15 +85,35 @@ function heroView(p) {
 }
 function dropHero(v) { disposeFx(v.trail.o);disposeFx(v.status); kit.disposeHero(v.hero); v.ring.material.dispose(); v.ring.removeFromParent() }
 const fallen=[],arcs=[]
-const P2_NAME = { saint: '落楓亂舞', tengu: '竹嵐', dragon: '怒潮' }
+const P2_NAME = { saint: '落楓亂舞', tengu: '竹嵐', dragon: '怒潮', raksha: '裂地連爆', queen: '冰鏡折光', oracle: '晶核折射', fox: '燈影分身', eclipse: '七境輪轉' }
+// 首領過半血時的提示
+const P2_HINT = {
+  saint: '劍聖召來角靈，並開始在腳下落下葉刃——看到紅圈就離開',
+  tengu: '天狗召來竹影忍，直線斬變成五連，腳下還會有竹筍破土——看到紅圈就離開',
+  dragon: '龍王召來潮靈；之後兩岸會同時起浪，水圈也變成連吐兩圈',
+  raksha: '羅剎召來熔岩鬼；地縫改成連炸三輪，還會降下火球雨',
+  queen: '女王召來霜弓衛；光束同時經兩根冰柱反射，箭也變成五向',
+  oracle: '巫王召來晶巫；之後一次召四顆晶核、折線變成三道',
+  fox: '狐仙召來燈火妖；分身更頻繁，燈籠串變成五串',
+  eclipse: '魔君召來蝕刃，並加入雪夜女王、千鏡巫王與萬燈狐仙的招式',
+}
 // 混合波次依敵種選取模型。
 function foeView(e){
  let v=foes.get(e.id)
- if(v&&v.type!==e.type){dropFoe(v);v=null}
- if(!v){v=hasCast(e.type)?actor(scene,e,ENEMY[e.type]):makeFoe(scene,e,ENEMY[e.type]);foes.set(e.id,v)}
+ // 菁英與分身借用別種敵人的模型（ENEMY 的 model 欄位）；晶核還沒有正式模型，用暫代的
+ const def=ENEMY[e.type],model=def.model||e.type
+ if(v&&v.sim!==e.type){dropFoe(v);v=null}
+ if(!v){
+  v=def.still?makeCore(scene,e,def):hasCast(model)?actor(scene,{...e,type:model},def):makeFoe(scene,e,def)
+  v.sim=e.type
+  // 分身與本體唯一的差別：沒有影子，身上的光暈也不見
+  if(def.shade)v.root.traverse((o)=>{o.castShadow=false;if(o.material&&o.material.transparent)o.visible=false})
+  foes.set(e.id,v)
+ }
  return v
 }
-function dropFoe(v){v.realm?releaseActor(v):disposeFoe(v)}
+function dropFoe(v){v.core?disposeCore(v):v.realm?releaseActor(v):disposeFoe(v)}
+const poseFoe=(v,e,dt,t,age)=>(v.core?drawCore:v.realm?poseActor:drawFoe)(v,e,dt,t,age)
 // ---------- 特效 ----------
 const sparks = Array.from({ length: 10 }, () => { const g = kit.sparkBurst(scene); g.visible = false; return { g, t: 9 } })
 let sparkAt = 0
@@ -407,9 +427,11 @@ function onState() {
       if(v){foes.delete(e.id);fallen.push({v,et:0})}
     }
     else if (e.k === 'slam') { shock(e.x, e.z, e.r, e.foe ? 0xff5a3c : 0xfff7bb); if(!e.foe){shake=max(shake,.12);shock(e.x,e.z,e.r*.71,0xffbc42);puff(e.x,e.z,0xffac28,14,.16)} }
-    else if (e.k === 'slash') { arcs.push(arcEffect(scene,e)); const v = foes.get(e.id); if(v){v.after=.35;} }
+    else if (e.k === 'slash') { arcs.push(arcEffect(scene,e)); const v = foes.get(e.id); if(v){v.after=.35;} if(e.rift){puff(e.x+sin(e.yaw)*e.r*.5,e.z+cos(e.yaw)*e.r*.5,0xff7a2e,10,.2);shake=max(shake,.14)} }
     else if (e.k === 'burst') { shock(e.x,e.z,1.1,0x84ffff);puff(e.x,e.z,0x70faff,14,.75); spark(e.x, 1, e.z, 1.2) }
-    else if (e.k === 'block') { spark(e.x, 0.9, e.z, 0.6); floatText(e.x, 1.5, e.z, '擋下', '#cfd8dc', 0.8) }
+    else if (e.k === 'block') { spark(e.x, 0.9, e.z, 0.6); floatText(e.x, e.core ? 2.4 : 1.5, e.z, e.core ? '晶核護體——先擊破晶核' : '擋下', e.core ? '#b9a2ff' : '#cfd8dc', e.core ? 1 : 0.8) }
+    else if (e.k === 'split') { puff(e.from.x, e.from.z, 0xffcf5f, 16, 0.6); for (const [x, z] of e.spots) { puff(x, z, 0xffcf5f, 10, 0.6); shock(x, z, 0.9, 0xffcf5f) } }
+    else if (e.k === 'cores') banner('<h2><small>千鏡巫王</small>晶核護體</h2><p>場上有發亮的晶核時巫王打不動——先把晶核全部擊破</p>', 2.2)
     else if (e.k === 'bonk') { spark(e.x, 1, e.z, 1.3); floatText(e.x, 1.9, e.z, '暈眩', '#ffe28a'); shake = max(shake, 0.1) }
     else if (e.k === 'perfect'){shock(e.x,e.z,1.04,0x7ce6ff);floatText(e.x,2.1,e.z,'完美閃避','#7ce6ff',1.1)}
     else if(e.k==='buff'&&e.x!=null) {const [text,hex,color]=BUFF_TEXT[e.what]||BUFF_TEXT.shield;shock(e.x,e.z,.85,hex);floatText(e.x, 2.1, e.z, text, color, 1.05)}
@@ -425,11 +447,7 @@ function onState() {
     else if (e.k === 'level') { floatText(e.x, 2.4, e.z, `升級 Lv.${e.level}`, '#ffe28a', 1.25); shock(e.x, e.z, 1.2, 0xffe28a) }
     else if (e.k === 'ring') { shock(e.x, e.z, 1.0, 0x8fdcff); puff(e.x, e.z, 0x8fdcff, 8, 0.4) }
     else if (e.k === 'surge') { arcs.push(impact(scene,e)); for (let i = 0; i < 18; i++) puff(e.x + (Math.random() - 0.5) * e.w, e.z+e.len*(i+.5)/18, 0x8fdcff, 4, 0.3); shake = max(shake, 0.12) }
-    else if (e.k === 'phase') banner(e.type === 'dragon'
-      ? '<h2><small>滄海龍王</small>怒潮</h2><p>龍王召來潮靈；之後兩岸會同時起浪，水圈也變成連吐兩圈</p>'
-      : e.type === 'tengu'
-      ? '<h2><small>青竹天狗</small>竹嵐</h2><p>天狗召來竹影忍，直線斬變成五連，腳下還會有竹筍破土——看到紅圈就離開</p>'
-      : '<h2><small>落楓劍聖</small>落楓亂舞</h2><p>劍聖召來角靈，並開始在腳下落下葉刃——看到紅圈就離開</p>', 2.6)
+    else if (e.k === 'phase') banner(`<h2><small>${ENEMY[e.type].name}</small>${P2_NAME[e.type] || '第二階段'}</h2><p>${P2_HINT[e.type] || ''}</p>`, 2.6)
     else if (e.k === 'stage') {
       const head = e.boss ? '首領' : `小關 ${e.stage + 1}／${state.stages - 1}`
       banner(`<h2><small>第${'一二三四五六七八'[state.realmIndex]}境　${state.realm}　${head}</small>${esc(e.name)}</h2><p>${esc(state.hint)}</p>${e.stage === 0 && state.realmIndex === 0 ? rollCards() : ''}`, e.stage === 0 ? 4.2 : 3)
@@ -446,8 +464,8 @@ function onState() {
     show('end', over)
     if (over) {
       const win = state.phase === 'victory'
-      $('endTitle').textContent = win ? '三境通關' : '旅途中斷'
-      $('endText').textContent = win ? '落楓劍聖、青竹天狗與滄海龍王相繼倒下，三境的餘燼歸於平靜。第四境「熔火峰」尚未開放。' : `全員倒在${state.realm}「${state.stageName}」。重試會從這一關重新開始，沿用這趟抽到的種族、職業、等級與強化。`
+      $('endTitle').textContent = win ? '八境通關' : '旅途中斷'
+      $('endText').textContent = win ? '從落楓劍聖到噬日魔君，八位首領相繼倒下，八境的餘燼歸於平靜。' : `全員倒在${state.realm}「${state.stageName}」。重試會從這一關重新開始，沿用這趟抽到的種族、職業、等級與強化。`
       $('again').textContent = win ? '再走一趟（重新抽選）' : '再試一次（Enter）'
       $('fresh').style.display = win ? 'none' : ''
       $('endStats').innerHTML = '<tr><th>旅人</th><th>組合</th><th>等級</th><th>造成傷害</th><th>擊倒</th></tr>' + state.players.map((p) => `<tr><td>${esc(p.name)}</td><td>${RACES[p.race]}・${JOBS[p.job]}</td><td>Lv.${p.level}</td><td>${p.dealt}</td><td>${p.kills}</td></tr>`).join('')
@@ -594,7 +612,7 @@ function drawWorld(dt, t) {
   for (const [id, v] of heroes) if (!seen.has(id)) { dropHero(v); heroes.delete(id) }
   // 敵人
   seen.clear()
-  for (const e of state.enemies) { seen.add(e.id); const v = foeView(e); v.realm ? poseActor(v,e,dt,t,age) : drawFoe(v,e,dt,t,age) }
+  for (const e of state.enemies) { seen.add(e.id); const v = foeView(e); poseFoe(v,e,dt,t,age) }
   for (const [id, v] of foes) if (!seen.has(id)) { dropFoe(v); foes.delete(id) }
   // 投射物
   seen.clear()
@@ -675,7 +693,7 @@ function drawFx(dt, t) {
   for(let i=fallen.length-1;i>=0;i--){
     const f=fallen[i],v=f.v
     f.et+=dt
-    ;(v.realm?poseActor:drawFoe)(v,{...v.last,state:'dead',go:false,t:f.et},dt,t)
+    poseFoe(v,{...v.last,state:'dead',go:false,t:f.et},dt,t)
     if(f.et>=(v.boss?1.24:.58)){
       puff(v.x,v.z,v.boss?0xff5935:0xffbc4e,v.boss?31:9)
       dropFoe(v);fallen.splice(i,1)
