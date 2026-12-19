@@ -689,7 +689,7 @@ function updateHud(now) {
     const value=label||(p.cd>0?'閃身冷卻':'閃身就緒')
     if(line.dataset.key!==glyph+value){line.dataset.key=glyph+value;line.innerHTML=emblem(glyph)+esc(value)}
   }
-  const boss = state.enemies.find((e) => ENEMY[e.type].boss || ENEMY[e.type].elite)
+  const boss = state.enemies.find((e) => ENEMY[e.type].boss)
   $('boss').style.display = boss ? 'block' : 'none'
   if (boss) { $('boss').firstElementChild.textContent = ENEMY[boss.type].name + (boss.p2 && P2_NAME[boss.type] ? '・' + P2_NAME[boss.type] : ''); $('boss').querySelector('i').style.width = (100 * boss.hp) / boss.maxHp + '%' }
 }
@@ -882,7 +882,7 @@ function drawOverlay(dt) {
     ctx.lineWidth=4;ctx.strokeStyle='#251427';ctx.fillStyle=chest&&o.life<5?'#ff8065':'#ffe597'
     ctx.strokeText(label,x,y);ctx.fillText(label,x,y)
   }
-  // 敵人血條（受傷後才顯示；菁英與首領用上方大血條）
+  // 首領獨佔上方血條；菁英在頭頂標示，分身保持原有辨識方式。
   for (const e of state.enemies) {
     const def = ENEMY[e.type]
     if(e.marked){
@@ -895,12 +895,18 @@ function drawOverlay(dt) {
       ctx.font='bold '+(unit+4)+'px system-ui';ctx.fillStyle='#ffdd55';ctx.strokeStyle='#392032';ctx.lineWidth=4
       ctx.strokeText('♛ 獵物',tx,ty);ctx.fillText('♛ 獵物',tx,ty)
     }
-    if (def.boss || def.elite || e.hp >= e.maxHp) continue
+    if (def.boss || def.shade || (!def.elite && e.hp >= e.maxHp)) continue
     const [x, y, ok] = project(e.x, 1.75 * def.scale, e.z)
     if (!ok) continue
-    const w = unit * 3.2
+    const w = unit * (def.elite ? 5 : 3.2)
+    if (def.elite && e.id !== state.target && !e.marked) {
+      const label = '菁英・' + def.name
+      ctx.font = 'bold ' + unit + 'px system-ui'
+      ctx.strokeStyle = '#321a16'; ctx.lineWidth = 4; ctx.fillStyle = '#ffdb8a'
+      ctx.strokeText(label, x, y - unit); ctx.fillText(label, x, y - unit)
+    }
     ctx.fillStyle = '#1b0f14cc'; ctx.fillRect(x - w / 2 - 1, y - 3, w + 2, 6)
-    ctx.fillStyle = '#ff5a3c'; ctx.fillRect(x - w / 2, y - 2, (w * e.hp) / e.maxHp, 4)
+    ctx.fillStyle = def.elite ? '#ffb342' : '#ff5a3c'; ctx.fillRect(x - w / 2, y - 2, (w * e.hp) / e.maxHp, 4)
   }
   // 旅人名牌：多人時顯示，倒地者顯示扶起進度
   if (state.players.length > 1) for (const p of state.players) {

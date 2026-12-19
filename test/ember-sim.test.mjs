@@ -692,11 +692,29 @@ test('潮衛與滄海龍王：掀浪分四道依序拍下，站到拍過的那�
   }
 });
 
+test('八境第五小關：單人和四人、菁英岔路及生存增援都只出現一次守關菁英', () => {
+  for (const realm of REALMS.keys()) for (const players of [1, 4]) {
+    for (const route of ['battle', 'elite', 'siege']) {
+      const sim = sandbox({realm, players});
+      sim.stage = 4; sim.route = route; sim.beginStage();
+      sim.spawnWave(0);
+      const first = sim.enemies.filter(e => !e.def.prop);
+      const base = sim.realm.stages[4].waves[0].find(([t]) => !ENEMY[t].elite)[2];
+      assert.equal(first.length, 1 + base + Math.round(base * .5 * (players - 1)) + (route === 'elite' ? 2 : 0));
+      if (route === 'siege') {
+        for (let i = 0; i < 5; i++) sim.spawnWave(0, true);
+      } else sim.spawnWave(1);
+      assert.equal(sim.enemies.filter(e => e.def.elite).length, 1, sim.realm.name + route);
+      assert.ok(!sim.enemies.some(e => e.def.boss));
+    }
+  }
+});
+
 test('八境流程：每境五小關加首領，打完噬日魔君才通關並發點數；旅途 ID 每趟不同', () => {
   const sim = new EmberSim({ seed: 5, invincible: true });
   sim.addPlayer('p0'); sim.startJourney();
   const id1 = sim.journeyId; assert.ok(id1.length > 8);
-  const order = [], realms = [], bosses = {};
+  const order = [], realms = [], bosses = {}, bossIds = new Map();
   let picks = 0, early = null;
   for (let i = 0; i < 60 * 9000 && sim.phase !== 'victory'; i++) {
     sim.setInput('p0', botInput(sim, 'p0'));
@@ -707,7 +725,11 @@ test('八境流程：每境五小關加首領，打完噬日魔君才通關並�
       if (ev.k === 'picked') picks++;
     }
     sim.events.length = 0;
-    for (const e of sim.enemies) if (e.def.boss) bosses[e.type] ??= `${sim.realmIndex}-${sim.stage}`;
+    for (const e of sim.enemies) if (e.def.boss) {
+      if (bossIds.has(e.type)) assert.equal(e.id, bossIds.get(e.type), e.type + ' 不應再次生成');
+      bossIds.set(e.type, e.id);
+      bosses[e.type] ??= `${sim.realmIndex}-${sim.stage}`;
+    }
     assert.equal(WORLD, worldAt(sim.realmIndex, sim.stage));
     if (sim.phase !== 'victory' && sim.award) early = sim.award;
   }
