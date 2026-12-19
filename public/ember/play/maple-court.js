@@ -1,6 +1,6 @@
 // Built from the exact gameplay footprint. Only scenery outside it may be tall.
 import { T, group, mesh, ball, box, cone, rod, batch, rockGeo, shadow, glow } from '../kit.js'
-import { WORLD, LANTERNS } from './sim.js'
+import { WORLDS, MAP_SCALE as S, LANTERNS } from './sim.js'
 const { PI, sin, cos } = Math
 const red = 0xb8281d,
   wood = 0x632c2a,
@@ -84,8 +84,9 @@ export function court(scene, index) {
   let seed = 193 + stage
   const rand = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
   const rock = (p, c, x, y, z, w, h, d = w) => ball(p, c, x, y, z, w, h, d, rockGeo)
-  const main = WORLD.main,
-    path = WORLD.path
+  const WORLD=WORLDS[0], main={x1:6,z0:-4.6,z1:4.4},path={z0:-8.6}
+  world.scale.set(S,1,S)
+  const cover=group(scene)
   box(world, water, 0, -0.59, 0, 75, 0.11, 75)
   box(world, turf, 0, -0.233, -0.1, 12.27, 0.423, 9.26)
   for (let i = 0; i < 93; i++) {
@@ -206,10 +207,10 @@ export function court(scene, index) {
   for (const o of WORLD.obstacles) {
     if (o.tag === 'rock') {
       const h = o.z > 3.34 ? 0.214 : 0.51
-      cone(world, 0x52516a, o.x, -0.05, o.z, o.r * 0.72, o.r, h, 10)
-      rock(world, stage === 5 ? 0x743741 : turf, o.x, h * 0.38, o.z, o.r * 0.71, h * 0.285, o.r * 0.68)
+      cone(cover, 0x52516a, o.x, -0.05, o.z, o.r * 0.72, o.r, h, 10)
+      rock(cover, stage === 5 ? 0x743741 : turf, o.x, h * 0.38, o.z, o.r * 0.71, h * 0.285, o.r * 0.68)
     } else if (o.tag === 'tree') {
-      const p = group(world, o.x, 0, o.z)
+      const p = group(cover, o.x, 0, o.z)
       rock(p, ink, 0, -0.34, 0, 0.701, 0.471, 0.672)
       rock(p, turf, 0, -0.01, 0, 0.553, 0.146, 0.554)
       cone(p, wood, 0, 0.73, 0, o.r * 0.57, o.r, 2.44, 8)
@@ -276,9 +277,10 @@ export function court(scene, index) {
     }
   }
   // Gate lintel is independently faded when a traveller crosses behind it.
-  const gate = split(0, -4.72, true)
+  const gate = split(0, -4.72*S, true)
+  gate.scale.x=S
   for (let s of [-1, 1]) {
-    cone(world, ink, s * 1.84, 0.182, -4.72, 0.246, 0.25, 0.407)
+    cone(cover, ink, s * 1.84*S, 0.182, -4.72*S, 0.246, 0.25, 0.407)
     cone(gate, red, s * 1.84, 1.37, 0, 0.153, 0.192, 2.29)
     cone(gate, gold, s * 1.84, 0.482, 0, 0.205, 0.211, 0.08)
     box(gate, red, s * 1.84, 2.421, 0, 0.521, 0.143, 0.482)
@@ -324,9 +326,9 @@ export function court(scene, index) {
       }
   }
   for (const [x, z] of LANTERNS) {
-    shadow(world, x, z, 0.616)
-    box(world, ink, x, 0.115, z, 0.81, 0.23, 0.81, 0.051)
-    box(world, stone, x, 0.262, z, 0.643, 0.102, 0.643, 0.027)
+    shadow(cover, x, z, 0.616)
+    box(cover, ink, x, 0.115, z, 0.81, 0.23, 0.81, 0.051)
+    box(cover, stone, x, 0.262, z, 0.643, 0.102, 0.643, 0.027)
     const p = split(x, z)
     tops.push(p)
     cone(p, ink, 0, 0.499, 0, 0.171, 0.235, 0.416, 8)
@@ -343,6 +345,7 @@ export function court(scene, index) {
     o.rotation.x = -PI / 2
   }
   batch(world)
+  batch(cover)
   for (let f of faders) {
     batch(f.g)
     f.g.traverse((o) => {
@@ -361,7 +364,7 @@ export function court(scene, index) {
     sky,
     sunColor: key,
     dispose() {
-      for (let g of [world, ...faders.map((f) => f.g)]) {
+      for (let g of [world, cover, ...faders.map((f) => f.g)]) {
         g.removeFromParent()
         g.traverse((o) => o.geometry?.dispose())
       }

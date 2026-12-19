@@ -85,6 +85,10 @@ const HEAVY = 15 // 單次傷害達此值視為重擊
 
 // ---------- 場地：夕楓城庭院 ----------
 export const LANTERNS = [[-2, 0], [3.25, -2.6], [-4.75, -3.3], [4.65, 2.8]]
+// Double surface area, retaining actor, cover and weapon dimensions.
+export const MAP_SCALE = Math.SQRT2
+export const MAIN = { x0: -6*MAP_SCALE, x1: 6*MAP_SCALE, z0: -4.6*MAP_SCALE, z1: 4.4*MAP_SCALE }
+export const PATH = { x0: -1.4*MAP_SCALE, x1: 1.4*MAP_SCALE, z0: -8.6*MAP_SCALE, z1: MAIN.z0 }
 function courtyard(id, extra = [], pools = []) {
   // 外緣岩石由美術以固定種子擺放；這裡重現同一串亂數取得落點（test 會與 kit.environment 的紀錄核對）。
   let seed = 735
@@ -101,8 +105,7 @@ function courtyard(id, extra = [], pools = []) {
     const w = 0.63 + random(); random(); random(); random()
     rocks.push({ x, z, w })
   }
-  const main = { x0: -6.0, x1: 6.0, z0: -4.6, z1: 4.4 } // 庭院可走範圍（岩石圈以內）
-  const path = { x0: -1.4, x1: 1.4, z0: -8.6, z1: -4.6 } // 穿過鳥居的北面木道
+  const main = MAIN, path = PATH
   const obstacles = []
   for (const [x, z] of LANTERNS) obstacles.push({ tag: 'lantern', box: true, x, z, hx: 0.405, hz: 0.405 })
   for (const s of [-1, 1]) obstacles.push({ tag: 'gate', x: 1.84 * s, z: -4.72, r: 0.25 })
@@ -110,6 +113,9 @@ function courtyard(id, extra = [], pools = []) {
     obstacles.push({ tag: 'tree', x: x + 0.05 * k, z, r: 0.3 * k })
   for (const k of rocks) obstacles.push({ tag: 'rock', x: k.x, z: k.z, r: 0.42 * (k.w + 0.85) })
   for (const [x, z, r, tag = 'bamboo'] of extra) obstacles.push({ tag, x, z, r })
+  for (const o of obstacles) if (['gate','tree','rock'].includes(o.tag)) {
+    o.x *= MAP_SCALE; o.z *= MAP_SCALE
+  }
   // 只留會碰到可走範圍的障礙
   const near = (o) => {
     const r = (o.box ? hypot(o.hx, o.hz) : o.r) + 0.9
@@ -209,7 +215,7 @@ function pointBlocked(x, z, pad) {
 const inArea = (x, z, r) => { const p = { x, z }; return !clampArea(p, r) }
 
 // ---------- 尋路：依敵人半徑各建一張格網，A* 加視線拉直 ----------
-const CELL = 0.25, GX0 = -6.5, GZ0 = -9, GW = 52, GH = 56
+const CELL = 0.25, GX0 = Math.floor(MAIN.x0), GZ0 = Math.floor(PATH.z0), GW = Math.ceil((MAIN.x1-GX0)/CELL), GH = Math.ceil((MAIN.z1-GZ0)/CELL)
 const navs = new Map()
 export function getNav(radius) {
   const key = WORLD.id * 1000 + round(radius * 20)
@@ -370,7 +376,7 @@ export const REALM3 = {
 }
 export const REALMS = [REALM1, REALM2, REALM3]
 // 掀浪把場地沿東西向分成四道，各寬 3 公尺
-const LANES = 4, LANE_W = 3, LANE_X0 = -6
+const LANES = 4, LANE_W = (MAIN.x1-MAIN.x0)/LANES, LANE_X0 = MAIN.x0
 const laneOf = (x) => clamp(floor((x - LANE_X0) / LANE_W), 0, LANES - 1)
 
 // ---------- 升級 ----------
@@ -541,6 +547,7 @@ export class EmberSim {
       const def = ENEMY[type], [sx, sz, jx, jz] = SPAWN[gate]
       const k = (count[gate] = (count[gate] || 0) + 1)
       const p = { x: sx + (this.rand() * 2 - 1) * jx, z: sz + (this.rand() * 2 - 1) * jz - (gate === 'N' ? (k - 1) * 0.5 : 0) }
+      p.x *= MAP_SCALE; p.z *= MAP_SCALE
       resolve(p, def.r)
       this.enemies.push(this.makeEnemy(type, p.x, p.z, atan2(-p.x, 1 - p.z)))
     }
@@ -1375,7 +1382,7 @@ export class EmberSim {
         this.hazards.push({ id: this.nextId++, kind: 'line', owner: e.id, x: e.x, z: e.z, yaw: e.yaw, len: s.len, w: 1.3, t: 0, dur: s.dur })
       } else if (s.kind === 'surge') {
         // 掀浪：各道依 cols 的順序先後亮起預兆，預兆填滿時整道拍下（由 updateHazards 結算）
-        s.cols.forEach((c, i) => this.hazards.push({ id: this.nextId++, kind: 'line', owner: 0, x: LANE_X0 + LANE_W * (c + 0.5), z: -8.6, yaw: 0, len: 13, w: LANE_W, t: -s.gap * i, dur: s.lead, dmg: s.dmg }))
+        s.cols.forEach((c, i) => this.hazards.push({ id: this.nextId++, kind: 'line', owner: 0, x: LANE_X0 + LANE_W * (c + 0.5), z: PATH.z0, yaw: 0, len: MAIN.z1-PATH.z0, w: LANE_W, t: -s.gap * i, dur: s.lead, dmg: s.dmg }))
         this.emit({ k: 'surgeStart', id: e.id })
       } else if (s.kind === 'spit') {
         this.hazards.push({ id: this.nextId++, kind: 'circle', owner: e.id, x: e.x, z: e.z, r: 1.1, t: 0, dur: s.dur })

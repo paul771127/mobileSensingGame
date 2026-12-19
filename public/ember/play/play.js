@@ -6,9 +6,12 @@ import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
 // 《燼之旅》遊玩入口：渲染、輸入、介面與連線。玩法規則全在 sim.js，這裡只把狀態畫出來。
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
-import { EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
+import { MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
 import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, priceOf, unlockJob, carry } from './meta.js'
-import { standCourt, isStandIn, makeStandIn, drawStandIn, disposeStandIn ,makeZone,drawZone,disposeZone,makeThrown,drawThrown} from './stand-in.js'
+import {impact} from './realm-fx.js'
+import {realmCourt} from './realms.js'
+import {hasCast,actor,poseActor,releaseActor} from './realm-cast.js'
+import {makeZone,drawZone,disposeZone,makeThrown,drawThrown} from './stand-in.js'
 
 const { T, V } = kit
 const { PI, sin, cos, min, max, abs, hypot } = Math
@@ -41,13 +44,14 @@ function resize() {
 addEventListener('resize', resize)
 resize()
 const {sun,hemi,rim}=kit.lightRig(scene)
-// 場景依「境」選模組：夕楓城用 Codex 的六景（每小關一景），其餘各境在正式美術完成前用 stand-in.js 的暫代場景
+Object.assign(sun.shadow.camera,{left:-13,right:13,top:13,bottom:-13})
+sun.shadow.camera.updateProjectionMatrix()
 let env
 function setCourt(realm, stage){
- const key = realm === 0 ? stage : 'realm' + realm
+ const key = realm === 0 ? stage : realm+'-'+stage
  if(env?.index===key)return
  env?.dispose()
- env = realm === 0 ? court(scene, stage) : standCourt(scene, realm)
+ env = realm === 0 ? court(scene, stage) : realmCourt(scene, realm, stage)
  scene.background=new T.Color(env.sky)
  scene.fog=new T.FogExp2(env.sky,realm === 0 ? .022 : .028)
  sun.color.set(env.sunColor)
@@ -79,14 +83,14 @@ function heroView(p) {
 function dropHero(v) { disposeFx(v.trail.o);disposeFx(v.status); kit.disposeHero(v.hero); v.ring.material.dispose(); v.ring.removeFromParent() }
 const fallen=[],arcs=[]
 const P2_NAME = { saint: '落楓亂舞', tengu: '竹嵐', dragon: '怒潮' }
-// 敵人模型依種類選模組：夕楓城的五種用 maple-cast.js，其餘用 stand-in.js 的暫代模型
+// 混合波次依敵種選取模型。
 function foeView(e){
  let v=foes.get(e.id)
  if(v&&v.type!==e.type){dropFoe(v);v=null}
- if(!v){v=isStandIn(e.type)?makeStandIn(scene,e,ENEMY[e.type]):makeFoe(scene,e,ENEMY[e.type]);foes.set(e.id,v)}
+ if(!v){v=hasCast(e.type)?actor(scene,e,ENEMY[e.type]):makeFoe(scene,e,ENEMY[e.type]);foes.set(e.id,v)}
  return v
 }
-function dropFoe(v){v.standIn?disposeStandIn(v):disposeFoe(v)}
+function dropFoe(v){v.realm?releaseActor(v):disposeFoe(v)}
 // ---------- 特效 ----------
 const sparks = Array.from({ length: 10 }, () => { const g = kit.sparkBurst(scene); g.visible = false; return { g, t: 9 } })
 let sparkAt = 0
@@ -128,7 +132,7 @@ function decalView(h) {
   const g = new T.Group(), base = new T.Mesh(geo, dangerMat()), fill = new T.Mesh(geo, dangerMat())
   fill.material.opacity = 0.42; fill.position.y = 0.004
   g.add(base, fill); g.position.y = 0.03; scene.add(g)
-  v = { g, fill, geo, mark:warning(g,h) }
+  v = { g, fill, geo, mark:warning(g,h,state.realmIndex) }
   decals.set(h.id, v)
   return v
 }
@@ -397,11 +401,10 @@ function onState() {
       else { const v = foes.get(e.id); if (v) v.react = 1 }
     } else if(e.k==='die'){
       const v=foes.get(e.id)
-      if(v&&v.standIn){puff(e.x,e.z,e.type==='sprout'||e.type==='tengu'?0x9fd06a:e.type==='ninja'?0x8a66b8:0x8fdcff,ENEMY[e.type].boss?40:12);dropFoe(v);foes.delete(e.id)} // 暫代模型沒有倒下演出
-      else if(v){foes.delete(e.id);fallen.push({v,et:0})}
+      if(v){foes.delete(e.id);fallen.push({v,et:0})}
     }
     else if (e.k === 'slam') { shock(e.x, e.z, e.r, e.foe ? 0xff5a3c : 0xfff7bb); if(!e.foe){shake=max(shake,.12);shock(e.x,e.z,e.r*.71,0xffbc42);puff(e.x,e.z,0xffac28,14,.16)} }
-    else if (e.k === 'slash') { arcs.push(arcEffect(scene,e)); const v = foes.get(e.id); if(v){v.after=.35;if(v.standIn&&!v.boss)v.spin=1} }
+    else if (e.k === 'slash') { arcs.push(arcEffect(scene,e)); const v = foes.get(e.id); if(v){v.after=.35;} }
     else if (e.k === 'burst') { shock(e.x,e.z,1.1,0x84ffff);puff(e.x,e.z,0x70faff,14,.75); spark(e.x, 1, e.z, 1.2) }
     else if (e.k === 'block') { spark(e.x, 0.9, e.z, 0.6); floatText(e.x, 1.5, e.z, '擋下', '#cfd8dc', 0.8) }
     else if (e.k === 'bonk') { spark(e.x, 1, e.z, 1.3); floatText(e.x, 1.9, e.z, '暈眩', '#ffe28a'); shake = max(shake, 0.1) }
@@ -415,10 +418,10 @@ function onState() {
     else if (e.k === 'bloom') { puff(e.x, e.z, 0xff9ac4, 8, 0.3); floatText(e.x, 1.6, e.z, '春芽', '#ffb7d5', 0.95) }
     else if (e.k === 'revive') floatText(e.x, 2.1, e.z, '重新站起', '#7fe07a', 1.1)
     else if (e.k === 'roar') { shock(e.x, e.z, 3.6, 0xff5a3c); shake = max(shake, 0.3) }
-    else if (e.k === 'cut') { const v = foes.get(e.id); if (v && v.standIn && !v.boss) v.spin = 1; spark(e.x + sin(e.yaw) * 1.6, 1, e.z + cos(e.yaw) * 1.6, 1.4) }
+    else if (e.k === 'cut') { arcs.push(impact(scene,e,env.map?.obstacles||[])); const v = foes.get(e.id); if(v)v.after=.35; spark(e.x + sin(e.yaw) * 1.6, 1, e.z + cos(e.yaw) * 1.6, 1.4) }
     else if (e.k === 'level') { floatText(e.x, 2.4, e.z, `升級 Lv.${e.level}`, '#ffe28a', 1.25); shock(e.x, e.z, 1.2, 0xffe28a) }
     else if (e.k === 'ring') { shock(e.x, e.z, 1.0, 0x8fdcff); puff(e.x, e.z, 0x8fdcff, 8, 0.4) }
-    else if (e.k === 'surge') { for (let i = 0; i < 9; i++) puff(e.x + (Math.random() - 0.5) * e.w, -4.2 + i, 0x8fdcff, 4, 0.3); shake = max(shake, 0.12) }
+    else if (e.k === 'surge') { arcs.push(impact(scene,e)); for (let i = 0; i < 18; i++) puff(e.x + (Math.random() - 0.5) * e.w, e.z+e.len*(i+.5)/18, 0x8fdcff, 4, 0.3); shake = max(shake, 0.12) }
     else if (e.k === 'phase') banner(e.type === 'dragon'
       ? '<h2><small>滄海龍王</small>怒潮</h2><p>龍王召來潮靈；之後兩岸會同時起浪，水圈也變成連吐兩圈</p>'
       : e.type === 'tengu'
@@ -578,6 +581,7 @@ function drawHero(v, p, dt, t, age) {
 }
 function drawWorld(dt, t) {
   setCourt(state.realmIndex, state.stage)
+  env.update?.(t)
   const age = mode === 'net' ? min(0.1, (performance.now() - stateAt) / 1000) : 0
   // 旅人
   const seen = new Set()
@@ -585,7 +589,7 @@ function drawWorld(dt, t) {
   for (const [id, v] of heroes) if (!seen.has(id)) { dropHero(v); heroes.delete(id) }
   // 敵人
   seen.clear()
-  for (const e of state.enemies) { seen.add(e.id); const v = foeView(e); v.standIn ? drawStandIn(v,e,dt,t,age) : drawFoe(v,e,dt,t,age) }
+  for (const e of state.enemies) { seen.add(e.id); const v = foeView(e); v.realm ? poseActor(v,e,dt,t,age) : drawFoe(v,e,dt,t,age) }
   for (const [id, v] of foes) if (!seen.has(id)) { dropFoe(v); foes.delete(id) }
   // 投射物
   seen.clear()
@@ -625,7 +629,8 @@ function drawWorld(dt, t) {
     }
     const p = min(1, h.p)
     const leaf=v.mark.userData.leaf
-    if(leaf){leaf.position.y=4.3*(1-p*p)+.2;leaf.rotation.y=p*6.28}
+    if(v.mark.userData.wave)v.mark.userData.wave.position.z=h.len*p
+    if(leaf){leaf.position.y=state.realmIndex===1?-.86+1.11*kit.ramp(p,.71,1):4.3*(1-p*p)+.2;leaf.rotation.y=p*6.28}
     v.mark.position.y=.012+.003*sin(t*13)
     v.fill.material.opacity=.31+.37*p
     if (h.kind === 'line') v.fill.scale.set(1, 1, max(0.001, p)); else v.fill.scale.setScalar(max(0.001, p))
@@ -647,24 +652,25 @@ function drawWorld(dt, t) {
     const big = state.enemies.find((e) => ENEMY[e.type].boss || ENEMY[e.type].elite)
     if (big) { cx += (big.x - cx) * 0.3; cz += (big.z - cz) * 0.3; spread = hypot(big.x - cx, big.z - cz) * 0.8 }
     for (const p of live) spread = max(spread, hypot(p.x - cx, p.z - cz))
-    camLook.x = damp(camLook.x, Math.max(-4.2, Math.min(4.2, cx)), 5, dt)
-    camLook.z = damp(camLook.z, Math.max(-6, Math.min(2.6, cz)) + 0.3, 5, dt)
-    camDist = damp(camDist, (13.4 + max(0, spread - 2.5) * 1.5) * max(1, 1.32 / camera.aspect), 4, dt)
+    camLook.x = damp(camLook.x, Math.max(-4.2*MAP_SCALE, Math.min(4.2*MAP_SCALE, cx)), 5, dt)
+    camLook.y=damp(camLook.y,big?1.59:.83,5,dt)
+    camLook.z = damp(camLook.z, Math.max(-6*MAP_SCALE, Math.min(2.6*MAP_SCALE, cz)) + 0.3, 5, dt)
+    camDist = damp(camDist, (15.1 + max(0, spread - 2.5) * 1.5) * max(1, 1.32 / camera.aspect), 4, dt)
   }
 }
 function drawFx(dt, t) {
   for(let i=arcs.length-1;i>=0;i--){
     const a=arcs[i];a.t+=dt
     const u=min(1,a.t/.245)
-    a.g.scale.setScalar(.78+.22*kit.smooth(u))
-    a.g.position.y=1.19-u*.47
+    if(!a.straight)a.g.scale.setScalar(.78+.22*kit.smooth(u))
+    a.g.position.y=a.wave?.38*sin(PI*u):1.19-u*.47
     for(const o of a.g.children)o.material.opacity=1-u*u
     if(u>=1){disposeFx(a.g);arcs.splice(i,1)}
   }
   for(let i=fallen.length-1;i>=0;i--){
     const f=fallen[i],v=f.v
     f.et+=dt
-    drawFoe(v,{...v.last,state:'dead',go:false,t:f.et},dt,t)
+    ;(v.realm?poseActor:drawFoe)(v,{...v.last,state:'dead',go:false,t:f.et},dt,t)
     if(f.et>=(v.boss?1.24:.58)){
       puff(v.x,v.z,v.boss?0xff5935:0xffbc4e,v.boss?31:9)
       dropFoe(v);fallen.splice(i,1)

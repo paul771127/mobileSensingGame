@@ -1,7 +1,7 @@
 // 《燼之旅》玩法模擬的回歸測試：移動、碰撞、攻擊時機、隔柱判定、尋路、種族被動、合作、升級、通關點數與商店、三境流程
 import assert from 'node:assert/strict';
 import * as meta from '../public/ember/play/meta.js';
-import { JOBS, RACES, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
+import { MAP_SCALE, JOBS, RACES, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
 import { botInput } from './ember-bot.mjs';
 
 const t0 = Date.now();
@@ -85,13 +85,13 @@ test('碰撞：直撞燈座會停下、腳步停止；斜推會貼邊滑行；�
 test('場邊與鳥居：走不出庭院；兩柱之間的木道可通行，柱子本身擋人', () => {
   const sim = sandbox(); const p = P(sim);
   put(p, 0, 0); sim.setInput('p0', { mx: 0, mz: -1 });
-  run(sim, 3);
+  run(sim, 4);
   assert.ok(p.z < -7.5, `應能穿過鳥居走上木道，實際 z=${p.z.toFixed(2)}`);
   near(p.z, WORLD.path.z0 + 0.28, 1e-3, '木道盡頭');
   put(p, 5, 0); sim.setInput('p0', { mx: 1, mz: 0 }); run(sim, 2);
   assert.ok(p.x <= WORLD.main.x1 - 0.28 + 1e-6, '東緣');
-  put(p, 1.84, -3.5); sim.setInput('p0', { mx: 0, mz: -1 }); run(sim, 2);
-  assert.ok(Math.hypot(p.x - 1.84, p.z + 4.72) >= 0.25 + 0.28 - 1e-6 && p.z > -4.6, '門柱擋人');
+  put(p, 1.84*MAP_SCALE, -3.5); sim.setInput('p0', { mx: 0, mz: -1 }); run(sim, 2);
+  assert.ok(Math.hypot(p.x - 1.84*MAP_SCALE, p.z + 4.72*MAP_SCALE) >= 0.25 + 0.28 - 1e-6 && p.z > WORLD.main.z0, '門柱擋人');
 });
 
 test('閃身：八方向位移一致，無輸入時向後快退，撞到燈座就停，冷卻中不能連閃', () => {
@@ -159,8 +159,8 @@ test('隔柱不傷人：燈座、門柱後的敵人打不到，繞過去就打�
     assert.ok(e.hp < e.maxHp, `職業 ${job} 在空地應命中`);
   }
   // 雙人分居門柱兩側：柱後的敵人不被劍掃到
-  const sim = sandbox({ job: 0 }); const p = P(sim); put(p, 2.45, -4.3, 0);
-  const e = foe(sim, 'imp', 1.3, -5.15, { stag: 9 });
+  const sim = sandbox({ job: 0 }); const p = P(sim); put(p, 3.0, -6.1, 0);
+  const e = foe(sim, 'imp', 1.66, -7.15, { stag: 9 });
   assert.ok(segmentBlocked(p.x, p.z, e.x, e.z), '測試站位確實被門柱擋住');
   p.yaw = Math.atan2(e.x - p.x, e.z - p.z); press(p, 'a'); run(sim, 1);
   assert.equal(e.hp, e.maxHp);
@@ -189,9 +189,9 @@ test('尋路：敵人繞過燈座追到玩家，途中不進入障礙；路徑�
   let reached = false;
   run(sim, 4, () => { put(p, -2, 1.0); assert.ok(!insideLantern(e, e.def.r - 0.02), '敵人不可穿過燈座'); if (Math.hypot(e.x - p.x, e.z - p.z) < 0.9) reached = true; });
   assert.ok(reached, '應繞過燈座到達玩家身邊');
-  const path = getNav(0.45).find(0, -7.5, 4, 3);
+  const path = getNav(0.45).find(0, -7.5*MAP_SCALE, 4, 3);
   assert.ok(path && path.length > 3);
-  assert.ok(path.some(([x, z]) => Math.abs(x) < 1.4 && z < -4.6 && z > -5.2), '路徑經過兩柱之間');
+  assert.ok(path.some(([x, z]) => Math.abs(x) < WORLD.path.x1 && z < WORLD.main.z0 && z > WORLD.main.z0-.7), '路徑經過兩柱之間');
   for (const [x, z] of path.slice(0, -1)) { const q = { x, z }; assert.equal(resolve(q, 0.44), 0, `路徑節點 (${x},${z}) 不應在障礙內`); }
   // 首領體型較大，也找得到路
   assert.ok(getNav(ENEMY.guard.r).find(0, -7.5, -4.8, 3.5));
@@ -644,13 +644,14 @@ test('潮靈的水圈：先鼓起再向外擴散；掃到才受傷且只算一�
   }
 });
 
+const laneUnit = (x) => Math.round(x/MAP_SCALE*10)/10;
 test('潮衛與滄海龍王：掀浪分四道依序拍下，站到拍過的那一道就沒事；龍王吐大水圈；半血兩岸同時起浪並召來潮靈', () => {
   { // 潮衛：目標那一道先、靠場中的隔壁一道後
     const sim = sandbox({ realm: 2 }); const p = P(sim); put(p, -4.5, 3.6);
     const e = foe(sim, 'tideGuard', 0, -3, { cd: 0, rainCd: 0 });
     sim.tick(); assert.equal(e.step.kind, 'surge');
     const lines = sim.hazards.filter((h) => h.kind === 'line' && h.dmg);
-    assert.deepEqual(lines.map((h) => h.x), [-4.5, -1.5]); assert.ok(lines[1].t < lines[0].t, '第二道較晚');
+    assert.deepEqual(lines.map((h) => laneUnit(h.x)), [-4.5, -1.5]); assert.ok(lines[1].t < lines[0].t, '第二道較晚');
     run(sim, 0.8); assert.equal(p.hp, p.maxHp, '預兆期間不受傷');
     run(sim, 0.3); assert.ok(p.hp < p.maxHp, '站在第一道會被拍到');
     const hp = p.hp; p.inv = 0; run(sim, 0.8); assert.equal(p.hp, hp, '留在已拍過的那一道就安全');
@@ -665,10 +666,10 @@ test('潮衛與滄海龍王：掀浪分四道依序拍下，站到拍過的那�
     const e = foe(sim, 'dragon', 0, -3, { cd: 0, rainCd: 0 });
     sim.tick(); const lines = sim.hazards.filter((h) => h.kind === 'line' && h.dmg).sort((x, y) => y.t - x.t);
     assert.equal(lines.length, 4); const xs = lines.map((h) => h.x);
-    assert.ok(String(xs) === '-4.5,-1.5,1.5,4.5' || String(xs) === '4.5,1.5,-1.5,-4.5', `依序掃過：${xs}`);
-    assert.ok(lines.every((h) => h.z === -8.6 && h.len === 13), '連北面木道也蓋到');
+    assert.ok(String(xs.map(laneUnit)) === '-4.5,-1.5,1.5,4.5' || String(xs.map(laneUnit)) === '4.5,1.5,-1.5,-4.5', `依序掃過：${xs}`);
+    assert.ok(lines.every((h) => h.z === WORLD.path.z0 && h.len === WORLD.main.z1-WORLD.path.z0), '連北面木道也蓋到');
     const fired = []; for (let i = 0; i < 200; i++) { sim.tick(); for (const ev of sim.events) if (ev.k === 'surge') fired.push(ev.x); sim.events.length = 0; }
-    assert.deepEqual(fired, xs, '拍下的順序與預兆相同');
+    assert.deepEqual(fired, xs.map(x=>Math.round(x*1000)/1000), '拍下的順序與預兆相同');
   }
   { // 龍王吐水圈
     const sim = sandbox({ realm: 2 }); const p = P(sim); put(p, 0, 3.6);
@@ -683,7 +684,7 @@ test('潮衛與滄海龍王：掀浪分四道依序拍下，站到拍過的那�
     run(sim, 1.2); e.rainCd = 0; e.cd = 0; sim.enemies = [e]; sim.hazards = [];
     for (let i = 0; i < 60 && !(e.step && e.step.kind === 'surge'); i++) sim.tick();
     const xs = sim.hazards.filter((h) => h.kind === 'line' && h.dmg).sort((x, y) => y.t - x.t).map((h) => h.x);
-    assert.ok(String(xs) === '-4.5,4.5,-1.5,1.5' || String(xs) === '-1.5,1.5,-4.5,4.5', `兩岸同時起浪：${xs}`);
+    assert.ok(String(xs.map(laneUnit)) === '-4.5,4.5,-1.5,1.5' || String(xs.map(laneUnit)) === '-1.5,1.5,-4.5,4.5', `兩岸同時起浪：${xs}`);
   }
 });
 

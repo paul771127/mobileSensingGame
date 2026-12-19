@@ -1,5 +1,5 @@
 import { cues } from './cues.js'
-import { createDirector } from './director.js'
+import { createDirector, trackFor } from './director.js'
 
 const levels = { music: 48, fx: 74, muted: false }
 const key = 'ember-audio-v1'
@@ -42,11 +42,14 @@ function load(id) {
     })
     .then((data) => ctx.decodeAudioData(data))
     .then((buf) => {
+      // Bound decoded PCM memory on phones. A playing source retains its own buffer.
       buffers.set(id, buf)
+      const songs = [...buffers.keys()].filter((k) => k !== 'cues')
+      if (songs.length > 2) buffers.delete(songs.find((k) => k !== wanted && k !== id))
       if (id === wanted) switchTrack()
     })
     .catch((error) => {
-      console.warn('夕楓城音訊載入失敗', id, error)
+      console.warn('旅途音訊載入失敗', id, error)
       failed = true
     })
     .finally(() => pending.delete(id))
@@ -130,7 +133,10 @@ function play(id, x = 0, strength = 1) {
   const now = ctx.currentTime,
     important = priorities.has(id)
   // Coalesce simultaneous splash damage and duplicate telegraphs without muting other weapons.
-  if (now - (recent.get(id) ?? -1) < (id === 'click' ? 0.038 : 0.069) || (!important && voices.size >= 14))
+  if (
+    now - (recent.get(id) ?? -1) < (id === 'click' ? 0.038 : 0.069) ||
+    (!important && voices.size >= 14)
+  )
     return
   recent.set(id, now)
   const [offset, duration] = cues[id]
@@ -152,7 +158,7 @@ function play(id, x = 0, strength = 1) {
 }
 const direct = createDirector(play, music)
 export function soundtrack(s) {
-  if (s?.realmIndex === 0 && s.stage === 4 && !levels.muted && !failed) load('saint')
+  if (s?.stage === 4 && !levels.muted && !failed) load(trackFor(s.realmIndex, true))
   direct(s)
 }
 export function installSound() {
@@ -163,7 +169,9 @@ export function installSound() {
   }
   const refresh = () => {
     mute.textContent = levels.muted ? '開啟聲音' : '全部靜音'
-    panel.querySelector('summary').setAttribute('aria-label', levels.muted ? '聲音設定，已靜音' : '聲音設定')
+    panel
+      .querySelector('summary')
+      .setAttribute('aria-label', levels.muted ? '聲音設定，已靜音' : '聲音設定')
     panel.classList.toggle('silent', levels.muted)
   }
   refresh()

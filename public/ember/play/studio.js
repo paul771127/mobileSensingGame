@@ -224,7 +224,7 @@ function render(t) {
     .copy(look)
     .addScaledVector(
       wide ? new V(-0.13, 0.64, 0.76) : new V(0.31, 0.256, 0.915),
-      (wide ? 17 : size) * Math.max(1, 1.29 / camera.aspect),
+      (wide ? 17 * Math.SQRT2 : size) * Math.max(1, 1.29 / camera.aspect),
     )
   camera.lookAt(look)
   renderer.render(scene, camera)

@@ -82,6 +82,7 @@
   background: linear-gradient(90deg, #cc2637, #ff6e37);
 }
 #boss {
+  top: 5vh;
   color: #fff3d3;
 }
 #boss div:after {
@@ -183,7 +184,7 @@
     display: none;
   }
   #boss {
-    top: 13%;
+    top: 7%;
   }
 }
 

@@ -13,9 +13,20 @@ export function disposeFx(g) {
     if (o.material?.transparent) o.material.dispose()
   })
 }
-export function warning(g, h) {
+export function warning(g, h, realm=0) {
   const mark = group(g, 0, 0.012, 0)
   if (h.kind === 'line') {
+    if(realm===2 && h.w>3){
+      const wave=group(mark)
+      mark.userData.wave=wave
+      for(let i=0;i<13;i++){
+        const x=h.w*((i+.5)/13-.5)
+        ball(wave,blue,x,.094,0,.24,.134+.065*sin(i*4),.156,rockGeo)
+        ball(wave,core,x,.216+.065*sin(i*4),.035,.19,.057,.096,rockGeo)
+      }
+    } else if(realm===1){
+      for(let i=1;i<h.len;i++)ball(mark,blue,sin(i*5)*h.w*.32,.022,i,.055,.032,.178,rockGeo).rotation.y=i*.75
+    }
     for (let s of [-1, 1]) {
       box(mark, pale, s * h.w * 0.5, 0, h.len / 2, 0.037, 0.009, h.len)
       for (let z = 0.9; z < h.len; z += 1.53)
@@ -33,7 +44,11 @@ export function warning(g, h) {
         box(edge, pale, 0, 0, h.r / 2, 0.034, 0.012, h.r)
       }
   }
-  if (h.kind === 'circle') {
+  if(h.kind==='circle'&&realm===1){
+    const shoot=group(mark)
+    for(let i=-1;i<=1;i++)cone(shoot,i?pale:core,i*.21,.39,0,0,.187,i?.86:1.29,6).rotation.z=-i*.23
+    mark.userData.leaf=shoot
+  }else if (h.kind === 'circle') {
     const leaf = group(mark)
     for (let i = -2; i <= 2; i++) {
       const p = mesh(leaf, diamond, i % 2 ? red : pale, sin(i * 0.683) * 0.213, cos(i * 0.683) * 0.225, 0)
