@@ -10,6 +10,7 @@ import {
   swingScale,
   swingContact,
   secondCut,
+  returnCut,
   traits,
   accents,
   jobs,
@@ -118,8 +119,8 @@ function showArt(job, u, root) {
   fx.rotation.y = root.rotation.y
   arcs.forEach((o, i) => {
     o.visible = false
-    if (job < 4) return
-    const bell = job === 5,
+    if (job < 4 || job === 8 || job === 11) return
+    const bell = job === 5 || job === 10,
       dual = job === 4,
       fan = job === 7
     if (dual && i === 2) return
@@ -135,9 +136,17 @@ function showArt(job, u, root) {
     o.position.set(
       0,
       bell ? 0.08 + i * 0.13 : 1.04,
-      dual ? 0.37 : bell ? 0 : fan ? age * 2 : 0.93 + 0.58 * age,
+      dual
+        ? 0.37
+        : job === 10
+          ? 2.62
+          : bell
+            ? 0
+            : fan
+              ? age * 2
+              : 0.93 + 0.58 * age,
     )
-    o.rotation.set(job === 6 ? 0 : PI / 2, 0, 0)
+    o.rotation.set(job === 6 || job === 9 ? 0 : PI / 2, 0, 0)
     const size = bell
       ? 0.36 + age * 3.5
       : dual
@@ -203,8 +212,15 @@ function pose(t) {
   const gait = speed + returning,
     cycle = phase + tau * ramp(dodge, 0.92, 1.9)
   poseHero(hero, { t, gait, cycle, swing, dodge })
-  const range = [1, 1.22, 1.86, 1.24, 0.93, 1.26, 0.79, 1.42][job]
-  const contact = job === 4 && swing > 0.55 ? secondCut : swingContact[job]
+  const range = [
+    1, 1.22, 1.86, 1.24, 0.93, 1.26, 0.79, 1.42, 1.94, 0.83, 1.61, 1.48,
+  ][job]
+  const contact =
+    job === 4 && swing > 0.55
+      ? secondCut
+      : job === 11 && swing > 0.78
+        ? returnCut
+        : swingContact[job]
   showArt(job, swing, root)
   if (job === 2) {
     const from = blade.localToWorld(new V(0, 1.167, 0))

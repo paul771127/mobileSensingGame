@@ -113,6 +113,10 @@ export const jobs = [
   '鳴鈴師',
   '拳鬥士',
   '御風使',
+  '機弩手',
+  '盾衛',
+  '煉金師',
+  '輪刃使',
 ]
 export const techniques = [
   '迴旋斬',
@@ -123,6 +127,10 @@ export const techniques = [
   '迴響鐘',
   '崩山拳',
   '回風扇',
+  '穿雲矢',
+  '日輪盾擊',
+  '星火瓶',
+  '弦月迴旋',
 ]
 export function buildHero(parent, race, job, look = {}) {
   const hair =
@@ -141,13 +149,13 @@ export function buildHero(parent, race, job, look = {}) {
     look.cloth ??
     [
       0x1264ac, 0x9f3625, 0x6536b9, 0x107768, 0x282253, 0x08867a, 0xbf2724,
-      0x39349d,
+      0x39349d, 0x206347, 0x204197, 0x72265b, 0x183149,
     ][job]
   const red =
     look.trim ??
     [
       0xdc2824, 0x174761, 0x15abac, 0xffb629, 0xe4296a, 0xffcf46, 0x283046,
-      0x54e4d0,
+      0x54e4d0, 0xff8d28, 0xf83332, 0x66edbb, 0xc62fb7,
     ][job]
   const root = group(parent),
     hip = group(root),
@@ -842,8 +850,12 @@ export function lightRig(scene) {
   return { sun, rim, hemi }
 }
 // 各職業揮擊的時間倍率與接觸點（以倍率正規化後的時間），取自畫廊 pose()。
-export const swingScale = [1, 1.23, 1.09, 0.78, 0.81, 1.16, 0.92, 1.04]
-export const swingContact = [0.457, 0.499, 0.671, 0.448, 0.34, 0.52, 0.46, 0.49]
+export const swingScale = [
+  1, 1.23, 1.09, 0.78, 0.81, 1.16, 0.92, 1.04, 0.88, 1.1, 1.16, 1.12,
+]
+export const swingContact = [
+  0.457, 0.499, 0.671, 0.448, 0.34, 0.52, 0.46, 0.49, 0.54, 0.55, 0.73, 0.53,
+]
 const up = new V(0, 1, 0),
   tmpQ = new T.Quaternion(),
   tmpV = new V()
@@ -1105,7 +1117,7 @@ export const traits = [
 ]
 export const accents = [
   0xffdb64, 0xff8846, 0x80eeff, 0xbbffe6, 0xff649a, 0xffdb53, 0xff7028,
-  0x5effdd,
+  0x5effdd, 0xc0ff62, 0xffcc44, 0x7bffac, 0x98efff,
 ]
 function adorn({
   race,
@@ -1323,7 +1335,8 @@ function adorn({
     ball(blade, gold, 0, 0, 0, 0.082)
     for (const { arm } of arms) cone(arm, blue, 0, -0.175, 0, 0.15, 0.23, 0.303)
   }
-  return { joints, ears, ribs, off, clapper }
+  const gear = job >= 8 ? createRelic(job, blade, body, arms, red, joint) : null
+  return { joints, ears, ribs, off, clapper, gear }
 }
 function poseDetails(hero, t, gait, cycle, tuck, prep, strike) {
   const { race, details, tail } = hero
@@ -1346,7 +1359,7 @@ function poseDetails(hero, t, gait, cycle, tuck, prep, strike) {
 
 export const secondCut = 0.608
 function techniqueMotion(job, u) {
-  const hit = swingContact[job]
+  const hit = releaseAt[job] ?? swingContact[job]
   const load = keys(u, [
     [0, 0],
     [hit - 0.154, 1],
@@ -1375,6 +1388,10 @@ function techniqueMotion(job, u) {
     0.35 * load - 0.36 * extend,
     -0.94 * load + 0.83 * extend,
     -0.88 * load + 1.15 * sweep,
+    0.41 * load + 0.47 * extend,
+    -0.58 * load + 0.72 * extend,
+    -0.96 * load + 0.84 * extend,
+    -1.08 * load + 1.25 * sweep,
   ][job - 4]
   const lean =
     job === 5 ? -0.24 * extend - 0.12 * load : job === 6 ? 0.14 * extend : 0
@@ -1419,6 +1436,22 @@ function poseTechnique(hero, m, gait, cycle, tuck, hurt) {
       bend = 1.87 + (main ? 0.15 * a - 1.79 * b : -1.06 * a + 0.16 * b)
       pitch = main ? -0.2 + 0.48 * a - 1.55 * b : -0.31 - 0.69 * a + 0.43 * b
       side = 0.38 + (main ? 0.28 * a - 0.31 * b : -0.22 * a + 0.24 * b)
+    } else if (job === 8) {
+      pitch -= main ? 0.87 * a + 0.99 * b : 0.51 * a + 0.46 * b
+      side -= main ? 0.25 * (a + b) : 0.55 * (a + b)
+      bend += main ? -0.37 * (a + b) : 0.47 * (a + b)
+    } else if (job === 9) {
+      pitch += main ? -0.32 * a - 1.13 * b : -0.91 * a + 0.43 * b
+      side += main ? -0.25 * (a + b) : 0.58 * b
+      bend += main ? 0.58 * a - 0.53 * b : 0.38 * a
+    } else if (job === 10) {
+      pitch += main ? -2.41 * a - 0.9 * b : -0.8 * a + 0.58 * b
+      side += main ? 0.35 * a - 0.22 * b : 0.56 * b
+      bend += main ? 0.49 * a - 0.45 * b : 0.32 * b
+    } else if (job === 11) {
+      pitch += main ? -0.28 * a - 1.06 * b : 0.48 * a - 0.73 * f
+      side += main ? 0.82 * a + 0.35 * f : 0.42 * b
+      bend += main ? -0.34 * a - 0.44 * b : 0.21 * f
     } else {
       pitch += main ? -1.47 * a - 0.88 * b : 0.39 * a - 0.61 * b
       side += main ? 0.52 * a + 0.32 * f : 0.79 * b
@@ -1481,5 +1514,196 @@ function poseTechnique(hero, m, gait, cycle, tuck, hurt) {
       [1.2, 0.74],
     ])
     details.ribs.forEach((rib, i) => (rib.rotation.z = (i - 5) * 0.234 * open))
+  } else if (job >= 8) poseRelic(hero, m, tuck)
+}
+
+// 畫廊飛行道具。實戰可隱藏 flight，讓模擬端決定投射物座標。
+export const releaseAt = { 8: 0.386, 10: 0.448, 11: 0.365 }
+export const returnCut = 0.862
+function createRelic(job, blade, body, arms, trim, joint) {
+  const held = joint(blade)
+  const flight = job === 9 ? null : joint(body.parent.parent)
+  const cable = []
+  function ring(p, r, width, color, z = 0) {
+    return mesh(p, new T.TorusGeometry(r, width, 8, 32), color, 0, 0, z)
   }
+  function vial(p) {
+    ball(p, 0x146459, 0, 0.164, 0, 0.202, 0.222, 0.202)
+    ball(p, 0x3df6a3, 0, 0.132, 0, 0.208, 0.164, 0.208)
+    cone(p, gold, 0, 0.285, 0, 0.163, 0.196, 0.054)
+    cone(p, ivory, 0, 0.369, 0, 0.079, 0.101, 0.154)
+    cone(p, gold, 0, 0.438, 0, 0.111, 0.11, 0.056)
+    cone(p, boot, 0, 0.495, 0, 0.089, 0.076, 0.085)
+    for (const s of [-1, 1])
+      ball(p, glow, 0.062, 0.18, s * 0.191, 0.033, 0.061, 0.025)
+  }
+  function disk(p) {
+    ring(p, 0.338, 0.051, gold)
+    ring(p, 0.286, 0.032, navy)
+    for (let i = 0; i < 4; i++) {
+      const petal = group(p)
+      petal.rotation.z = (i * PI) / 2
+      lock(
+        petal,
+        0x78eaf8,
+        [0.176, 0.321, 0],
+        [-0.14, 0.503, 0],
+        [-0.442, 0.23, 0],
+        0.088,
+      ).scale.z = 0.46
+      ball(petal, trim, 0.163, 0.306, 0, 0.064)
+    }
+  }
+  function dart(p) {
+    cone(p, ivory, 0, 0, 0, 0.023, 0.023, 0.74)
+    cone(p, 0xa8ff54, 0, 0.412, 0, 0, 0.109, 0.232, 4)
+    box(p, trim, 0, -0.29, 0, 0.147, 0.197, 0.029, 0.011)
+  }
+  if (job === 8) {
+    box(blade, boot, 0, 0.233, 0, 0.14, 0.991, 0.133, 0.04)
+    box(blade, gold, 0, 0.422, 0, 0.188, 0.184, 0.16, 0.028)
+    for (const s of [-1, 1]) {
+      lock(
+        blade,
+        0x12ae85,
+        [0, 0.477, 0],
+        [s * 0.436, 0.594, 0],
+        [s * 0.629, 0.177, 0],
+        0.084,
+      )
+      ball(blade, gold, s * 0.62, 0.19, 0, 0.069)
+      cable.push(joint(blade, s * 0.62, 0.19, 0))
+      cone(cable.at(-1), ivory, 0, 0.5, 0, 0.011, 0.011, 1, 6)
+    }
+    const stock = group(body, 0.23, 0.32, -0.24)
+    stock.rotation.z = -0.53
+    cone(stock, boot, 0, 0, 0, 0.131, 0.114, 0.68)
+    cone(stock, gold, 0, 0.308, 0, 0.141, 0.141, 0.064)
+    for (let i = -1; i <= 1; i++)
+      box(
+        stock,
+        trim,
+        i * 0.077,
+        0.444,
+        0,
+        0.052,
+        0.245 + 0.098 * (i === 0),
+        0.073,
+      )
+    dart(held)
+    dart(flight)
+  } else if (job === 9) {
+    ball(held, navy, 0, 0, 0.103, 0.535, 0.59, 0.139)
+    ring(held, 0.51, 0.051, gold, 0.133).scale.y = 1.09
+    ring(held, 0.304, 0.022, gold, 0.224)
+    for (let i = 0; i < 8; i++) {
+      const spoke = group(held)
+      spoke.rotation.z = (i * PI) / 4
+      cone(spoke, ivory, 0, 0.341, 0.211, 0, 0.081, 0.225, 4)
+    }
+    ball(held, gold, 0, 0, 0.24, 0.218, 0.218, 0.085)
+    ball(held, trim, 0, 0, 0.29, 0.138, 0.138, 0.072)
+    for (const { arm } of arms) {
+      ball(arm, navy, 0, -0.049, 0, 0.192, 0.181, 0.2)
+      cone(arm, gold, 0, -0.133, 0, 0.188, 0.197, 0.061)
+    }
+  } else if (job === 10) {
+    vial(held)
+    vial(flight)
+    box(body, boot, 0, 0.212, -0.239, 0.584, 0.558, 0.324, 0.088)
+    for (const s of [-1, 1]) {
+      const flask = group(body, 0.314 * s, -0.073, 0.13)
+      flask.scale.setScalar(0.52)
+      vial(flask)
+    }
+    cone(body, ivory, 0, -0.093, 0, 0.329, 0.436, 0.31)
+  } else {
+    disk(held)
+    disk(flight)
+    held.position.y = 0.34
+    for (const { elbow } of arms)
+      cone(elbow, trim, 0, -0.13, 0, 0.126, 0.145, 0.153, 8)
+  }
+  return { held, flight, cable }
+}
+function poseRelic(hero, { u, load: a, extend: b, sweep: f }, tuck) {
+  const { job, blade, root } = hero
+  const { held, flight, cable } = hero.details.gear
+  if (job === 9) {
+    aim(
+      hero,
+      blade,
+      -0.41 + 0.43 * (a + b),
+      PI / 2 + 0.23 * a - 0.14 * b + 0.29 * tuck,
+    )
+    return
+  }
+  const start = releaseAt[job],
+    hit = swingContact[job]
+  const out = ramp(u, start, hit)
+  const thrown = u >= start
+  if (job === 8) {
+    aim(
+      hero,
+      blade,
+      -0.56 + 0.59 * (a + b),
+      -0.29 + 0.36 * (a + b) + 0.35 * tuck,
+      -0.31 + 0.31 * (a + b),
+    )
+    const pull =
+      0.34 -
+      0.38 * ramp(u, start - 0.022, start + 0.033) +
+      0.38 * ramp(u, 0.74, 1.06)
+    held.position.set(0, 0.44 - pull, -0.098)
+    cable.forEach((part, i) => {
+      part.rotation.z = (i ? 1 : -1) * Math.atan2(0.62, -pull)
+      part.scale.y = Math.hypot(0.62, pull)
+    })
+  } else if (job === 10)
+    aim(hero, blade, -0.42, 0.96 + 0.67 * a - 0.94 * b + 0.4 * tuck)
+  else
+    aim(
+      hero,
+      blade,
+      -0.26 - 1.12 * a + 1.23 * f,
+      1.36 - 1.29 * b + 0.34 * tuck,
+      0.44 + 0.87 * b,
+    )
+  const back = job === 11 ? ramp(u, returnCut, 1.024) : 0
+  const airborne = thrown && (job === 11 ? u < 1.024 : u < hit)
+  held.visible = !thrown || u >= (job === 11 ? 1.024 : 0.91)
+  held.scale.setScalar(
+    job === 11 || !thrown || u < 0.91
+      ? 1
+      : Math.max(0.001, ramp(u, 0.91, 1.102)),
+  )
+  flight.visible = airborne
+  if (!airborne) {
+    flight.position.set(0, 0, 0)
+    flight.rotation.set(0, 0, 0)
+    return
+  }
+  // Follow the moving grip through release, then converge on the gallery target.
+  held.getWorldPosition(flight.position)
+  root.worldToLocal(flight.position)
+  const distance = job === 8 ? 3.16 : job === 10 ? 2.62 : 2.42
+  const path = (u - start) / (hit - start)
+  const progress = job === 8 ? path : out
+  const w = progress * (1 - back)
+  flight.position.lerp(tmpV.set(0, job === 10 ? 0.13 : 1.04, distance), w)
+  if (job === 10) flight.position.y += 4 * path * (1 - path) * 1.08
+  if (job === 11) {
+    const arc = ramp(u, hit, returnCut)
+    flight.position.z += 1.14 * sin(PI * arc)
+    flight.position.x += 0.49 * sin(tau * arc) - 0.38 * sin(PI * back)
+  }
+  held.getWorldQuaternion(flight.quaternion).normalize()
+  flight.quaternion.premultiply(root.getWorldQuaternion(tmpQ).invert())
+  if (job === 8)
+    flight.quaternion.slerp(
+      tmpQ.setFromAxisAngle(axisX, PI / 2),
+      ramp(path, 0, 0.47),
+    )
+  if (job === 10) flight.rotateX(tau * path)
+  if (job === 11) flight.rotateZ((4 * tau * (u - start)) / (1.024 - start))
 }
