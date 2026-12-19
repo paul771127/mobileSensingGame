@@ -517,8 +517,8 @@ function onState() {
 // 強化選擇面板：本機模式列出每位要選的旅人，連線模式只列自己；內容變了才重畫
 function pickCard(p,o,i) {
   const choice=o.choice
-  const title=choice?.name || o.name
-  const mark=choice ? ['sun','tech','star'][i] : o.key
+  const title=choice ? `${{path:'流派',mastery:'專精',gift:'奇遇'}[choice.kind]}　${choice.name}` : o.name
+  const mark=choice ? {path:'sun',mastery:'tech',gift:'star'}[choice.kind] : o.key
   const dots='●'.repeat(o.n)+'○'.repeat(o.max-o.n)
   const bonus=choice ? `<small>${emblem(o.key)} 同時獲得 ${esc(o.name)}　${esc(o.desc)}</small>` : ''
   const future=choice?.next ? `<span class="future">精修後　${esc(choice.next)}</span>` : ''
@@ -528,13 +528,9 @@ function pickCard(p,o,i) {
 }
 function pathLine(p) {
   const names=buildNames(p)
-  const stage=p.pick.opts[0].choice?.kind
-  const label={path:'選定流派',mastery:'選定專精',gift:'選定奇遇'}[stage]
   const journey=names.length ? `<strong>${names.join('　›　')}</strong>` : ''
-  const count=Object.values(p.up).reduce((sum,n)=>sum+n,0)+1
-  const next=[3,5,8,12].find(n=>n>count)
-  const hint=next ? `第 ${next} 次強化選${next===3?'專精':'奇遇'}` : ''
-  const tip=stage ? `<span>${label}　選一項，另外兩項本趟不再出現</span>` : hint
+  // 流派、專精、奇遇都是隨機附在卡上的，沒有固定第幾次出現
+  const tip=p.pick.opts.some(o=>o.choice) ? '<span>流派、專精與奇遇隨機出現；這次沒選，之後還可能再遇到</span>' : ''
   return `<div class="pathLine">${journey}${tip}</div>`
 }
 function updatePicks() {
@@ -563,7 +559,7 @@ function updateHud(now) {
     hudKey = key
     $('cards').innerHTML = state.players.map((p) => {const [race,job,tech,trait]=icons(p);return `<div class="card" id="card-${p.id}" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
       <h3><span>${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
-      ${p.build?.path!=null ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
+      ${buildNames(p).length ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
       <p>${tech}${TECHNIQUES[p.job]}　${p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}</p>
       <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div>
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')

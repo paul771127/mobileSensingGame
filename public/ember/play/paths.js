@@ -81,50 +81,42 @@ export const MASTERY = {
 export const newBuild = () => ({ path: null, mastery: null, gifts: [], passed: [] })
 export function buildNames(p) {
   const b = p.build
-  if (b?.path == null) return []
+  if (!b) return []
   return [
-    PATHS[p.job][b.path][0],
+    ...(b.path != null ? [PATHS[p.job][b.path][0]] : []),
     ...(b.mastery ? [MASTERY[b.mastery][0]] : []),
     ...b.gifts.map((key) => GIFTS[key][0]),
   ]
 }
 
-// One of three mutually exclusive abilities comes with each milestone's normal stat.
+// 特殊卡（流派、專精、奇遇）全憑隨機：每次強化的每張卡各有 SPECIAL_CHANCE 的機率附帶一張，
+// 沒有「第幾次一定出現什麼」的排程，也不保證出現；沒選的之後還可能再抽到。
+// 仍然成立的限制：流派一趟只能有一條、專精一個、奇遇最多 MAX_GIFTS 個；精修要先有流派才會出現。
+export const SPECIAL_CHANCE = 0.4
+export const MAX_GIFTS = 3
+export function specialPool(p) {
+  const b = p.build, pool = []
+  if (b.path == null) PATHS[p.job].forEach(([name, desc, next], id) => pool.push({ kind: 'path', id, name, desc, next }))
+  if (!b.mastery) for (const [id, [name, desc]] of Object.entries(MASTERY)) {
+    if (id !== 'deep') pool.push({ kind: 'mastery', id, name, desc })
+    else if (b.path != null) { const path = PATHS[p.job][b.path]; pool.push({ kind: 'mastery', id, name: path[0] + '・精修', desc: path[2] }) }
+  }
+  if (b.gifts.length < MAX_GIFTS) for (const [id, [name, desc]] of Object.entries(GIFTS)) {
+    if (!b.gifts.includes(id)) pool.push({ kind: 'gift', id, name, desc })
+  }
+  return pool
+}
 export function attachChoices(p, opts, rand) {
-  if (opts.length !== 3) return
-  const n = Object.values(p.up).reduce((sum, v) => sum + v, 0) + 1
-  const b = p.build
-  if (n === 1) {
-    opts.forEach((o, i) => {
-      const [name, desc, next] = PATHS[p.job][i]
-      o.choice = { kind: 'path', id: i, name, desc, next }
-    })
-  } else if (n === 3 && b.path != null) {
-    const path = PATHS[p.job][b.path]
-    Object.entries(MASTERY).forEach(([id, [name, desc]], i) => {
-      opts[i].choice = {
-        kind: 'mastery',
-        id,
-        name: id === 'deep' ? path[0] + '・精修' : name,
-        desc: desc || path[2],
-      }
-    })
-  } else if ([5, 8, 12].includes(n)) {
-    const keys = Object.keys(GIFTS).filter((k) => !b.passed.includes(k) && !b.gifts.includes(k))
-    if (keys.length < 3) return
-    for (const o of opts) {
-      const [id] = keys.splice(Math.floor(rand() * keys.length), 1)
-      const [name, desc] = GIFTS[id]
-      o.choice = { kind: 'gift', id, name, desc }
-    }
+  const pool = specialPool(p)
+  for (const o of opts) {
+    if (!pool.length || rand() >= SPECIAL_CHANCE) continue
+    o.choice = pool.splice(Math.floor(rand() * pool.length), 1)[0]
   }
 }
 export function applyChoice(p, opts, choice) {
   if (!choice) return
-  if (choice.kind === 'gift') {
-    p.build.gifts.push(choice.id)
-    for (const o of opts) if (o.choice.id !== choice.id) p.build.passed.push(o.choice.id)
-  } else p.build[choice.kind] = choice.id
+  if (choice.kind === 'gift') { if (!p.build.gifts.includes(choice.id) && p.build.gifts.length < MAX_GIFTS) p.build.gifts.push(choice.id) }
+  else if (p.build[choice.kind] == null) p.build[choice.kind] = choice.id
 }
 
 // Replace bonuses that would be lost when a path removes part of a skill.

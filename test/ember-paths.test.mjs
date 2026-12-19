@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EmberSim, JOB, TICK, xpNeed } from '../public/ember/play/sim.js'
-import { PATHS, buildNames } from '../public/ember/play/paths.js'
+import { PATHS, buildNames, attachChoices, specialPool, MAX_GIFTS, SPECIAL_CHANCE } from '../public/ember/play/paths.js'
 import { emptyProfile, claimStage, cleanProfile, unlockJob } from '../public/ember/play/meta.js'
 
 function setup(job, path, deep = false, seed = 4) {
@@ -36,34 +36,46 @@ function setup(job, path, deep = false, seed = 4) {
 }
 
 // No new RNG roll or switch of path on retry / reconnect. Test every class and path.
-const rolls = new Set()
+const rolls = new Set(), firstSeen = []
 for (let j = 0; j < 12; j++)
   for (let path = 0; path < 3; path++) {
     const { sim, p } = setup(j, null, false, j * 3 + path + 1)
-    for (let n = 1; n <= 12; n++) {
+    // 特殊卡全隨機：沒有固定第幾次出現。每次都走「落敗 → 重試前選強化 → 回原關」，確認重試不換流派
+    let firstPath = 0
+    for (let n = 1; n <= 28; n++) {
       sim.gainXp(p, xpNeed(n))
       sim.phase = 'defeat'
       sim.retry()
-      const opts = p.pick.opts
+      const opts = p.pick.opts, had = structuredClone(p.build)
       assert.ok(opts.every((o) => o.desc && !o.desc.includes('undefined')))
-      const type = { 1: 'path', 3: 'mastery', 5: 'gift', 8: 'gift', 12: 'gift' }[n]
-      assert.ok(opts.every((o) => o.choice?.kind === type))
-      if (n === 1)
-        assert.deepEqual(
-          opts.map((o) => o.choice.name),
-          PATHS[j].map((row) => row[0]),
-        )
-      if (n === 3) assert.equal(opts[0].choice.desc, PATHS[j][path][2])
-      const i = n === 1 ? path : 0
+      const special = opts.filter((o) => o.choice).map((o) => o.choice)
+      assert.equal(new Set(special.map((c) => c.kind + c.id)).size, special.length, '同一次不會抽到重複的特殊卡')
+      for (const c of special) {
+        assert.ok(c.name && c.desc && !c.desc.includes('undefined'))
+        if (c.kind === 'path') { assert.equal(had.path, null, '已有流派就不再出現流派卡'); assert.equal(c.name, PATHS[j][c.id][0]) }
+        if (c.kind === 'mastery') { assert.equal(had.mastery, null); if (c.id === 'deep') { assert.notEqual(had.path, null, '精修要先有流派'); assert.equal(c.desc, PATHS[j][had.path][2]) } }
+        if (c.kind === 'gift') { assert.ok(had.gifts.length < MAX_GIFTS); assert.ok(!had.gifts.includes(c.id)) }
+      }
+      // 想走的那條流派出現就拿；否則有特殊卡就拿第一張，沒有就拿第一張基礎強化
+      let i = opts.findIndex((o) => o.choice?.kind === 'path' && o.choice.id === path)
+      if (i < 0) i = opts.findIndex((o) => o.choice && o.choice.kind !== 'path')
+      if (i < 0) i = opts.findIndex((o) => !o.choice)
+      if (i < 0) i = 0
+      const took = opts[i].choice
+      if (took?.kind === 'path' && !firstPath) firstPath = n
       sim.choose('a', i)
       assert.equal(sim.choose('a', i), false)
       sim.tick()
       assert.equal(sim.phase, 'intro')
-      assert.equal(p.build.path, path)
       assert.equal(sim.stage, 0)
+      // 選了才變；沒選的不會被鎖掉，已選的不會被改
+      if (had.path != null) assert.equal(p.build.path, had.path)
+      if (had.mastery) assert.equal(p.build.mastery, had.mastery)
+      assert.deepEqual(p.build.gifts.slice(0, had.gifts.length), had.gifts)
+      assert.ok(p.build.gifts.length <= MAX_GIFTS)
+      if (took?.kind === 'path') assert.equal(p.build.path, took.id)
     }
-    assert.equal(buildNames(p).length, 5)
-    assert.equal(new Set([...p.build.gifts, ...p.build.passed]).size, 9)
+    firstSeen.push(firstPath)
     rolls.add(p.build.gifts.join())
     const keep = sim.seat(p)
     sim.removePlayer('a')
@@ -84,6 +96,36 @@ for (let j = 0; j < 12; j++)
     })
   }
 assert.ok(rolls.size > 10)
+// 流派不是固定第幾次出現：不同旅途第一次拿到流派的時機不同，也不是每趟第一次強化就有
+assert.ok(new Set(firstSeen).size >= 4, '拿到流派的時機應該有變化：' + firstSeen.join())
+assert.ok(firstSeen.some((n) => n !== 1))
+assert.ok(firstSeen.filter((n) => n > 0).length >= 30, '二十八次強化內幾乎都遇得到想要的流派：' + firstSeen.join())
+// 每張卡各自擲骰：約四成附帶特殊卡；全空、一張、兩張、三張都會出現；三種特殊卡會混在同一次裡
+{
+  let seed = 7
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+  const counts = [0, 0, 0, 0], kinds = new Set(), mixed = new Set()
+  let total = 0
+  for (let i = 0; i < 4000; i++) {
+    const p = { job: i % 12, build: { path: i % 2 ? i % 3 : null, mastery: null, gifts: [], passed: [] } }
+    const opts = [{}, {}, {}]
+    attachChoices(p, opts, rand)
+    const got = opts.filter((o) => o.choice).map((o) => o.choice.kind)
+    counts[got.length]++; total += got.length
+    for (const k of got) kinds.add(k)
+    if (new Set(got).size > 1) mixed.add([...new Set(got)].sort().join('+'))
+  }
+  assert.ok(counts.every((n) => n > 100), counts.join())
+  assert.ok(Math.abs(total / 12000 - SPECIAL_CHANCE) < 0.03, '附帶機率 ' + total / 12000)
+  assert.deepEqual([...kinds].sort(), ['gift', 'mastery', 'path'])
+  assert.ok(mixed.size >= 3, [...mixed].join())
+  // 都拿滿之後就只剩基礎強化
+  const full = { job: 0, build: { path: 1, mastery: 'deep', gifts: ['haste', 'evade', 'thorn'], passed: [] } }
+  assert.equal(specialPool(full).length, 0)
+  const opts = [{}, {}, {}]; attachChoices(full, opts, () => 0); assert.ok(opts.every((o) => !o.choice))
+  // 不到三張卡（強化快升滿）也照樣擲骰
+  const two = [{}, {}]; attachChoices({ job: 3, build: { path: null, mastery: null, gifts: [], passed: [] } }, two, () => 0); assert.ok(two.every((o) => o.choice))
+}
 
 // Specific hit shapes, ranged patterns and support abilities.
 for (const path of [0, 1, 2]) {
@@ -175,9 +217,13 @@ for (const path of [0, 1, 2]) {
   sim.removePlayer('a')
   const back = sim.addPlayer('b', '', seat)
   assert.deepEqual(back.pick, original)
+  const card = original.opts[2].choice
   assert.ok(sim.choose('b', 2))
   sim.tick()
-  assert.equal(back.build.path, 2)
+  // 重連後選到的就是斷線前看到的那張卡
+  assert.equal(back.build.path, card?.kind === 'path' ? card.id : null)
+  assert.equal(back.build.mastery, card?.kind === 'mastery' ? card.id : null)
+  assert.deepEqual(back.build.gifts, card?.kind === 'gift' ? [card.id] : [])
 }
 // Ten fought defeats, repeated delivery and a reload between each attempt.
 {

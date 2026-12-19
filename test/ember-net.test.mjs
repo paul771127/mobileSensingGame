@@ -92,7 +92,8 @@ try {
     assert.equal(sim.phase, 'levelup'); assert.ok(p1.pick && !p2.pick);
     hub.handle(w2, { type: 'ember_cmd', cmd: 'pick', idx: 0 });
     assert.equal(p1.pend, 1, '別人不能替你選');
-    const key = p1.pick.opts[2].key;
+    const key = p1.pick.opts[2].key, card1 = p1.pick.opts[2].choice;
+    const sameBuild = (c, b) => assert.deepEqual([b.path, b.mastery, b.gifts], [c?.kind === 'path' ? c.id : null, c?.kind === 'mastery' ? c.id : null, c?.kind === 'gift' ? [c.id] : []]); // 卡上隨機附帶的流派、專精或奇遇
     hub.handle(w1, { type: 'ember_cmd', cmd: 'pick', idx: 2 });
     assert.equal(p1.up[key], 1); assert.equal(p1.pend, 0);
     sim.tick(); assert.equal(sim.stage, 1, '選完後前進');
@@ -100,7 +101,7 @@ try {
     const w3 = {};
     hub.handle(w3, { type: 'ember_join', room: w2.ember.room, name: '甲', cid: 'x1' });
     const back = sim.players.get(w3.ember.id);
-    assert.equal(back.build.path, 2, '重連保留選定流派');
+    sameBuild(card1, back.build); // 重連保留這趟選到的流派／專精／奇遇
     assert.equal(back.level, 2); assert.equal(back.up[key], 1, '重連保留等級與強化');
     assert.equal(sim.players.get(w2.ember.id).level, 1);
     // 商店物品：加入時帶入、各人各自生效；旅途中更新下一趟才算；通關時狀態附上旅途 ID 與點數
@@ -164,8 +165,9 @@ try {
       assert.equal(s2.phase, 'levelup'); assert.equal(s2.snapshot().pickFor, 'retry'); assert.ok(q3.pick && !q2.pick);
       hub.handle(u2, { type: 'ember_cmd', cmd: 'retry' }); assert.equal(s2.phase, 'levelup', '選強化期間再按重試沒有作用');
       hub.handle(u2, { type: 'ember_cmd', cmd: 'pick', idx: 0 }); assert.equal(q3.pend, 1);
+      const card3 = q3.pick.opts[1].choice;
       hub.handle(u3, { type: 'ember_cmd', cmd: 'pick', idx: 1 }); s2.tick();
-      assert.equal(q3.build.path, 1); assert.equal(q2.build.path, null);
+      sameBuild(card3, q3.build); sameBuild(null, q2.build);
       assert.equal(s2.phase, 'intro'); assert.equal(s2.stage, 2); assert.deepEqual([q3.race, q3.job, q3.level], [...who, 2]); assert.equal(q3.hp, q3.maxHp);
       hub.leave(u2); hub.leave(u3);
       console.log('✓ 連線房間：逐關獎勵各領一次、重連不重領；重試前先選強化再回原關');

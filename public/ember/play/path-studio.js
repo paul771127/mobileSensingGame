@@ -26,16 +26,16 @@ function draw() {
   }
   sim.gainXp(p, xpNeed(n))
   sim.startPicks('advance')
-  const kind = p.pick.opts[0].choice?.kind
-  const step = { path: '流派', mastery: '專精', gift: '奇遇' }[kind]
-  $('title').textContent = '第 ' + n + ' 次強化　' + (step || '基礎強化')
-  $('note').textContent = step
-    ? '選擇一項' + step + '，其餘兩項本趟不再出現。卡片底部的基礎強化一起生效。'
+  const kinds = { path: '流派', mastery: '專精', gift: '奇遇' }
+  const seen = [...new Set(p.pick.opts.filter((o) => o.choice).map((o) => kinds[o.choice.kind]))]
+  $('title').textContent = '第 ' + n + ' 次強化　' + (seen.join('、') || '基礎強化')
+  $('note').textContent = seen.length
+    ? '流派、專精與奇遇隨機附在卡上，卡片底部的基礎強化一起生效。這次沒選的之後還可能再出現。'
     : '選擇一項加成。未選的基礎強化之後仍可能出現。'
   p.pick.opts.forEach((o, i) => {
     const c = o.choice,
       button = document.createElement('button')
-    button.innerHTML = `<b>${emblem(o.key)}${c?.name || o.name}</b>${c?.desc || o.desc}${c?.next ? '<em>精修後　' + c.next + '</em>' : ''}${c ? '<small>同時獲得 ' + o.name + '　' + o.desc + '</small>' : ''}`
+    button.innerHTML = `<b>${emblem(o.key)}${c ? kinds[c.kind] + '　' + c.name : o.name}</b>${c?.desc || o.desc}${c?.next ? '<em>精修後　' + c.next + '</em>' : ''}${c ? '<small>同時獲得 ' + o.name + '　' + o.desc + '</small>' : ''}`
     button.onclick = () => {
       if (!sim.choose(p.id, i)) return
       const line = document.createElement('li')
