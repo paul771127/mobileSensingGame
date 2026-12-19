@@ -127,7 +127,10 @@ export function createDirector(play, music) {
           break
         case 'chime':
           play('bellRing', x)
-          if (e.heal) cue = 'restore'
+          if (e.protect) cue = 'parry'
+          break
+        case 'wild':
+          cue = e.cue
           break
         case 'buff':
           if (e.pickup) cue = 'pickup'

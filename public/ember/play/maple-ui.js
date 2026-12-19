@@ -182,7 +182,7 @@ const TECH_ICONS = [
   'wildfire',
   'returnCut',
 ]
-const TRAIT_ICONS = ['heal', 'homing', 'haste', 'shield', 'snow', 'tide', 'berry', 'sprout']
+const TRAIT_ICONS = ['shield', 'homing', 'haste', 'shield', 'snow', 'tide', 'berry', 'sprout']
 export function emblem(key) {
   if (seals[key]) {
     const [tint, shape, detail] = seals[key]

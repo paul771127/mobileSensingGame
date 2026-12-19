@@ -1,4 +1,8 @@
-import { PATHS, buildNames } from './paths.js'
+import { stylePose,styleFx } from './style-art.js'
+import { drawField } from './wild-art.js'
+import { labels } from './wild.js'
+const fieldViews=new Map()
+import { PATHS, buildNames, refined } from './paths.js'
 import {retrySummary, progressCard} from './rekindle.js'
 import {installSound, soundtrack, rewardSound} from './audio/mixer.js'
 import {emblem,icons,JOB_ICONS} from './maple-ui.js'
@@ -316,6 +320,7 @@ function leaveToMenu(text = '') {
   for(const a of arcs)disposeFx(a.g)
   for(const b of bursts)disposeFx(b.g)
   bursts.length=0
+  drawField(scene,fieldViews,[],0,0)
   arcs.length=0;floats.length=0
   for (const v of decals.values()) { disposeFx(v.g) } decals.clear()
   show('menu', true); show('lobby', false); show('end', false); show('levelup', false); show('shop', false); drawPoints(); drawDiff(); pickKey = ''
@@ -413,7 +418,7 @@ function rollCards() {
 // 每次收到新狀態（本機每格、連線每次廣播）處理一次性的事件
 const THROWN = new Set(['arrow', 'flask', 'glaive','frost'])
 const BUFF_TEXT = { // 飄字、地面圈顏色、字色
-  heal: ['回復', 0x84ff91, '#7fe07a'], ward: ['還魂符', 0xffe28a, '#ffe28a'], shield: ['護盾', 0x73ffff, '#7ce6ff'],
+  ward: ['還魂符', 0xffe28a, '#ffe28a'], shield: ['護盾', 0x73ffff, '#7ce6ff'],
   tide: ['潮息', 0x7fd8ff, '#8fdcff'], berry: ['藏果', 0xffb86a, '#ffc98a'], guard: ['格擋', 0xffe28a, '#ffe28a'],
 }
 // 逐關獎勵入帳：模擬端每次結算把累計值與序號放進快照，這裡憑旅途 ID 與序號領一次。
@@ -436,7 +441,12 @@ function onState() {
   soundtrack(state)
   const credited = creditStage()
   for (const e of state.events) {
-    const art=burst(scene,e.beam?clipBeam(e,env.map?.obstacles):e,state)
+    if(e.k==='wild'){
+      if(e.text)floatText(e.x,1.55,e.z,e.text,'#ffdf79',1.08)
+      if(e.r)shock(e.x,e.z,e.r,0xff5727)
+      puff(e.x,e.z,e.r?0xff5727:0xffbf5b,e.r?26:6,e.r?1.3:.26)
+    }
+    const art=e.k==='style'?styleFx(scene,e):burst(scene,e.beam?clipBeam(e,env.map?.obstacles):e,state)
     if(art)bursts.push(art)
     if(e.k==='split'){
       const real=foes.get(e.id),dest=state.enemies.find(a=>a.id===e.id)
@@ -478,8 +488,8 @@ function onState() {
       const head = e.boss ? '首領' : `小關 ${e.stage + 1}／${state.stages - 1}`
       banner(`<h2><small>第${'一二三四五六七八'[state.realmIndex]}境　${state.realm}　${head}</small>${esc(e.name)}</h2><p>${esc(state.hint)}</p>${e.stage === 0 && state.realmIndex === 0 ? rollCards() : ''}`, e.stage === 0 ? 4.2 : 3)
     } else if (e.k === 'clear') { const pts = e.points ? `<p><span class="award">${emblem('points')}餘燼點數 <b>+${e.points}</b></span>　持有 ${profile.points} 點</p>` : ''; banner(e.realmDone
-      ? `<h2><small>${esc(e.realm)}　通關</small>餘燼歸於平靜</h2><p>全員體力回滿，啟程前往下一境</p>${pts}`
-      : `<h2><small>小關完成</small>餘燼暫熄</h2><p>全員回復體力，倒下的旅人重新站起</p>${pts}`, 2.4) }
+      ? `<h2><small>${esc(e.realm)}　通關</small>餘燼歸於平靜</h2><p>啟程前往下一境</p>${pts}`
+      : `<h2><small>小關完成</small>餘燼暫熄</h2><p>打破木箱或陶瓶尋找補給，倒下的旅人重新站起</p>${pts}`, 2.4) }
   }
   if (state.phase !== phaseSeen) {
     phaseSeen = state.phase
@@ -517,8 +527,8 @@ function onState() {
 // 強化選擇面板：本機模式列出每位要選的旅人，連線模式只列自己；內容變了才重畫
 function pickCard(p,o,i) {
   const choice=o.choice
-  const title=choice ? `${{path:'流派',mastery:'專精',gift:'奇遇'}[choice.kind]}　${choice.name}` : o.name
-  const mark=choice ? {path:'sun',mastery:'tech',gift:'star'}[choice.kind] : o.key
+  const title=choice ? `${{refine:'進化',path:'流派',mastery:'專精',gift:'奇遇'}[choice.kind]}　${choice.name}` : o.name
+  const mark=choice ? {refine:'star',path:'sun',mastery:'tech',gift:'star'}[choice.kind] : o.key
   const dots='●'.repeat(o.n)+'○'.repeat(o.max-o.n)
   const bonus=choice ? `<small>${emblem(o.key)} 同時獲得 ${esc(o.name)}　${esc(o.desc)}</small>` : ''
   const future=choice?.next ? `<span class="future">精修後　${esc(choice.next)}</span>` : ''
@@ -530,7 +540,7 @@ function pathLine(p) {
   const names=buildNames(p)
   const journey=names.length ? `<strong>${names.join('　›　')}</strong>` : ''
   // 流派、專精、奇遇都是隨機附在卡上的，沒有固定第幾次出現
-  const tip=p.pick.opts.some(o=>o.choice) ? '<span>流派、專精與奇遇隨機出現；這次沒選，之後還可能再遇到</span>' : ''
+  const tip=p.pick.opts.some(o=>o.choice) ? '<span>流派依取得順序輪替出招，各派分開精修 ✦。錯過可能不再出現</span>' : ''
   return `<div class="pathLine">${journey}${tip}</div>`
 }
 function updatePicks() {
@@ -560,7 +570,7 @@ function updateHud(now) {
     $('cards').innerHTML = state.players.map((p) => {const [race,job,tech,trait]=icons(p);return `<div class="card" id="card-${p.id}" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
       <h3><span>${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
       ${buildNames(p).length ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
-      <p>${tech}${TECHNIQUES[p.job]}　${p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}</p>
+      <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}</p>
       <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div>
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : ''}"></i>`).join('')
@@ -595,9 +605,11 @@ function updateHud(now) {
     if (p.pend > 0 && state.phase !== 'levelup') tags.push('過關或重試可強化')
     if (p.shield > 0) tags.push(`護盾 ${p.shield}`)
     if (p.build?.mastery === 'rhythm' && p.combo % 3 === 2) tags.push('下一擊震波')
-    if (p.race === 0 && p.combo % 3 === 2) tags.push('下一擊回氣')
+    if(p.nextPath!=null)tags.unshift('下招 '+PATHS[p.job][p.nextPath][0]+(refined(p.build,p.nextPath)?'✦':''))
+    if(p.power)tags.push('傷害 +'+5*p.power+'%')
+    if (p.race === 0 && p.combo % 3 === 2) tags.push('下一擊護身')
     if (p.guard) tags.push('舉盾中'); else if (p.guarded) tags.push('盾擊加重')
-    if (p.job === 5 && p.chime === p.chimeEvery-1) tags.push(p.build.path===1?'下一響雷震':'下一響回復')
+    if (p.job === 5 && p.chime === p.chimeEvery-1) tags.push(p.nextPath===1?'下一響雷震':'下一響護盾')
     if (p.tide) tags.push('潮息就緒')
     if (p.berry) tags.push('藏果')
     if (p.bloom) tags.push('春芽')
@@ -643,6 +655,7 @@ function drawHero(v, p, dt, t, age) {
   hero.root.rotation.set(0,v.yaw,0)
   kit.poseHero(hero, { t, gait: min(1, p.gait) * (1 - v.down), cycle: p.step, swing, dodge, hurt: max(v.hurt, v.down * 0.6) })
   gesture(v,p,state,t,dt,dodge,swing)
+  stylePose(hero,p,swing)
   hero.root.position.y *= PLAYER_SCALE
   updateStatus(v.status,p,t)
   if (v.mix < 1) { v.mix = min(1, v.mix + dt / 0.1); kit.blendPose(hero, v.from, kit.smooth(v.mix)) }
@@ -656,6 +669,7 @@ function drawHero(v, p, dt, t, age) {
 function drawWorld(dt, t) {
   setCourt(state.realmIndex, state.stage)
   env.update?.(t)
+  drawField(scene,fieldViews,state.field||[],t,dt)
   const age = mode === 'net' ? min(0.1, (performance.now() - stateAt) / 1000) : 0
   // 旅人
   const seen = new Set()
@@ -787,6 +801,16 @@ function drawOverlay(dt) {
   if (!state) return
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'
   const unit = Math.max(11, innerWidth / 110)
+  for(const o of state.field||[]){
+    const chest=o.type==='chest'
+    if(!chest&&!labels[o.type])continue
+    const [x,y,ok]=project(o.x,chest?1.64:.94,o.z)
+    if(!ok)continue
+    const label=chest?'寶箱 '+o.hp+'/10　'+Math.ceil(o.life)+' 秒':labels[o.type]
+    ctx.font='bold '+(unit+1)+'px system-ui,sans-serif'
+    ctx.lineWidth=4;ctx.strokeStyle='#251427';ctx.fillStyle=chest&&o.life<5?'#ff8065':'#ffe597'
+    ctx.strokeText(label,x,y);ctx.fillText(label,x,y)
+  }
   // 敵人血條（受傷後才顯示；菁英與首領用上方大血條）
   for (const e of state.enemies) {
     const def = ENEMY[e.type]

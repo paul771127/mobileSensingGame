@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node test/check-syntax.mjs && node test/island-loop.test.mjs && node test/ember-sim.test.mjs && node test/ember-net.test.mjs && node test/maple-art.test.mjs && node test/ember-audio.test.mjs && node test/ember-travelers.test.mjs && node test/realms.test.mjs && node test/battle-art.test.mjs && node test/ember-paths.test.mjs"
+    "test": "node test/check-syntax.mjs && node test/island-loop.test.mjs && node test/ember-sim.test.mjs && node test/ember-net.test.mjs && node test/maple-art.test.mjs && node test/ember-audio.test.mjs && node test/ember-travelers.test.mjs && node test/realms.test.mjs && node test/battle-art.test.mjs && node test/ember-paths.test.mjs && node test/ember-wild.test.mjs"
   },
   "license": "MIT",
   "dependencies": {

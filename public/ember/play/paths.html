@@ -24,16 +24,27 @@ em,#trail { font-style:normal; color:#95eed7; line-height:1.6 }
 #trail { padding:1em 0; border-block:1px solid #ce94584a }
 li { margin-bottom:.6em; font-size:.93em; line-height:1.55 }
 @media(max-width:700px){ #cards{grid-template-columns:1fr;gap:.6em} #cards button{padding:.8em; gap:.3em} main{padding-top:1.5em} }
+#stage{background:radial-gradient(ellipse at center,#435465,#211c32 88%);border:1px solid #d8b56d66;border-radius:16px;overflow:hidden}
+#stage canvas{display:block;width:100%;aspect-ratio:3.45}
+#names{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;color:#ffdb92;font-weight:700;padding:.6em 0;background:#170f2099}
+#controls:not([hidden]){display:flex;align-items:center;gap:1em;margin:.6em 0;font-size:.9em}
+#controls input{min-width:0;flex:1;accent-color:#ffd681}
+#controls button{padding:.42em .7em}
+#controls [aria-pressed=true]{border-color:#f7c656;color:#f7c656}
 </style>
 <main>
   <header><h1>燼之旅 · 流派試選</h1>
     <nav><select aria-label="職業" id="job"></select><button id="reset">重新抽卡</button></nav>
   </header>
   <p>試選前十二次強化，體驗流派與專精的取捨。這裡固定使用人族，所有職業都能試選，不會改動遊戲存檔。</p>
+  <section id="stage" hidden><canvas id="moves"></canvas><div id="names"></div></section>
+  <div id="controls" hidden><button id="evolve" aria-pressed="false">✦ 精修預覽</button><input id="frame" type="range" min="0" max="1300" aria-label="招式進度"><button id="pause">暫停</button></div>
   <div id="trail"></div>
   <h2 id="title"></h2><p id="note"></p>
   <div id="cards"></div>
   <ol id="history"></ol>
 </main>
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+<script type="module" src="path-replay.js"></script>
 <script type="module" src="path-studio.js"></script>
 </html>

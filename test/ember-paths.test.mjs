@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EmberSim, JOB, TICK, xpNeed } from '../public/ember/play/sim.js'
-import { PATHS, buildNames, attachChoices, specialPool, MAX_GIFTS, SPECIAL_CHANCE } from '../public/ember/play/paths.js'
+import { PATHS, learned, buildNames, attachChoices, specialPool, MAX_GIFTS, SPECIAL_CHANCE } from '../public/ember/play/paths.js'
 import { emptyProfile, claimStage, cleanProfile, unlockJob } from '../public/ember/play/meta.js'
 
 function setup(job, path, deep = false, seed = 4) {
@@ -52,7 +52,8 @@ for (let j = 0; j < 12; j++)
       assert.equal(new Set(special.map((c) => c.kind + c.id)).size, special.length, '同一次不會抽到重複的特殊卡')
       for (const c of special) {
         assert.ok(c.name && c.desc && !c.desc.includes('undefined'))
-        if (c.kind === 'path') { assert.equal(had.path, null, '已有流派就不再出現流派卡'); assert.equal(c.name, PATHS[j][c.id][0]) }
+        if (c.kind === 'path') { assert.ok(!learned(had).includes(c.id)); assert.equal(c.name, PATHS[j][c.id][0]) }
+        if(c.kind==='refine'){assert.ok(learned(had).includes(c.id));assert.ok(!had.refined.includes(c.id));assert.equal(c.desc,PATHS[j][c.id][2])}
         if (c.kind === 'mastery') { assert.equal(had.mastery, null); if (c.id === 'deep') { assert.notEqual(had.path, null, '精修要先有流派'); assert.equal(c.desc, PATHS[j][had.path][2]) } }
         if (c.kind === 'gift') { assert.ok(had.gifts.length < MAX_GIFTS); assert.ok(!had.gifts.includes(c.id)) }
       }
@@ -73,7 +74,8 @@ for (let j = 0; j < 12; j++)
       if (had.mastery) assert.equal(p.build.mastery, had.mastery)
       assert.deepEqual(p.build.gifts.slice(0, had.gifts.length), had.gifts)
       assert.ok(p.build.gifts.length <= MAX_GIFTS)
-      if (took?.kind === 'path') assert.equal(p.build.path, took.id)
+      if (took?.kind === 'path') assert.equal(learned(p.build).at(-1), took.id)
+      if(took?.kind==='refine')assert.ok(p.build.refined.includes(took.id))
     }
     firstSeen.push(firstPath)
     rolls.add(p.build.gifts.join())
@@ -100,7 +102,7 @@ assert.ok(rolls.size > 10)
 assert.ok(new Set(firstSeen).size >= 4, '拿到流派的時機應該有變化：' + firstSeen.join())
 assert.ok(firstSeen.some((n) => n !== 1))
 assert.ok(firstSeen.filter((n) => n > 0).length >= 30, '二十八次強化內幾乎都遇得到想要的流派：' + firstSeen.join())
-// 每張卡各自擲骰：約四成附帶特殊卡；全空、一張、兩張、三張都會出現；三種特殊卡會混在同一次裡
+// 每張卡各自擲骰：約五成附帶特殊卡；全空、一張、兩張、三張都會出現；三種特殊卡會混在同一次裡
 {
   let seed = 7
   const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
@@ -117,10 +119,10 @@ assert.ok(firstSeen.filter((n) => n > 0).length >= 30, '二十八次強化內幾
   }
   assert.ok(counts.every((n) => n > 100), counts.join())
   assert.ok(Math.abs(total / 12000 - SPECIAL_CHANCE) < 0.03, '附帶機率 ' + total / 12000)
-  assert.deepEqual([...kinds].sort(), ['gift', 'mastery', 'path'])
+  assert.deepEqual([...kinds].sort(), ['gift', 'mastery', 'path','refine'])
   assert.ok(mixed.size >= 3, [...mixed].join())
   // 都拿滿之後就只剩基礎強化
-  const full = { job: 0, build: { path: 1, mastery: 'deep', gifts: ['haste', 'evade', 'thorn'], passed: [] } }
+  const full = { job: 0, build: { path: 1, extra:[0,2], refined:[0,1,2], mastery: 'rhythm', gifts: ['haste', 'evade', 'thorn'], passed: [] } }
   assert.equal(specialPool(full).length, 0)
   const opts = [{}, {}, {}]; attachChoices(full, opts, () => 0); assert.ok(opts.every((o) => !o.choice))
   // 不到三張卡（強化快升滿）也照樣擲骰
@@ -172,13 +174,13 @@ for (const path of [0, 1, 2]) {
   flask.attack()
   flask.fly(94)
   assert.equal(flask.sim.zones.length, path === 0 ? 0 : 1)
-  assert.equal(flask.p.hp, path === 2 ? 56 : 50)
+  assert.equal(flask.p.hp, 50)
   const bell = setup(5, path, true)
   bell.p.hp = 50
   bell.foe()
   bell.attack()
   bell.attack()
-  assert.equal(bell.p.hp, path === 0 ? 59 : 50)
+  assert.equal(bell.p.hp, 50); assert.equal(bell.p.shield,path===0?9:0)
   const shield = setup(9, path, true)
   shield.p.state = 'attack'
   shield.p.atkT = JOB[9].scale * 0.3
@@ -203,7 +205,7 @@ for (const path of [0, 1, 2]) {
   assert.equal(sim.zones.length, 1)
   p.dodgeT = 0.2
   sim.hurtPlayer(p, 10, 0, 1)
-  assert.ok(p.hp > 40)
+  assert.equal(p.hp,40);assert.equal(p.shield,10)
   for (let i = 0; i < 40; i++) sim.updatePlayer(p, TICK)
   assert.equal(enemy.hp, 976)
 }
@@ -263,7 +265,7 @@ for (const manualPicks of [true, false]) {
 {
   const { sim, p } = setup(2, 1)
   Object.assign(p.up, { atk: 5, hp: 5, spd: 3, cd: 3, crit: 3, leech: 3, race: 3 })
-  assert.equal(sim.offer(p).opts[0].desc, '孤星直擊 +6')
+  assert.ok(sim.offer(p).opts[0].desc.startsWith("孤星直擊 +6"))
 }
 {
   const { sim, p, foe } = setup(3, 1)

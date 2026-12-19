@@ -7,8 +7,8 @@ export const SHOP = {
   vigor: { name: '護身符', cost: [40, 70, 100], desc: '每級：啟程時體力上限 +10' },
   edge: { name: '磨刀石', cost: [50, 80, 120], desc: '每級：造成的傷害 +5%' },
   lore: { name: '旅人手札', cost: [30, 60, 90], desc: '每級：獲得的經驗 +10%' },
-  rest: { name: '乾糧袋', cost: [40, 80], desc: '每級：過關時多回復一成體力' },
-  ward: { name: '還魂符', cost: [150], desc: '每趟旅途一次：倒地時立刻以半數體力站起' },
+  rest: { name: '護心甲', cost: [40, 80], desc: '每級：每關開始獲得 10 點護盾，持續 30 秒' },
+  ward: { name: '還魂符', cost: [150], desc: '每趟旅途一次：致命傷保留 1 點體力' },
 }
 export const PERK_KEYS = Object.keys(SHOP)
 

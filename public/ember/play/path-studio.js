@@ -26,11 +26,11 @@ function draw() {
   }
   sim.gainXp(p, xpNeed(n))
   sim.startPicks('advance')
-  const kinds = { path: '流派', mastery: '專精', gift: '奇遇' }
+  const kinds = { refine:'精修',path: '流派', mastery: '專精', gift: '奇遇' }
   const seen = [...new Set(p.pick.opts.filter((o) => o.choice).map((o) => kinds[o.choice.kind]))]
   $('title').textContent = '第 ' + n + ' 次強化　' + (seen.join('、') || '基礎強化')
   $('note').textContent = seen.length
-    ? '流派、專精與奇遇隨機附在卡上，卡片底部的基礎強化一起生效。這次沒選的之後還可能再出現。'
+    ? '流派依取得順序輪替出招。各派分開精修，沒有保底。'
     : '選擇一項加成。未選的基礎強化之後仍可能出現。'
   p.pick.opts.forEach((o, i) => {
     const c = o.choice,

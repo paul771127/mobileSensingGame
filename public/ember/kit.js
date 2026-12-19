@@ -1106,7 +1106,7 @@ export function blendPose(hero, from, w) {
 
 // 旅人擴充。活動飾件各有自己的樞軸，姿勢由時間取樣，重播與倒帶不積累狀態。
 export const traits = [
-  '連擊回氣',
+  '連擊護身',
   '靜心追擊',
   '狐步',
   '龍鱗',

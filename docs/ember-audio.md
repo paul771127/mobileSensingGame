@@ -23,7 +23,7 @@
 | 星術師 | starGather 聚星 | cast 觸發 starCast，burst 觸發 splash | 2 · starHit 晶鈴 |
 | 槍騎士 | spearGrip 握槍 | 0.295 時 spearThrust 短促破風 | 3 · spearHit 穿刺 |
 | 雙刃客 | twinDraw | 0.24 與 0.536 各一次 twinCut | 4 · twinHit |
-| 鳴鈴師 | bellLift | chime 播 bellRing，回復另加 restore | 5 · bellHit |
+| 鳴鈴師 | bellLift | chime 播 bellRing，護盾另加 parry | 5 · bellHit |
 | 拳鬥士 | fistCoil | 0.36 fistRush，撞牆另加 wall | 6 · fistHit |
 | 御風使 | fanOpen | 0.39 fanGust | 7 · fanHit |
 | 機弩手 | bowLatch | 0.386 bowFire | 8 · bowHit |

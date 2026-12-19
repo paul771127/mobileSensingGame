@@ -222,12 +222,12 @@ test('赤角靈：先有預兆線再突進；撞上燈座會暈眩且此時受�
   assert.ok(sim.events.some((v) => v.k === 'perfect'), '記為完美閃避');
 });
 
-test('種族被動：人族第三擊回復、森精靈完美閃避後追擊、赤狐閃避後加速、龍裔首次重擊得護盾', () => {
+test('種族被動：人族第三擊獲得護盾、森精靈完美閃避後追擊、赤狐閃避後加速、龍裔首次重擊得護盾', () => {
   // 人族
   let sim = sandbox({ race: 0, job: 3 }); let p = P(sim); put(p, 0, 2, 0); p.hp = 50;
   let e = foe(sim, 'guard', 0, 3.6, { cd: 99 });
   for (let i = 0; i < 3; i++) { press(p, 'a'); run(sim, 0.7); }
-  assert.equal(p.combo, 3); assert.equal(p.hp, 56, '第三次連續命中回復 6');
+  assert.equal(p.combo,3); assert.equal(p.hp,50); assert.equal(p.shield,6)
   put(p, 0, -2, Math.PI); press(p, 'a'); run(sim, 0.7);
   assert.equal(p.combo, 0, '揮空會中斷連擊');
   // 森精靈
@@ -310,7 +310,7 @@ test('護法與首領：扇形斬有預兆、躲在燈座後可擋下；首領�
 });
 
 test('多人合作：敵人數量與血量隨人數增加；倒地可被隊友扶起；全員倒下才算失敗', () => {
-  const count = (n) => { const s = new EmberSim({ seed: 3 }); for (let i = 0; i < n; i++) s.addPlayer('p' + i); s.startJourney(); run(s, 2.4); return s.enemies; };
+  const count = (n) => { const s = new EmberSim({ seed: 3 }); for (let i = 0; i < n; i++) s.addPlayer('p' + i); s.startJourney(); run(s, 2.4); return s.enemies.filter(e=>!e.def.prop); };
   const solo = count(1), duo = count(2), four = count(4);
   assert.equal(solo.length, 2); assert.equal(duo.length, 3); assert.equal(four.length, 5);
   assert.ok(duo[0].maxHp > solo[0].maxHp);
@@ -330,7 +330,7 @@ test('多人合作：敵人數量與血量隨人數增加；倒地可被隊友�
   sim.removePlayer('late'); assert.equal(sim.players.size, 2);
 });
 
-test('經驗各自獨立：依傷害比例分給出手的人，沒出手的人拿不到；升級加體力上限並回復', () => {
+test('經驗各自獨立：依傷害比例分給出手的人，沒出手的人拿不到；升級加體力上限但不補血', () => {
   const sim = sandbox({ players: 2, job: 0 });
   const a = P(sim, 0), b = P(sim, 1);
   put(a, 0, 1.5); put(b, 4, 3.5);
@@ -348,7 +348,7 @@ test('經驗各自獨立：依傷害比例分給出手的人，沒出手的人�
   a.hp = 50; const before = a.maxHp;
   sim.gainXp(a, xpNeed(1));
   assert.equal(a.level, 2); assert.equal(b.level, 1, '隊友等級不受影響'); assert.equal(a.pend, 1);
-  assert.equal(a.maxHp, before + 5); assert.equal(a.hp, 50 + Math.round(a.maxHp * 0.2));
+  assert.equal(a.maxHp,before+5); assert.equal(a.hp,50)
   near(a.xp, ENEMY.charger.xp * 1.25, 1e-9, '多出的經驗留到下一級');
   sim.gainXp(b, xpNeed(1) + xpNeed(2)); assert.equal(b.level, 3, '一次可連升'); assert.equal(b.pend, 2);
   const snap = sim.snapshot().players;
@@ -402,7 +402,7 @@ test('強化效果：利刃、厚實、疾步、輕身、會心、餘燼回流�
   { // 厚實
     const sim = sandbox(); const p = P(sim); sim.gainXp(p, xpNeed(1)); sim.phase = 'levelup';
     p.pick = { opts: [{ key: 'hp', name: '厚實' }], cur: 0 }; p.hp = 60; const m = p.maxHp;
-    sim.choose('p0', 0); assert.equal(p.maxHp, m + 20); assert.equal(p.hp, 80);
+    sim.choose('p0', 0); assert.equal(p.maxHp, m + 20); assert.equal(p.hp, 60);
   }
   { // 疾步
     const speed = (n) => { const sim = sandbox(); const p = P(sim); p.up.spd = n; put(p, -1, 3.6); sim.setInput('p0', { mx: 1, mz: 0, a: 0, d: 0 }); run(sim, 0.5); const x = p.x; run(sim, 0.5); return (p.x - x) / 0.5; };
@@ -412,7 +412,7 @@ test('強化效果：利刃、厚實、疾步、輕身、會心、餘燼回流�
     const sim = sandbox(); const p = P(sim); p.up.cd = 2; press(p, 'd'); sim.tick(); near(p.dodgeCd, 0.85 * 0.85 * 0.85, 0.02, '閃身冷卻');
   }
   { // 餘燼回流
-    const sim = sandbox(); const p = P(sim); p.up.leech = 2; p.hp = 40; const e = foe(sim, 'imp', 0, 3); sim.hurtEnemy(e, 99, p, {}); assert.equal(p.hp, 46);
+    const sim = sandbox(); const p = P(sim); p.up.leech = 2; p.hp = 40; const e = foe(sim, 'imp', 0, 3); sim.hurtEnemy(e, 99, p, {}); assert.equal(p.hp, 40); assert.equal(p.shield,6);
   }
   { // 招式：劍士延刃後打得到更遠的敵人
     const reach = (n) => { const sim = sandbox({ job: 0 }); const p = P(sim); p.up.tech = n; put(p, 0, 0.5); const e = foe(sim, 'charger', 0, 0.5 + 1.8 + 0.45 + 0.3, { state: 'recover', t: -9 }); press(p, 'a'); run(sim, 0.8); return e.hp < e.maxHp; };
@@ -563,7 +563,7 @@ test('通關點數與商店規則：同一趟旅途只能領一次；買得起�
   const round = meta.cleanProfile(JSON.parse(JSON.stringify(pf))); assert.equal(round.points, 20); assert.deepEqual(round.claimed, ['j1', 'j2']);
 });
 
-test('永久物品的效果：護身符、磨刀石、旅人手札、乾糧袋、還魂符；各人各自生效，旅途中購買下一趟才算', () => {
+test('永久物品的效果：護身符、磨刀石、旅人手札、護心甲、還魂符；各人各自生效，旅途中購買下一趟才算', () => {
   const sim = new EmberSim({ seed: 3 });
   const a = sim.addPlayer('p0', '', null, { vigor: 2, edge: 2, lore: 3, rest: 2, ward: 1 }), b = sim.addPlayer('p1');
   sim.startJourney();
@@ -577,15 +577,15 @@ test('永久物品的效果：護身符、磨刀石、旅人手札、乾糧袋�
   // 還魂符：致命一擊時站起一次，第二次才倒
   assert.equal(sim.snapshot().players[0].ward, true);
   a.inv = 0; sim.hurtPlayer(a, 999, 0, 0);
-  assert.notEqual(a.state, 'down'); assert.equal(a.hp, 60, '以半數體力站起'); assert.equal(sim.snapshot().players[0].ward, false);
+  assert.notEqual(a.state, 'down'); assert.equal(a.hp, 1, '保留一點體力'); assert.equal(sim.snapshot().players[0].ward, false);
   a.inv = 0; sim.hurtPlayer(a, 999, 0, 0); assert.equal(a.state, 'down', '每趟只有一次');
   b.inv = 0; sim.hurtPlayer(b, 999, 0, 0); assert.equal(b.state, 'down', '沒買的人直接倒地');
   sim.tick(); assert.equal(sim.phase, 'defeat');
   sim.retry(); a.inv = 0; sim.hurtPlayer(a, 999, 0, 0); assert.equal(a.state, 'down', '重試不會補回還魂符');
-  // 乾糧袋：過關多回兩成
+  // 護心甲：進場有護盾
   const s2 = new EmberSim({ seed: 3 }); const c = s2.addPlayer('p0', '', null, { rest: 2 }), d = s2.addPlayer('p1'); s2.startJourney();
   s2.phase = 'fight'; s2.pending = []; s2.wave = 99; c.hp = d.hp = 10; run(s2, 1.0);
-  assert.equal(c.hp, 10 + 55); assert.equal(d.hp, 10 + 35);
+  assert.equal(c.hp,10); assert.equal(d.hp,10); assert.equal(c.shield,20); assert.equal(d.shield,0)
   // 旅途中改物品：下一趟才生效
   s2.setPerks('p1', { vigor: 3 }); assert.equal(d.maxHp, 100); assert.equal(d.perks.vigor, 0);
   s2.startJourney(); assert.equal(d.maxHp, 130); assert.equal(c.maxHp, 100);
@@ -797,17 +797,17 @@ test('雙刃客：兩刀分別在 0.34 與 0.608 結算，同一敵人兩刀全�
   assert.equal(e.hp, 500 - 11, '閃身取消後第二刀不再結算');
 });
 
-test('鳴鈴師：自身半徑 3 的聲波；每第三次敲中敵人為圈內旅人回復，沒有敵人不能空刷', () => {
+test('鳴鈴師：自身半徑 3 的聲波；每第三次敲中敵人為圈內旅人獲得護盾，沒有敵人不能空刷', () => {
   const sim = sandbox({ job: 5, race: 3, players: 2 }); const p = P(sim), q = P(sim, 1); put(p, 0, 2, 0); put(q, 0, 3.2, 0); p.hp = 50; q.hp = 50;
   for (let i = 0; i < 4; i++) swing(sim, p);
   assert.equal(p.chime, 0, '沒敲中敵人不累計'); assert.equal(p.hp, 50);
   const e = foe(sim, 'guard', 2.4, 2, big), behind = foe(sim, 'guard', -2.4, 2, big), far = foe(sim, 'guard', 0, -2.2, big);
   swing(sim, p); assert.equal(e.hp, 500 - 18); assert.equal(behind.hp, 500 - 18, '身後也在圈內'); assert.equal(far.hp, 500, '圈外不中');
-  swing(sim, p); assert.equal(p.hp, 50, '第二次還沒回復');
+  swing(sim, p); assert.equal(p.hp, 50, '第二次還沒獲得護盾');
   swing(sim, p);
-  assert.equal(p.hp, 54); assert.equal(q.hp, 54, '第三次有效出招：圈內含自己各回 4');
+  assert.deepEqual([p.hp,q.hp,p.shield,q.shield],[50,50,4,4])
   put(q, 5, 3, 0); p.up.tech = 2; for (let i = 0; i < 3; i++) swing(sim, p);
-  assert.equal(p.hp, 60, '餘韻每級 +1'); assert.equal(q.hp, 54, '圈外的旅人不回復');
+  assert.deepEqual([p.hp,q.hp,p.shield,q.shield],[50,50,10,4])
 });
 
 test('拳鬥士：只打身前第一個並擊退 1.1；撞牆再受 8；首領不被推、改加一半', () => {
@@ -915,16 +915,16 @@ test('新種族被動：踏雪、潮息、藏果、春芽', () => {
   let sim = sandbox({ race: 5, players: 2 }), p = P(sim), q = P(sim, 1); put(p, 0, 2, 0); put(q, 2, 2, 0); p.hp = 50; q.hp = 40;
   let e = foe(sim, 'guard', 0, 3.2, big);
   sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 50, '還沒滿 5 秒');
-  run(sim, 5.1); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 54); assert.equal(q.hp, 44, '自己與 3 公尺內的旅人各回 4');
-  run(sim, 6); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 54, '冷卻 8 秒');
-  run(sim, 2.1); put(q, 5, 2, 0); p.up.race = 2; sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 60, '每級 +1'); assert.equal(q.hp, 44, '太遠的旅人不回');
-  run(sim, 9); sim.hurtPlayer(p, 4, 0, 4); run(sim, 3); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 56, '受傷後要重新等 5 秒');
+  run(sim, 5.1); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp,50); assert.equal(p.shield,4); assert.equal(q.shield,4, '自己與 3 公尺內的旅人各得 4 護盾');
+  run(sim, 6); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.shield, 4, '冷卻 8 秒');
+  run(sim, 2.1); put(q, 5, 2, 0); p.up.race = 2; sim.hurtEnemy(e, 5, p, {}); assert.equal(p.shield, 10, '每級 +1'); assert.equal(q.shield, 4, '太遠的旅人不回');
+  run(sim, 9); p.shield=0; sim.hurtPlayer(p, 4, 0, 4); run(sim, 3); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 46, '受傷後要重新等 5 秒');
   // 山狸族
   sim = sandbox({ race: 6 }); p = P(sim); put(p, 0, 2, 0);
   sim.hurtPlayer(p, 60, 0, 4); assert.equal(p.hp, 40, '還在 35% 以上'); p.inv = 0;
-  sim.hurtPlayer(p, 10, 0, 4); assert.equal(p.hp, 30 + 12, '首次跌到 35% 以下回 12%'); p.inv = 0;
+  sim.hurtPlayer(p, 10, 0, 4); assert.equal(p.hp,30); assert.equal(p.shield,12, '首次跌到 35% 以下獲得 12% 護盾'); p.inv = 0;
   sim.hurtPlayer(p, 20, 0, 4); assert.equal(p.hp, 22, '每小關一次');
-  sim.beginStage(); sim.phase = 'fight'; p.inv = 0; p.up.race = 2; p.hp = 40; sim.hurtPlayer(p, 10, 0, 4); assert.equal(p.hp, 30 + 18, '換關後恢復；每級 +3 個百分點');
+  sim.beginStage(); sim.phase = 'fight'; p.inv = 0; p.up.race = 2; p.hp = 40; sim.hurtPlayer(p, 10, 0, 4); assert.equal(p.hp,30); assert.equal(p.shield,18, '換關後恢復；每級 +3 個百分點');
   sim = sandbox({ race: 6 }); p = P(sim); sim.hurtPlayer(p, 200, 0, 4); assert.equal(p.state, 'down', '致命傷不觸發');
   // 花鹿族
   sim = sandbox({ race: 7, players: 2 }); p = P(sim); q = P(sim, 1); put(p, 0, 3.5, 0); put(q, 4, 3, 0);

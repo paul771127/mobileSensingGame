@@ -55,6 +55,10 @@ try {
   assert.ok(b.events.some((e) => e.k === 'swing' && e.id === joinedB.you), '乙的出手事件有廣播');
   a.send({ type: 'ember_input', mx: 0, mz: 0, a: 0, d: 0 });
   await a.wait(() => a.state.phase === 'fight' && a.state.enemies.length === 3, '雙人第一波有三隻赤角靈');
+  await b.wait(() => b.state.phase === 'fight' && b.state.field?.length, '乙收到場景機關');
+  const props = state => state.field.filter(o => ['jar','crate','barrel'].includes(o.type)).map(({id,type,x,z})=>[id,type,x,z]);
+  assert.equal(props(a.state).length,4);
+  assert.deepEqual(props(a.state),props(b.state),'雙方場景物件相同');
   console.log('✓ 兩人各自操作、狀態與事件同步、敵人數量依人數調整');
 
   // 斷線重連：同一裝置回來沿用這趟的種族與職業

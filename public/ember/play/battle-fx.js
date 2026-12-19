@@ -43,7 +43,7 @@ export function makeZone(scene, z) {
       })
   } else if (z.kind === 'fire') {
     const bed = mesh(g, new T.CircleGeometry(z.r, 48).rotateX(-PI / 2), flat(0xfb4211, 0.35))
-    hoop(g, z.heal ? 0x61ffc2 : 0xffca5b, z.r, 0.01)
+    hoop(g, z.vortex ? 0x61ffc2 : 0xffca5b, z.r, 0.01)
     const coals = Array.from({ length: 18 }, (_, i) => {
       const a = i * 2.4,
         d = z.r * 0.88 * Math.sqrt(i / 18),
@@ -351,7 +351,7 @@ export function burst(scene, e, state) {
             : {
                 punch: 0xff7945,
                 bash: 0xffcb34,
-                chime: e.heal ? 0x68ffac : 0xffdc79,
+                chime: e.protect ? 0x68ffac : 0xffdc79,
                 flask: 0x7fffd3,
                 split: 0xffd16a,
                 catch: 0x7affff,
@@ -413,7 +413,7 @@ export function burst(scene, e, state) {
             ? color
             : 0xfff4bc
       const m = group(g)
-      if (chime && e.heal) {
+      if (chime && e.protect) {
         box(m, flat(color), 0, 0, 0, 0.27, 0.085, 0.08)
         box(m, flat(color), 0, 0, 0, 0.085, 0.29, 0.08)
       } else if (phase && e.type === 'fox') {

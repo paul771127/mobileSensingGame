@@ -1,5 +1,5 @@
 // Cards are paired with the normal upgrade roll. The server owns the choices.
-// Each row follows JOB order. Columns are exclusive for the entire journey.
+// Each row follows JOB order. Acquisition order defines the attack rotation.
 export const PATHS = [
   [
     ['月輪', '迴旋斬掃過整圈，單刀傷害減少 10%', '圓斬半徑再延伸 0.65 公尺'],
@@ -22,13 +22,13 @@ export const PATHS = [
     ['背水', '取消踏步，近身 1.5 公尺內加 18 傷害', '出槍時向四周震出 12 傷害'],
   ],
   [
-    ['剪影', '兩刀都命中同一敵人時額外加 14 傷害', '雙中時回復 3 體力'],
+    ['剪影', '兩刀都命中同一敵人時額外加 14 傷害', '雙中時獲得 3 點護盾'],
     ['花旋', '第二刀掃過整圈，失去雙中加傷', '兩刀皆掃整圈，斬距加 0.45 公尺'],
     ['飛燕', '第二刀改為向前投出一支穿透兩人的飛刀', '第二刀改投三支飛刀'],
   ],
   [
-    ['長生', '每兩響回復一次，音波傷害減少 10%', '每次回復額外治療 5 體力'],
-    ['寂雷', '放棄治療，第三次有效鐘聲再震出 38 傷害', '雷震改為每兩次有效鐘聲發動'],
+    ['護心', '每兩響賦予附近旅人護盾，音波傷害減少 10%', '每次護盾額外增加 5 點'],
+    ['寂雷', '放棄護盾，第三次有效鐘聲再震出 38 傷害', '雷震改為每兩次有效鐘聲發動'],
     ['引魂', '鐘聲範圍增加 0.8 公尺，將雜兵拉向自己', '貼身 1.5 公尺內加 20 傷害'],
   ],
   [
@@ -48,13 +48,13 @@ export const PATHS = [
   ],
   [
     ['反照', '正面格擋時反震周圍敵人 22 傷害', '格擋改為抵消 80% 傷害'],
-    ['壁壘', '舉盾時可擋所有方向，仍無法擋地面技', '成功格擋額外回復 8 體力'],
+    ['壁壘', '舉盾時可擋所有方向，仍無法擋地面技', '成功格擋額外獲得 8 點護盾'],
     ['日蝕', '盾擊改為環擊，失去格擋後的加重傷害', '環擊半徑加 0.65 公尺並擊退雜兵'],
   ],
   [
     ['爆燃', '落瓶即爆，取消持續燃燒，直擊傷害加 28', '爆炸半徑再加 0.9 公尺'],
     ['焦土', '火場半徑加 0.65 公尺，持續加 2 秒，直擊減半', '燃燒每跳傷害加倍'],
-    ['暖泉', '火場每秒治療圈內旅人 3 體力，燃燒傷害減半', '每秒治療提升至 6 體力'],
+    ['焰渦', '火場持續牽引雜兵，燃燒傷害減半', '牽引力加倍'],
   ],
   [
     ['遠月', '輪刃去程多飛 2 公尺，去程加 10 傷害', '去程命中半徑加 0.35 公尺'],
@@ -66,7 +66,7 @@ export const GIFTS = {
   haste: ['逐風', '攻擊連續命中兩次，移動加速 2 秒'],
   evade: ['流雲', '每次有效出招使閃身冷卻減少 0.25 秒'],
   thorn: ['荊棘', '受傷時向周圍 2 公尺反擊 14 傷害'],
-  mend: ['春雨', '完美閃避回復最大體力的 10%'],
+  mend: ['鏡衣', '完美閃避獲得最大體力 10% 的護盾'],
   hunt: ['追獵', '對體力低於三成的敵人增傷 40%'],
   gamble: ['孤注', '造成傷害提高 30%，承受傷害也提高 15%'],
   shelter: ['結界', '每關開始帶著 20 點護盾，持續 30 秒'],
@@ -78,47 +78,78 @@ export const MASTERY = {
   riposte: ['返刃', '完美閃避時對周圍 3 公尺反擊 42 傷害'],
   rhythm: ['疊浪', '連續三次出招命中，第三次在身旁震出 26 傷害'],
 }
-export const newBuild = () => ({ path: null, mastery: null, gifts: [], passed: [] })
+
+// One randomly chosen school may be scarce this journey. Even the final
+// unlearned card still rolls eligibility when the other pools run dry.
+export const newBuild = (random) => ({
+  scarce: random ? Math.floor(random() * 5) : -1,
+  path: null,
+  extra: [],
+  refined: [],
+  mastery: null,
+  gifts: [],
+})
+export const learned = (b) => (b.path == null ? [] : [b.path, ...(b.extra || [])])
+export const refined = (b, id) => b.refined?.includes(id) || (b.mastery === 'deep' && b.path === id)
+export function nextPath(p) {
+  const ids = learned(p.build)
+  return ids.length ? ids[(ids.indexOf(p.lastPath) + 1) % ids.length] : null
+}
 export function buildNames(p) {
   const b = p.build
   if (!b) return []
   return [
-    ...(b.path != null ? [PATHS[p.job][b.path][0]] : []),
+    ...learned(b).map((id) => PATHS[p.job][id][0] + (refined(b, id) ? '✦' : '')),
     ...(b.mastery ? [MASTERY[b.mastery][0]] : []),
-    ...b.gifts.map((key) => GIFTS[key][0]),
+    ...b.gifts.map((k) => GIFTS[k][0]),
   ]
 }
 
-// 特殊卡（流派、專精、奇遇）全憑隨機：每次強化的每張卡各有 SPECIAL_CHANCE 的機率附帶一張，
-// 沒有「第幾次一定出現什麼」的排程，也不保證出現；沒選的之後還可能再抽到。
-// 仍然成立的限制：流派一趟只能有一條、專精一個、奇遇最多 MAX_GIFTS 個；精修要先有流派才會出現。
-export const SPECIAL_CHANCE = 0.4
+export const SPECIAL_CHANCE = 0.5
 export const MAX_GIFTS = 3
 export function specialPool(p) {
-  const b = p.build, pool = []
-  if (b.path == null) PATHS[p.job].forEach(([name, desc, next], id) => pool.push({ kind: 'path', id, name, desc, next }))
-  if (!b.mastery) for (const [id, [name, desc]] of Object.entries(MASTERY)) {
-    if (id !== 'deep') pool.push({ kind: 'mastery', id, name, desc })
-    else if (b.path != null) { const path = PATHS[p.job][b.path]; pool.push({ kind: 'mastery', id, name: path[0] + '・精修', desc: path[2] }) }
-  }
-  if (b.gifts.length < MAX_GIFTS) for (const [id, [name, desc]] of Object.entries(GIFTS)) {
-    if (!b.gifts.includes(id)) pool.push({ kind: 'gift', id, name, desc })
-  }
+  const b = p.build,
+    pool = [],
+    ids = learned(b)
+  PATHS[p.job].forEach(([name, desc, next], id) => {
+    if (!ids.includes(id)) pool.push({ kind: 'path', id, name, desc, next })
+    else if (!refined(b, id)) pool.push({ kind: 'refine', id, name: name + '・精修', desc: next })
+  })
+  if (!b.mastery)
+    for (const [id, [name, desc]] of Object.entries(MASTERY)) {
+      if (id !== 'deep') pool.push({ kind: 'mastery', id, name, desc })
+    }
+  if (b.gifts.length < MAX_GIFTS)
+    for (const [id, [name, desc]] of Object.entries(GIFTS)) {
+      if (!b.gifts.includes(id)) pool.push({ kind: 'gift', id, name, desc })
+    }
   return pool
 }
+// Independent rolls, weighted towards learning a move. No guaranteed set.
 export function attachChoices(p, opts, rand) {
-  const pool = specialPool(p)
+  const eligible = specialPool(p).filter((c) => c.id !== p.build.scarce || rand() < 0.04)
+  const schools = eligible.filter((c) => c.kind === 'path')
+  const pool = schools.length > 1 && rand() < 0.35 ? schools : eligible
   for (const o of opts) {
     if (!pool.length || rand() >= SPECIAL_CHANCE) continue
-    o.choice = pool.splice(Math.floor(rand() * pool.length), 1)[0]
+    const weight = (c) => (c.kind === 'path' ? 3 : c.kind === 'refine' ? 2 : 1)
+    let roll = rand() * pool.reduce((n, c) => n + weight(c), 0)
+    o.choice = pool.splice(
+      pool.findIndex((c) => (roll -= weight(c)) < 0),
+      1,
+    )[0]
   }
 }
 export function applyChoice(p, opts, choice) {
   if (!choice) return
-  if (choice.kind === 'gift') { if (!p.build.gifts.includes(choice.id) && p.build.gifts.length < MAX_GIFTS) p.build.gifts.push(choice.id) }
-  else if (p.build[choice.kind] == null) p.build[choice.kind] = choice.id
+  const { kind, id } = choice,
+    b = p.build
+  if (!specialPool(p).some((c) => c.kind === kind && c.id === id)) return
+  if (kind === 'gift') b.gifts.push(id)
+  else if (kind === 'refine') (b.refined ??= []).push(id)
+  else if (kind === 'path' && b.path != null) (b.extra ??= []).push(id)
+  else b[kind] = id
 }
-
 // Replace bonuses that would be lost when a path removes part of a skill.
 const replacements = {
   '2:1': '孤星直擊 +6',
@@ -133,6 +164,7 @@ const replacements = {
   '10:0': '爆燃傷害 +6',
 }
 export function techText(p, o) {
-  const path = o.choice?.kind === 'path' ? o.choice.id : p.build.path
-  return replacements[p.job + ':' + path] || o.desc
+  const ids = learned(p.build)
+  if (o.choice?.kind === 'path') ids.push(o.choice.id)
+  return [...new Set(ids.map((id) => replacements[p.job + ':' + id] || o.desc))].join(' ／ ') || o.desc
 }
