@@ -1,7 +1,7 @@
 // 《燼之旅》玩法模擬的回歸測試：移動、碰撞、攻擊時機、隔柱判定、尋路、種族被動、合作、升級、通關點數與商店、三境流程
 import assert from 'node:assert/strict';
 import * as meta from '../public/ember/play/meta.js';
-import { POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
+import { JOBS, RACES, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
 import { botInput } from './ember-bot.mjs';
 
 const t0 = Date.now();
@@ -114,14 +114,18 @@ test('閃身：八方向位移一致，無輸入時向後快退，撞到燈座�
 });
 
 test('攻擊時機：四職的接觸時間與動畫一致（0.457／0.614／0.461／0.349 秒）', () => {
-  const expected = [0.457, 0.614, 0.461, 0.349];
-  for (let job = 0; job < 4; job++) {
+  // 後八職取自 docs/ember-travelers.md 的倍率 × 進度；飛行道具以放手時刻為準
+  const expected = [0.457, 0.614, 0.461, 0.349, 0.34 * 0.81, 0.52 * 1.16, 0.46 * 0.92, 0.49 * 1.04, 0.386 * 0.88, 0.55 * 1.1, 0.448 * 1.16, 0.365 * 1.12];
+  assert.equal(JOB.length, 12); assert.equal(kit.jobs.length, 12); assert.equal(kit.races.length, 8);
+  for (const j of [8, 10, 11]) assert.equal(JOB[j].contact, kit.releaseAt[j], '飛行道具的放手進度與畫廊一致');
+  assert.equal(JOB[4].second, kit.secondCut); assert.equal(JOB[11].back, kit.returnCut);
+  for (let job = 0; job < 12; job++) {
     near(contactSeconds(job), expected[job], 0.001, `${job} 的接觸時間常數`);
     const sim = sandbox({ job }); const p = P(sim); put(p, 0, 2, 0);
     const e = foe(sim, 'charger', 0, 2 + 1.3); e.stag = 9;
     press(p, 'a'); sim.setInput('p0', {});
     let at = -1;
-    run(sim, 1.2, (i) => { if (at < 0 && (e.hp < e.maxHp || sim.shots.length)) at = i * TICK; });
+    run(sim, 1.2, (i) => { if (at < 0 && (e.hp < e.maxHp || sim.shots.length || sim.zones.length)) at = i * TICK; });
     assert.ok(at >= 0, `職業 ${job} 應命中或出手`);
     near(at, expected[job], TICK * 1.5, `職業 ${job} 的實際結算時間`);
   }
@@ -141,7 +145,7 @@ test('劍士：刀刃由左向右掃過，逐一命中；每刀對同一敵人�
 });
 
 test('隔柱不傷人：燈座、門柱後的敵人打不到，繞過去就打得到', () => {
-  for (let job = 0; job < 4; job++) {
+  for (let job = 0; job < 12; job++) {
     // 玩家在燈座 (-2,0) 南側，敵人在北側，正對著打
     let sim = sandbox({ job }), p = P(sim); put(p, -2, 0.75, Math.PI);
     let e = foe(sim, 'charger', -2, -0.95, { stag: 9 });
@@ -255,18 +259,19 @@ test('種族被動：人族第三擊回復、森精靈完美閃避後追擊、�
 
 test('隨機種族與職業：只從已解鎖的職業裡抽，全解鎖時十六種組合都抽得到；重試沿用、開新旅途重抽；多人各自抽選', () => {
   const seen = new Set(), base = new Set(), three = new Set();
-  for (let seed = 1; seed <= 400; seed++) {
-    const s = new EmberSim({ seed }); s.addPlayer('a', '', null, { jobs: [0, 1, 2, 3] }); s.addPlayer('b'); s.addPlayer('c', '', null, { jobs: [3] }); s.startJourney();
-    const p = s.players.get('a'); seen.add(p.race * 4 + p.job); base.add(s.players.get('b').job); three.add(s.players.get('c').job);
+  const ALL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  for (let seed = 1; seed <= 2400; seed++) {
+    const s = new EmberSim({ seed }); s.addPlayer('a', '', null, { jobs: ALL }); s.addPlayer('b'); s.addPlayer('c', '', null, { jobs: [3] }); s.startJourney();
+    const p = s.players.get('a'); seen.add(p.race * 12 + p.job); base.add(s.players.get('b').job); three.add(s.players.get('c').job);
   }
-  assert.equal(seen.size, 16, '四職全解鎖：十六種組合');
+  assert.equal(seen.size, 96, '十二職全解鎖：八族 × 十二職共九十六種組合都抽得到');
   assert.deepEqual([...base].sort(), meta.START_JOBS, '沒解鎖的人只抽得到起始職業；同房的人解鎖了也不影響他');
   assert.deepEqual([...three].sort(), [0, 1, 3], '只解鎖槍騎士：起始兩職加槍騎士');
   { const s = new EmberSim({ seed: 2 }); s.addPlayer('a'); s.startJourney(); const late = s.addPlayer('z', '', null, { jobs: [2] }); assert.ok([0, 1, 2].includes(late.job), '途中加入也照自己的職業池'); }
   const sim = new EmberSim({ seed: 9 }); sim.addPlayer('a'); sim.addPlayer('b'); sim.addPlayer('c'); sim.addPlayer('d');
   assert.equal(sim.addPlayer('e'), null, '最多四人');
   sim.startJourney();
-  const combo = () => [...sim.players.values()].map((p) => p.race * 4 + p.job).join();
+  const combo = () => [...sim.players.values()].map((p) => p.race * 12 + p.job).join();
   const first = combo();
   assert.ok(new Set(first.split(',')).size > 1, '多人不是同一組');
   sim.phase = 'defeat'; assert.ok(sim.retry()); assert.equal(combo(), first, '重試沿用該趟結果');
@@ -549,7 +554,7 @@ test('通關點數與商店規則：同一趟旅途只能領一次；買得起�
   assert.equal(meta.priceOf(pf, 'edge'), meta.SHOP.edge.cost[1], '第二級比較貴');
   assert.equal(pf.earned, 220, '花掉點數不影響累計');
   // 來路不明的資料
-  assert.deepEqual(meta.cleanPerks({ vigor: 99, edge: -3, lore: 'x', hack: 5, ward: 1.9, jobs: [3, 9, 'x'], diff: 99 }), { vigor: 3, edge: 0, lore: 0, rest: 0, ward: 1, jobs: [0, 1, 3], diff: meta.MAX_DIFF });
+  assert.deepEqual(meta.cleanPerks({ vigor: 99, edge: -3, lore: 'x', hack: 5, ward: 1.9, jobs: [3, 99, 'x'], diff: 99 }), { vigor: 3, edge: 0, lore: 0, rest: 0, ward: 1, jobs: [0, 1, 3], diff: meta.MAX_DIFF });
   assert.deepEqual(meta.cleanPerks(null).jobs, meta.START_JOBS); assert.equal(meta.cleanPerks({ diff: -2 }).diff, 0);
   const fixed = meta.cleanProfile({ points: -50, perks: { vigor: 2 }, claimed: 'oops' });
   assert.equal(fixed.points, 0); assert.equal(fixed.perks.vigor, 2); assert.deepEqual(fixed.claimed, []);
@@ -754,10 +759,201 @@ test('職業解鎖與難度：用點數解鎖職業；通關後開放下一級�
   sim.removePlayer('a'); sim.startJourney(); assert.equal(sim.difficulty, 0);
 });
 
-test('公平對戰：電腦操作的四種職業在不作弊下能推進，且敵人確實會造成傷害', () => {
-  for (let job = 0; job < 4; job++) {
+// ---------- 八族十二職（docs/ember-travelers.md） ----------
+const big = { hp: 500, maxHp: 500, stag: 99 };
+const swing = (sim, p, sec = 1.4) => { press(p, 'a'); run(sim, sec); };
+
+test('名稱表：八族十二職的名稱、招式、說明齊全，且與畫廊編號一致', () => {
+  assert.deepEqual(RACES, kit.races); assert.deepEqual(JOBS, kit.jobs); assert.deepEqual(TECHNIQUES, kit.techniques);
+  assert.equal(RACE_PASSIVES.length, 8); assert.equal(JOB_NOTES.length, 12);
+  for (let job = 0; job < 12; job++) for (let race = 0; race < 8; race++) {
+    const sim = sandbox({ race, job }); const p = P(sim); p.pend = 1; p.up = { atk: 5, hp: 5, spd: 3, cd: 3, crit: 3, leech: 3, tech: 0, race: 0 };
+    const o = sim.offer(p).opts; assert.equal(o.length, 2);
+    for (const x of o) assert.ok(typeof x.name === 'string' && x.name && typeof x.desc === 'string' && x.desc, `種族 ${race} 職業 ${job} 的專屬強化有名稱與說明`);
+  }
+});
+
+test('雙刃客：兩刀分別在 0.34 與 0.608 結算，同一敵人兩刀全中加 3；閃身中斷後第二刀取消', () => {
+  let sim = sandbox({ job: 4 }), p = P(sim); put(p, 0, 2, 0);
+  let e = foe(sim, 'guard', 0, 3.2, big);
+  const side = foe(sim, 'guard', -1.9, 2.1, big); // 正左方：在 95° 弧之外
+  press(p, 'a'); const at = [];
+  let last = e.hp; run(sim, 1, (i) => { if (e.hp < last) { at.push(i * TICK); last = e.hp; } });
+  assert.equal(at.length, 2); near(at[0], 0.34 * 0.81, TICK * 1.5, '第一刀'); near(at[1], 0.608 * 0.81, TICK * 1.5, '第二刀');
+  assert.equal(e.hp, 500 - 11 - (11 + 3)); assert.equal(side.hp, 500, '弧外不中');
+  assert.equal(p.combo, 1, '兩刀只算一次連擊');
+  sim = sandbox({ job: 4 }); p = P(sim); p.up.tech = 2; put(p, 0, 2, 0); e = foe(sim, 'guard', 0, 3.2, big);
+  swing(sim, p); assert.equal(e.hp, 500 - 11 - (11 + 3 + 4), '合剪每級 +2');
+  sim = sandbox({ job: 4 }); p = P(sim); put(p, 0, 2, 0); e = foe(sim, 'guard', 0, 3.2, big);
+  press(p, 'a'); run(sim, 0.34); press(p, 'd'); run(sim, 1);
+  assert.equal(e.hp, 500 - 11, '閃身取消後第二刀不再結算');
+});
+
+test('鳴鈴師：自身半徑 3 的聲波；每第三次敲中敵人為圈內旅人回復，沒有敵人不能空刷', () => {
+  const sim = sandbox({ job: 5, race: 3, players: 2 }); const p = P(sim), q = P(sim, 1); put(p, 0, 2, 0); put(q, 0, 3.2, 0); p.hp = 50; q.hp = 50;
+  for (let i = 0; i < 4; i++) swing(sim, p);
+  assert.equal(p.chime, 0, '沒敲中敵人不累計'); assert.equal(p.hp, 50);
+  const e = foe(sim, 'guard', 2.4, 2, big), behind = foe(sim, 'guard', -2.4, 2, big), far = foe(sim, 'guard', 0, -2.2, big);
+  swing(sim, p); assert.equal(e.hp, 500 - 18); assert.equal(behind.hp, 500 - 18, '身後也在圈內'); assert.equal(far.hp, 500, '圈外不中');
+  swing(sim, p); assert.equal(p.hp, 50, '第二次還沒回復');
+  swing(sim, p);
+  assert.equal(p.hp, 54); assert.equal(q.hp, 54, '第三次有效出招：圈內含自己各回 4');
+  put(q, 5, 3, 0); p.up.tech = 2; for (let i = 0; i < 3; i++) swing(sim, p);
+  assert.equal(p.hp, 60, '餘韻每級 +1'); assert.equal(q.hp, 54, '圈外的旅人不回復');
+});
+
+test('拳鬥士：只打身前第一個並擊退 1.1；撞牆再受 8；首領不被推、改加一半', () => {
+  let sim = sandbox({ job: 6 }), p = P(sim); put(p, 1, 3, Math.PI);
+  let e = foe(sim, 'imp', 1, 2.1, big), second = foe(sim, 'imp', 1, 1.3, big);
+  swing(sim, p); assert.equal(e.hp, 500 - 31); assert.equal(second.hp, 500, '後面那隻不中');
+  near(e.z, 2.1 - 1.1, 0.4, '擊退約 1.1 公尺');
+  // 敵人背後就是燈座 (-2, 0)：推不動，撞牆
+  sim = sandbox({ job: 6 }); p = P(sim); put(p, -2, 2, Math.PI); e = foe(sim, 'imp', -2, 0.405 + 0.3 + 0.05, big);
+  swing(sim, p); assert.equal(e.hp, 500 - 31 - 8, '撞上燈座再受 8');
+  sim = sandbox({ job: 6 }); p = P(sim); p.up.tech = 2; put(p, -2, 2, Math.PI); e = foe(sim, 'imp', -2, 0.405 + 0.3 + 0.05, big);
+  swing(sim, p); assert.equal(e.hp, 500 - 31 - 14, '碎岩每級 +3');
+  sim = sandbox({ job: 6 }); p = P(sim); put(p, 1, 3, Math.PI); e = foe(sim, 'saint', 1, 1.9, { hp: 900, maxHp: 900, stag: 99 });
+  const z0 = e.z; swing(sim, p); assert.equal(e.hp, 900 - 35, '首領：31 加撞牆傷害的一半'); assert.equal(e.z, z0, '首領不被推');
+});
+
+test('御風使：75° 風刃在 0.32 秒內擴到 4.8，每敵一次；吹散火球；吹不過燈座', () => {
+  let sim = sandbox({ job: 7 }), p = P(sim); put(p, 1, 3, Math.PI);
+  const near1 = foe(sim, 'guard', 1, 1.5, big), far = foe(sim, 'guard', 1, -1.3, big), wide = foe(sim, 'guard', 4, 1, big), out = foe(sim, 'guard', 1, -3, big);
+  press(p, 'a'); const t = {};
+  run(sim, 1.5, (i) => { for (const [k, e] of [['near', near1], ['far', far]]) if (!(k in t) && e.hp < 500) t[k] = i * TICK; });
+  assert.equal(near1.hp, 500 - 17); assert.equal(far.hp, 500 - 17); assert.equal(wide.hp, 500, '弧外不中'); assert.equal(out.hp, 500, '射程外不中');
+  assert.ok(t.far > t.near, '風刃由近而遠'); near(t.far, 0.49 * 1.04 + 0.32 * (4.3 - 0.45 - 0.5) / 4.3, 0.06, '遠處的敵人在風刃擴散到時才中');
+  assert.equal(p.combo, 1);
+  sim = sandbox({ job: 7 }); p = P(sim); p.up.tech = 2; put(p, 1, 3, Math.PI); const e2 = foe(sim, 'guard', 1, -2.2, big);
+  swing(sim, p); assert.equal(e2.hp, 500 - 17, '長風每級射程 +0.4');
+  // 火球
+  sim = sandbox({ job: 7, invincible: false }); p = P(sim); put(p, 1, 3, Math.PI);
+  sim.shots.push({ id: 999, kind: 'ember', x: 1, z: 1, vx: 0, vz: 0.01, life: 5, owner: 0, dmg: 9 });
+  swing(sim, p); assert.equal(sim.shots.length, 0, '火球被吹散'); assert.equal(p.hp, p.maxHp);
+  // 落葉圈是場地預兆，不受風刃影響
+  sim.hazards.push({ id: 998, kind: 'circle', x: 1, z: 1.5, r: 1, t: 0, dur: 5, dmg: 5 });
+  swing(sim, p); assert.equal(sim.hazards.length, 1);
+});
+
+test('機弩手：箭矢最多貫穿兩個敵人 23／16，第三個不中；透甲每級第二隻 +3', () => {
+  let sim = sandbox({ job: 8 }), p = P(sim); put(p, 1, 3.5, Math.PI);
+  let a = foe(sim, 'guard', 1, 1.5, big), b = foe(sim, 'guard', 1, 0, big), c = foe(sim, 'guard', 1, -1.5, big);
+  swing(sim, p, 2); assert.deepEqual([a.hp, b.hp, c.hp], [500 - 23, 500 - 16, 500]); assert.equal(sim.shots.length, 0); assert.equal(p.combo, 1);
+  sim = sandbox({ job: 8 }); p = P(sim); p.up.tech = 2; put(p, 1, 3.5, Math.PI); a = foe(sim, 'guard', 1, 1.5, big); b = foe(sim, 'guard', 1, 0, big);
+  swing(sim, p, 2); assert.deepEqual([a.hp, b.hp], [500 - 23, 500 - 22]);
+  sim = sandbox({ job: 8 }); p = P(sim); put(p, 1, 3.5, Math.PI); swing(sim, p, 2); assert.equal(p.combo, 0, '射空不算連擊');
+});
+
+test('盾衛：進度 0.20–0.48 正面受傷減半且不被打斷；背後與地面攻擊擋不住；擋下後盾擊 +10', () => {
+  const at = (sec) => { const sim = sandbox({ job: 9 }); const p = P(sim); put(p, 0, 2, 0); const e = foe(sim, 'guard', 0, 3.3, big); press(p, 'a'); run(sim, sec); return { sim, p, e }; };
+  let { sim, p, e } = at(0.3 * 1.1);
+  assert.equal(sim.hurtPlayer(p, 20, 0, 4), 'hit'); assert.equal(p.hp, 90, '正面減半'); assert.equal(p.state, 'attack', '不被打斷');
+  run(sim, 1); assert.equal(e.hp, 500 - 34, '格擋成功，盾擊 24 + 10');
+  ({ sim, p, e } = at(0.3 * 1.1)); p.up.tech = 2; sim.hurtPlayer(p, 20, 0, 4); run(sim, 1); assert.equal(e.hp, 500 - 40, '反震每級 +3');
+  ({ sim, p, e } = at(0.3 * 1.1)); sim.hurtPlayer(p, 20, 0, 0); assert.equal(p.hp, 80, '背後來的擋不住'); assert.equal(p.state, 'hurt');
+  ({ sim, p, e } = at(0.3 * 1.1)); sim.hurtPlayer(p, 20, 0, 4, true); assert.equal(p.hp, 80, '地面攻擊擋不住');
+  ({ sim, p, e } = at(0.1 * 1.1)); sim.hurtPlayer(p, 20, 0, 4); assert.equal(p.hp, 80, '還沒舉好盾');
+  ({ sim, p, e } = at(0.5 * 1.1)); sim.hurtPlayer(p, 20, 0, 4); assert.equal(p.hp, 80, '盾已經推出去');
+  ({ sim, p, e } = at(1.2)); assert.equal(e.hp, 500 - 24, '沒擋到東西：盾擊 24');
+  // 落葉圈落在舉盾的盾衛身上：照常全額
+  ({ sim, p, e } = at(0.25 * 1.1)); sim.hazards.push({ id: 997, kind: 'circle', x: p.x, z: p.z + 0.3, r: 1, t: 0, dur: 0.05, dmg: 12 }); run(sim, 0.1); assert.equal(p.hp, 88);
+});
+
+test('煉金師：星火瓶落在瞄準的敵人腳下，15 傷後留 2 秒燃燒區每半秒 4；同一人的火區不疊傷；隔柱不炸', () => {
+  let sim = sandbox({ job: 10 }), p = P(sim); put(p, 1, 3.5, Math.PI);
+  let e = foe(sim, 'guard', 1, 0, big), edge = foe(sim, 'guard', 2.9, 0, big), away = foe(sim, 'guard', 4.2, 0, big);
+  press(p, 'a'); let landed = -1; run(sim, 0.95, (i) => { if (landed < 0 && e.hp < 500) landed = i * TICK; });
+  near(landed, 0.73 * 1.16, TICK * 1.5, '落地時刻'); assert.equal(e.hp, 500 - 15); assert.equal(edge.hp, 500 - 15, '半徑 1.6 內'); assert.equal(away.hp, 500);
+  assert.equal(sim.zones.filter((z) => z.kind === 'fire').length, 1);
+  run(sim, 2.3); assert.equal(e.hp, 500 - 15 - 16, '燃燒 2 秒共四跳'); assert.equal(sim.zones.length, 0); assert.equal(p.combo, 1);
+  // 兩片火區重疊：同一位旅人的不疊傷
+  sim = sandbox({ job: 10 }); p = P(sim); e = foe(sim, 'guard', 1, 0, big);
+  for (const dx of [0, 0.3]) sim.zones.push({ id: sim.nextId++, kind: 'fire', x: 1 + dx, z: 0, r: 1.6, t: 0, dur: 2, next: 0.5, owner: 'p0' });
+  run(sim, 2.2); assert.equal(e.hp, 500 - 16, '同玩家火區不疊傷');
+  sim = sandbox({ job: 10 }); p = P(sim); p.up.tech = 2; put(p, 1, 3.5, Math.PI); e = foe(sim, 'guard', 1, 0, big);
+  swing(sim, p, 4.5); assert.equal(e.hp, 500 - 15 - 24, '久燃每級 +0.5 秒＝多一跳');
+  // 放手後鎖定落點：敵人之後走開就炸不到
+  sim = sandbox({ job: 10 }); p = P(sim); put(p, 1, 3.5, Math.PI); e = foe(sim, 'guard', 1, 0, big);
+  press(p, 'a'); run(sim, 0.448 * 1.16 + 0.03); e.x = 5; e.z = -3; run(sim, 3); assert.equal(e.hp, 500);
+});
+
+test('輪刃使：去程與回程各 13，回程再中同一敵人 +5；輪刃回手前不能再擲；碰到燈座提前折返', () => {
+  let sim = sandbox({ job: 11 }), p = P(sim); put(p, 1, 3.5, Math.PI);
+  let e = foe(sim, 'guard', 1, 1.2, big), far = foe(sim, 'guard', 1, -1.2, big);
+  press(p, 'a'); const at = []; let last = 500, maxD = 0, throws = 0;
+  run(sim, 1.3, (i) => {
+    if (e.hp < last) { at.push(i * TICK); last = e.hp; }
+    for (const s of sim.shots) maxD = Math.max(maxD, 3.5 - s.z);
+    if (i === 40) press(p, 'a');
+    for (const ev of sim.events) if (ev.k === 'fling') throws++;
+    sim.events.length = 0;
+  });
+  assert.equal(at.length, 2); assert.equal(e.hp, 500 - 13 - 18); assert.equal(far.hp, 500, '最遠只到身前 3.56');
+  near(maxD, 3.56, 0.05, '折返距離'); assert.ok(at[0] < 0.53 * 1.12 && at[1] > 0.53 * 1.12 && at[1] < 0.862 * 1.12 + TICK, '一次在去程、一次在回程');
+  assert.equal(throws, 1, '輪刃還在外面時不能再擲'); assert.equal(p.combo, 1);
+  sim = sandbox({ job: 11 }); p = P(sim); p.up.tech = 2; put(p, 1, 3.5, Math.PI); e = foe(sim, 'guard', 1, 1.2, big);
+  swing(sim, p); assert.equal(e.hp, 500 - 13 - 22, '回鋒每級 +2');
+  // 燈座 (-2, 0) 擋在中間：提前折返，後面的敵人不中
+  sim = sandbox({ job: 11 }); p = P(sim); put(p, -2, 2.2, Math.PI); e = foe(sim, 'guard', -2, -1.1, big);
+  let minZ = 9; press(p, 'a'); run(sim, 1.3, () => { for (const s of sim.shots) minZ = Math.min(minZ, s.z); });
+  assert.ok(minZ > 0.405, `輪刃不可越過燈座，最遠到 z=${minZ}`); assert.equal(e.hp, 500); assert.equal(sim.shots.length, 0, '輪刃回到手上');
+});
+
+test('新種族被動：踏雪、潮息、藏果、春芽', () => {
+  // 雪兔族：完美閃避縮短這次閃身的冷卻 0.35 秒，每次閃身只算一次
+  const cdAfter = (race, up = 0, hits = 1) => { const sim = sandbox({ race }); const p = P(sim); p.up.race = up; put(p, 0, 2, 0); press(p, 'd'); run(sim, 0.1); const cd = p.dodgeCd; for (let i = 0; i < hits; i++) sim.hurtPlayer(p, 10, 0, 4); return cd - p.dodgeCd; };
+  near(cdAfter(4), 0.35, 1e-6, '踏雪'); near(cdAfter(4, 0, 3), 0.35, 1e-6, '同一次閃身不重複'); near(cdAfter(4, 2), 0.45, 1e-6, '每級再減 0.05'); near(cdAfter(4, 3), 0.5, 1e-6, '上限 0.5'); assert.equal(cdAfter(0), 0);
+  // 潮鰓族
+  let sim = sandbox({ race: 5, players: 2 }), p = P(sim), q = P(sim, 1); put(p, 0, 2, 0); put(q, 2, 2, 0); p.hp = 50; q.hp = 40;
+  let e = foe(sim, 'guard', 0, 3.2, big);
+  sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 50, '還沒滿 5 秒');
+  run(sim, 5.1); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 54); assert.equal(q.hp, 44, '自己與 3 公尺內的旅人各回 4');
+  run(sim, 6); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 54, '冷卻 8 秒');
+  run(sim, 2.1); put(q, 5, 2, 0); p.up.race = 2; sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 60, '每級 +1'); assert.equal(q.hp, 44, '太遠的旅人不回');
+  run(sim, 9); sim.hurtPlayer(p, 4, 0, 4); run(sim, 3); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 56, '受傷後要重新等 5 秒');
+  // 山狸族
+  sim = sandbox({ race: 6 }); p = P(sim); put(p, 0, 2, 0);
+  sim.hurtPlayer(p, 60, 0, 4); assert.equal(p.hp, 40, '還在 35% 以上'); p.inv = 0;
+  sim.hurtPlayer(p, 10, 0, 4); assert.equal(p.hp, 30 + 12, '首次跌到 35% 以下回 12%'); p.inv = 0;
+  sim.hurtPlayer(p, 20, 0, 4); assert.equal(p.hp, 22, '每小關一次');
+  sim.beginStage(); sim.phase = 'fight'; p.inv = 0; p.up.race = 2; p.hp = 40; sim.hurtPlayer(p, 10, 0, 4); assert.equal(p.hp, 30 + 18, '換關後恢復；每級 +3 個百分點');
+  sim = sandbox({ race: 6 }); p = P(sim); sim.hurtPlayer(p, 200, 0, 4); assert.equal(p.state, 'down', '致命傷不觸發');
+  // 花鹿族
+  sim = sandbox({ race: 7, players: 2 }); p = P(sim); q = P(sim, 1); put(p, 0, 3.5, 0); put(q, 4, 3, 0);
+  e = foe(sim, 'guard', 0, 1, big); const e2 = foe(sim, 'guard', 3, 0, big);
+  sim.hurtEnemy(e, 5, p, {}); sim.hurtEnemy(e2, 5, p, {});
+  assert.equal(sim.zones.filter((z) => z.kind === 'bloom').length, 1, '每小關只留一朵');
+  sim.tick(); assert.equal(q.shield, 0); put(q, 0.3, 1.2, 0); sim.tick();
+  assert.equal(q.shield, 10, '第一位走近的旅人得 10 護盾'); assert.equal(sim.zones.length, 0);
+  sim = sandbox({ race: 7 }); p = P(sim); p.up.race = 2; put(p, 0, 3.5, 0); e = foe(sim, 'guard', 0, 1, big);
+  sim.hurtEnemy(e, 5, p, {}); run(sim, 6.1); assert.equal(sim.zones.length, 0, '6 秒後消失');
+  sim.beginStage(); sim.phase = 'fight'; e = foe(sim, 'guard', -2, 0.5, big); sim.hurtEnemy(e, 5, p, {});
+  const z = sim.zones[0]; assert.ok(!insideLantern({ x: z.x, z: z.z }, 0.28), '花不會落在燈座裡');
+  put(p, z.x, z.z, 0); sim.tick(); assert.equal(p.shield, 16, '單人自己撿；每級 +3');
+});
+
+test('職業解鎖：後八職各 80 點，舊存檔照常可用，解鎖後進入下一趟的隨機池；旅途中保留抽到的新職', () => {
+  for (let j = 2; j < 12; j++) assert.equal(meta.JOB_COST[j], 80);
+  assert.equal(meta.JOB_COST[0], undefined); assert.equal(meta.JOB_COST[1], undefined);
+  const old = meta.cleanProfile({ v: 1, points: 200, earned: 300, clears: 2, perks: { vigor: 2 }, jobs: [0, 1, 3], diff: 1, claimed: ['x'] });
+  assert.deepEqual(old.jobs, [0, 1, 3]); assert.equal(old.points, 200); assert.equal(old.perks.vigor, 2);
+  assert.deepEqual(meta.unlockJob(old, 9), { ok: true, price: 80 }); assert.deepEqual(old.jobs, [0, 1, 3, 9]);
+  assert.equal(meta.unlockJob(old, 12).ok, false); assert.equal(meta.unlockJob(old, 9).ok, false);
+  assert.deepEqual(meta.carry(old).jobs, [0, 1, 3, 9]);
+  const sim = new EmberSim({ seed: 3 }); const p = sim.addPlayer('a', '', null, meta.carry(old)); sim.startJourney();
+  const seen = new Set(); for (let i = 0; i < 80; i++) { sim.startJourney(); seen.add(p.job); }
+  assert.deepEqual([...seen].sort((a, b) => a - b), [0, 1, 3, 9]);
+  // 重試與換關沿用；重連還原
+  p.job = 9; p.race = 6; sim.phase = 'defeat'; sim.retry(); assert.deepEqual([p.race, p.job], [6, 9]);
+  const keep = sim.seat(p); sim.removePlayer('a'); const back = sim.addPlayer('a2', '', keep, meta.carry(old)); assert.deepEqual([back.race, back.job], [6, 9]);
+  const snap = sim.snapshot(); assert.ok(Array.isArray(snap.zones)); assert.equal(snap.players[0].job, 9); assert.equal(typeof snap.players[0].guard, 'boolean');
+  JSON.stringify(snap);
+});
+
+test('公平對戰：電腦操作的十二種職業在不作弊下能推進，且敵人確實會造成傷害', () => {
+  for (let job = 0; job < 12; job++) {
     let best = -1, hurt = 0;
-    for (let seed = 1; seed <= 3; seed++) {
+    for (let seed = 1; seed <= (job < 4 ? 3 : 2); seed++) {
       const sim = new EmberSim({ seed: seed * 7 + job }); sim.addPlayer('p0', '', null, { jobs: [0, 1, 2, 3] }); sim.startJourney();
       const p = sim.players.get('p0'); p.job = job;
       for (let i = 0; i < 60 * 2400 && sim.phase !== 'victory' && sim.phase !== 'defeat'; i++) {
@@ -770,7 +966,7 @@ test('公平對戰：電腦操作的四種職業在不作弊下能推進，且�
     assert.ok(best >= 2, `職業 ${job} 至少應打到第三小關，實際最遠第 ${best + 1} 關`);
     assert.ok(hurt > 0, '敵人應能傷到玩家');
     const where = best >= 18 ? '三境通關' : `${['夕楓城', '幽竹祠', '月潮灣'][Math.floor(best / 6)]}第 ${(best % 6) + 1} 關`;
-    console.log(`    ${['劍士', '重錘衛', '星術師', '槍騎士'][job]}：三趟最遠 ${where}，共受傷 ${hurt}`);
+    console.log(`    ${JOBS[job]}：${job < 4 ? '三' : '兩'}趟最遠 ${where}，共受傷 ${hurt}`);
   }
 });
 

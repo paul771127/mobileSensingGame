@@ -18,7 +18,29 @@ const paths = {
   shield: 'M12 2L21 6Q21 17 12 22Q3 17 3 6ZM12 6V17',
   dodge: 'M2 6H12L7 12H19L11 19M2 17H5',
   down: 'M12 2V16M6 11L12 17 18 11M3 21H21',
+  // 以下為新增四族八職的暫代圖示（線條簡圖），待正式圖示替換
+  rabbit: 'M8 10V3Q10 2 11 9M13 9Q14 2 16 3V10M6 15A6 6 0 1 0 18 15 6 6 0 1 0 6 15M10 14V15M14 14V15',
+  gill: 'M2 12Q8 4 16 12Q8 20 2 12M16 12L22 7V17ZM7 11V12',
+  tanuki: 'M4 6L8 9H16L20 6 19 15Q12 23 5 15ZM8 13H10M14 13H16M11 17H13',
+  deer: 'M9 11L6 3M6 7L3 6M15 11L18 3M18 7L21 6M7 13Q12 9 17 13L12 22Z',
+  twin: 'M3 21L14 4 16 3 15 6ZM21 21L10 4 8 3 9 6Z',
+  bell: 'M12 3V5M6 17Q6 6 12 5Q18 6 18 17ZM4 17H20M12 17V21',
+  fist: 'M6 10H18V17Q12 21 6 17ZM6 10V7H9V10M9 7H12V10M12 7H15V10M15 8H18V10',
+  fan: 'M12 21L3 9Q12 2 21 9ZM12 21L8 6M12 21L16 6',
+  crossbow: 'M12 2V22M4 8Q12 3 20 8M4 8L12 14 20 8M9 19L12 22 15 19',
+  bulwark: 'M12 2L20 5V12Q20 18 12 22Q4 18 4 12V5ZM12 8A3 3 0 1 0 12 14 3 3 0 1 0 12 8',
+  flask: 'M10 2H14M10 2V8L5 18Q4 21 7 21H17Q20 21 19 18L14 8V2M7 15H17',
+  glaive: 'M12 4A8 8 0 1 0 12 20 8 8 0 1 0 12 4M12 9A3 3 0 1 0 12 15 3 3 0 1 0 12 9M12 1V4M12 20V23M1 12H4M20 12H23',
+  snow: 'M12 2V22M3 7L21 17M3 17L21 7M9 4L12 7 15 4M9 20L12 17 15 20',
+  tide: 'M2 9Q6 4 10 9T18 9 22 9M2 16Q6 11 10 16T18 16 22 16',
+  berry: 'M12 8V3M12 5Q16 2 18 5M6 14A6 6 0 1 0 18 14 6 6 0 1 0 6 14M10 12V13',
+  sprout: 'M12 22V11M12 13Q4 13 4 5Q12 5 12 13M12 11Q20 11 20 3Q12 3 12 11',
 }
+// 編號同 sim.js：種族 0–7、職業 0–11
+export const RACE_ICONS = ['human', 'forest', 'fox', 'dragon', 'rabbit', 'gill', 'tanuki', 'deer']
+export const JOB_ICONS = ['sword', 'hammer', 'wand', 'spear', 'twin', 'bell', 'fist', 'fan', 'crossbow', 'bulwark', 'flask', 'glaive']
+const TECH_ICONS = ['slash', 'quake', 'star', 'pierce', 'twin', 'bell', 'fist', 'fan', 'crossbow', 'bulwark', 'flask', 'glaive']
+const TRAIT_ICONS = ['heal', 'homing', 'haste', 'shield', 'snow', 'tide', 'berry', 'sprout']
 export function emblem(key) {
   return (
     '<svg class="emblem" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' +
@@ -28,9 +50,9 @@ export function emblem(key) {
 }
 export function icons(p) {
   return [
-    ['human', 'forest', 'fox', 'dragon'][p.race],
-    ['sword', 'hammer', 'wand', 'spear'][p.job],
-    ['slash', 'quake', 'star', 'pierce'][p.job],
-    ['heal', 'homing', 'haste', 'shield'][p.race],
+    RACE_ICONS[p.race],
+    JOB_ICONS[p.job],
+    TECH_ICONS[p.job],
+    TRAIT_ICONS[p.race],
   ].map(emblem)
 }

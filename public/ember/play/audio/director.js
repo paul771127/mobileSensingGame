@@ -1,8 +1,11 @@
 // One director per client. Network and local games feed this the same snapshots.
 // Thresholds use normalized animation time, so cancelling an attack also cancels its release.
-const grips = ['swordGrip', 'hammerLift', 'starGather', 'spearGrip']
-const releases = ['swordCut', 'hammerFall', null, 'spearThrust']
-const impacts = ['swordHit', 'hammerHit', 'starHit', 'spearHit']
+// Jobs 4–11 borrow the nearest existing cue until their own sounds are recorded (docs/ember-travelers.md).
+// Order: 劍士 重錘衛 星術師 槍騎士 雙刃客 鳴鈴師 拳鬥士 御風使 機弩手 盾衛 煉金師 輪刃使
+const grips = ['swordGrip', 'hammerLift', 'starGather', 'spearGrip', 'swordGrip', 'starGather', 'hammerLift', 'starGather', 'spearGrip', 'hammerLift', 'starGather', 'swordGrip']
+const releases = ['swordCut', 'hammerFall', null, 'spearThrust', 'swordCut', null, 'hammerFall', 'swordCut', 'spearThrust', 'hammerFall', null, 'swordCut']
+const impacts = ['swordHit', 'hammerHit', 'starHit', 'spearHit', 'swordHit', 'starHit', 'hammerHit', 'swordHit', 'spearHit', 'hammerHit', 'starHit', 'swordHit']
+const thresholds = [0.313, 0.315, 0, 0.295, 0.24, 0, 0.36, 0.39, 0.386, 0.45, 0, 0.365]
 const enemyCues = {
   spawn: 'spawn',
   aim: 'warn',
@@ -17,6 +20,9 @@ const enemyCues = {
 const common = {
   dodge: 'dodge',
   cast: 'starCast',
+  toss: 'starCast',
+  chime: 'buff',
+  flask: 'splash',
   burst: 'splash',
   block: 'block',
   down: 'down',
@@ -86,7 +92,7 @@ export function createDirector(play, music) {
     )
     for (const p of s.players) {
       const release = releases[p.job],
-        threshold = [0.313, 0.315, 0, 0.295][p.job]
+        threshold = thresholds[p.job]
       const last = previous?.players.find((a) => a.id === p.id)?.swing ?? -1
       if (release && p.swing >= threshold && (last < threshold || p.swing < last - 0.17)) play(release, p.x)
     }

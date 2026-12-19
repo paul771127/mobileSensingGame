@@ -118,14 +118,14 @@ try {
     assert.notEqual(sim.journeyId, oldId); assert.equal(sim.players.get(w2.ember.id).maxHp, 110); assert.equal(sim.snapshot().award, null);
     // 職業池與難度：各人照自己解鎖的職業抽；難度只能由已開放的人調，下一趟生效
     const w5 = {};
-    hub.handle(w5, { type: 'ember_join', room: w2.ember.room, name: '丁', cid: 'x5', perks: { jobs: [3], diff: 2 } });
+    hub.handle(w5, { type: 'ember_join', room: w2.ember.room, name: '丁', cid: 'x5', perks: { jobs: [3, 11, 12], diff: 2 } });
     hub.handle(w2, { type: 'ember_cmd', cmd: 'diff', level: 2 }); assert.equal(sim.nextDifficulty, 0, '沒開放的人調不動');
     hub.handle(w5, { type: 'ember_cmd', cmd: 'diff', level: 9 }); assert.equal(sim.nextDifficulty, 2);
     assert.equal(sim.difficulty, 0, '這一趟不變');
     const jobs5 = new Set(), jobs2 = new Set();
     for (let i = 0; i < 40; i++) { hub.handle(w2, { type: 'ember_cmd', cmd: 'start' }); sim.phase = 'victory'; jobs5.add(sim.players.get(w5.ember.id).job); jobs2.add(sim.players.get(w2.ember.id).job); }
     assert.equal(sim.difficulty, 2); assert.equal(sim.snapshot().difficulty, 2);
-    assert.deepEqual([...jobs5].sort(), [0, 1, 3]); assert.deepEqual([...jobs2].sort(), [0, 1]);
+    assert.deepEqual([...jobs5].sort((x, y) => x - y), [0, 1, 3, 11], '伺服器照各人解鎖的職業抽選，含新職業；不存在的編號被濾掉'); assert.deepEqual([...jobs2].sort(), [0, 1]);
     hub.leave(w5);
     console.log('✓ 連線房間：各人照自己的職業池抽選；難度由已開放的人設定，下一趟生效');
     hub.leave(w4);

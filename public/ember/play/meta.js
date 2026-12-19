@@ -13,10 +13,11 @@ export const SHOP = {
 export const PERK_KEYS = Object.keys(SHOP)
 
 // 職業解鎖：每次開新旅途從「已解鎖的職業」裡抽。起始職業人人都有，其餘用通關點數解鎖。
-// 職業編號同 sim.js 的 JOBS：0 劍士、1 重錘衛、2 星術師、3 槍騎士
+// 職業編號同 sim.js 的 JOBS：0 劍士、1 重錘衛、2 星術師、3 槍騎士、4 雙刃客、5 鳴鈴師、6 拳鬥士、7 御風使、8 機弩手、9 盾衛、10 煉金師、11 輪刃使
+// 解鎖只擴大下一趟的隨機職業池；八個種族不用解鎖，一開始就都在種族池裡
 export const START_JOBS = [0, 1]
-export const JOB_COST = { 2: 80, 3: 80 }
-const ALL_JOBS = [0, 1, 2, 3]
+const ALL_JOBS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+export const JOB_COST = Object.fromEntries(ALL_JOBS.filter((j) => !START_JOBS.includes(j)).map((j) => [j, 80]))
 
 // 難度：通關難度 n 之後開放難度 n+1。每高一級敵人更耐打、打得更痛，通關點數也更多
 export const MAX_DIFF = 5

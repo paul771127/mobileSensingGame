@@ -1,5 +1,5 @@
 import {installSound, soundtrack} from './audio/mixer.js'
-import {emblem,icons} from './maple-ui.js'
+import {emblem,icons,JOB_ICONS} from './maple-ui.js'
 import {makeTrail,updateTrail,warning,projectile,arcEffect,disposeFx,gesture,statusFx,updateStatus} from './maple-fx.js'
 import {court} from './maple-court.js'
 import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
@@ -8,7 +8,7 @@ import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
 import * as kit from '../kit.js'
 import { EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
 import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, priceOf, unlockJob, carry } from './meta.js'
-import { standCourt, isStandIn, makeStandIn, drawStandIn, disposeStandIn } from './stand-in.js'
+import { standCourt, isStandIn, makeStandIn, drawStandIn, disposeStandIn ,makeZone,drawZone,disposeZone,makeThrown,drawThrown} from './stand-in.js'
 
 const { T, V } = kit
 const { PI, sin, cos, min, max, abs, hypot } = Math
@@ -59,7 +59,7 @@ setCourt(0, 0)
 const motes = Array.from({ length: 48 }, () => kit.mesh(scene, new T.OctahedronGeometry(0.043), kit.gold))
 
 // ---------- 旅人與敵人的模型 ----------
-const heroes = new Map(), foes = new Map(), shots = new Map(), decals = new Map()
+const heroes = new Map(), foes = new Map(), shots = new Map(), decals = new Map(), zones = new Map()
 const ringGeo = new T.RingGeometry(0.36, 0.47, 32).rotateX(-PI / 2)
 function heroView(p) {
   let v = heroes.get(p.id)
@@ -284,6 +284,7 @@ function leaveToMenu(text = '') {
   for (const v of heroes.values()) dropHero(v); heroes.clear()
   for (const v of foes.values()) dropFoe(v); foes.clear();for(const {v} of fallen)dropFoe(v);fallen.length=0;setCourt(0, 0);hudKey=null;phaseSeen=null
   for (const m of shots.values()) m.removeFromParent(); shots.clear()
+  for (const v of zones.values()) disposeZone(v); zones.clear()
   for(const a of arcs)disposeFx(a.g)
   arcs.length=0;floats.length=0
   for (const v of decals.values()) { disposeFx(v.g) } decals.clear()
@@ -313,7 +314,7 @@ function drawShop(msg = '') {
       <button data-buy="${k}" ${price == null || price > profile.points ? 'disabled' : ''}>${price == null ? '已買滿' : `${price} 點`}</button></div>`
   }).join('') + Object.keys(JOB_COST).map((j) => {
     const own = profile.jobs.includes(Number(j))
-    return `<div class="item"><b>${emblem(['sword', 'hammer', 'wand', 'spear'][j])}${JOBS[j]}</b><i>職業解鎖</i><span>解鎖後，開新旅途時有機會抽到${JOBS[j]}（${TECHNIQUES[j]}）。目前可抽：${profile.jobs.map((k) => JOBS[k]).join('、')}</span>
+    return `<div class="item"><b>${emblem(JOB_ICONS[j])}${JOBS[j]}</b><i>職業解鎖</i><span>解鎖後，開新旅途時有機會抽到${JOBS[j]}（${TECHNIQUES[j]}）。目前可抽：${profile.jobs.map((k) => JOBS[k]).join('、')}</span>
       <button data-job="${j}" ${own || JOB_COST[j] > profile.points ? 'disabled' : ''}>${own ? '已解鎖' : `${JOB_COST[j]} 點`}</button></div>`
   }).join('')
 }
@@ -380,6 +381,11 @@ function rollCards() {
   return '<div class="rolls">' + state.players.map((p) => `<div style="--c:${css(SLOT_COLORS[p.slot % 4])}"><b>${RACES[p.race]}・${JOBS[p.job]}</b><span>${esc(p.name)}</span></div>`).join('') + '</div>'
 }
 // 每次收到新狀態（本機每格、連線每次廣播）處理一次性的事件
+const THROWN = new Set(['arrow', 'flask', 'glaive'])
+const BUFF_TEXT = { // 飄字、地面圈顏色、字色
+  heal: ['回復', 0x84ff91, '#7fe07a'], ward: ['還魂符', 0xffe28a, '#ffe28a'], shield: ['護盾', 0x73ffff, '#7ce6ff'],
+  tide: ['潮息', 0x7fd8ff, '#8fdcff'], berry: ['藏果', 0xffb86a, '#ffc98a'], guard: ['格擋', 0xffe28a, '#ffe28a'],
+}
 function onState() {
   soundtrack(state)
   for (const e of state.events) {
@@ -400,7 +406,13 @@ function onState() {
     else if (e.k === 'block') { spark(e.x, 0.9, e.z, 0.6); floatText(e.x, 1.5, e.z, '擋下', '#cfd8dc', 0.8) }
     else if (e.k === 'bonk') { spark(e.x, 1, e.z, 1.3); floatText(e.x, 1.9, e.z, '暈眩', '#ffe28a'); shake = max(shake, 0.1) }
     else if (e.k === 'perfect'){shock(e.x,e.z,1.04,0x7ce6ff);floatText(e.x,2.1,e.z,'完美閃避','#7ce6ff',1.1)}
-    else if(e.k==='buff'&&e.x!=null) {shock(e.x,e.z,.85,e.what==='heal'?0x84ff91:e.what==='ward'?0xffe28a:0x73ffff);floatText(e.x, 2.1, e.z, e.what === 'heal' ? '連擊回氣 +6' : e.what === 'ward' ? '還魂符' : '龍鱗護盾', e.what === 'heal' ? '#7fe07a' : e.what === 'ward' ? '#ffe28a' : '#7ce6ff', 1.05)}
+    else if(e.k==='buff'&&e.x!=null) {const [text,hex,color]=BUFF_TEXT[e.what]||BUFF_TEXT.shield;shock(e.x,e.z,.85,hex);floatText(e.x, 2.1, e.z, text, color, 1.05)}
+    // 新職業：位置與範圍都來自模擬事件
+    else if (e.k === 'chime') { shock(e.x, e.z, e.r, e.heal ? 0x84ff91 : 0xffe28a); shock(e.x, e.z, e.r * 0.6, 0xfff4bc) }
+    else if (e.k === 'punch') { if (e.hit) { spark(e.x, 1, e.z, 1.5); shake = max(shake, 0.1) } }
+    else if (e.k === 'bash') { shock(e.x, e.z, 0.9, e.big ? 0xffd36a : 0xfff7bb); if (e.big) { spark(e.x, 1, e.z, 1.6); shake = max(shake, 0.12) } }
+    else if (e.k === 'flask') { shock(e.x, e.z, e.r, 0xffb52e); puff(e.x, e.z, 0x54f0a8, 12, 0.3); spark(e.x, 0.6, e.z, 1.4) }
+    else if (e.k === 'bloom') { puff(e.x, e.z, 0xff9ac4, 8, 0.3); floatText(e.x, 1.6, e.z, '春芽', '#ffb7d5', 0.95) }
     else if (e.k === 'revive') floatText(e.x, 2.1, e.z, '重新站起', '#7fe07a', 1.1)
     else if (e.k === 'roar') { shock(e.x, e.z, 3.6, 0xff5a3c); shake = max(shake, 0.3) }
     else if (e.k === 'cut') { const v = foes.get(e.id); if (v && v.standIn && !v.boss) v.spin = 1; spark(e.x + sin(e.yaw) * 1.6, 1, e.z + cos(e.yaw) * 1.6, 1.4) }
@@ -509,6 +521,11 @@ function updateHud(now) {
     if (p.pend > 0 && state.phase !== 'levelup') tags.push('過關後選強化')
     if (p.shield > 0) tags.push(`護盾 ${p.shield}`)
     if (p.race === 0 && p.combo % 3 === 2) tags.push('下一擊回氣')
+    if (p.guard) tags.push('舉盾中'); else if (p.guarded) tags.push('盾擊加重')
+    if (p.job === 5 && p.chime === 2) tags.push('下一響回復')
+    if (p.tide) tags.push('潮息就緒')
+    if (p.berry) tags.push('藏果')
+    if (p.bloom) tags.push('春芽')
     const line=c.querySelector('.tags')
     const label=tags.join('　')
     const glyph=p.state==='down'?'down':p.shield?'shield':p.haste?'haste':p.homing?'homing':'dodge'
@@ -552,6 +569,9 @@ function drawHero(v, p, dt, t, age) {
   kit.poseHero(hero, { t, gait: min(1, p.gait) * (1 - v.down), cycle: p.step, swing, dodge, hurt: max(v.hurt, v.down * 0.6) })
   gesture(v,p,state,t,dt,dodge,swing);updateStatus(v.status,p,t)
   if (v.mix < 1) { v.mix = min(1, v.mix + dt / 0.1); kit.blendPose(hero, v.from, kit.smooth(v.mix)) }
+  // 飛行道具由模擬決定位置：模型上畫廊用的飛行件一律隱藏；自己的藥瓶或輪刃還在外面時，手上那件也不顯示
+  const gear = hero.details && hero.details.gear
+  if (gear && gear.flight) { gear.flight.visible = false; if (p.job !== 8 && state.shots.some((s) => s.owner === p.id && (s.kind === 'flask' || s.kind === 'glaive'))) gear.held.visible = false }
   hero.root.visible=true;updateTrail(v,t,swing)
   v.ring.position.set(v.x, 0.03, v.z)
   v.ring.material.opacity = p.state === 'down' ? 0.35 : 0.85
@@ -572,11 +592,25 @@ function drawWorld(dt, t) {
   for (const s of state.shots) {
     seen.add(s.id)
     let m = shots.get(s.id)
+    if (THROWN.has(s.kind)) { // 箭、藥瓶、輪刃：用旅人模型上的飛行件
+      if (!m) { m = makeThrown(scene, s, heroes.get(s.owner)?.hero); shots.set(s.id, m) }
+      drawThrown(m, s, t, age)
+      continue
+    }
     if (!m) { m = projectile(scene,s); shots.set(s.id, m) }
     m.rotation.y=Math.atan2(s.vx,s.vz);m.rotation.z=t*6
     m.position.set(s.x + s.vx * age, 1.0 + 0.05 * sin(t * 20 + s.id), s.z + s.vz * age)
   }
   for (const [id, m] of shots) if (!seen.has(id)) { m.removeFromParent(); shots.delete(id) }
+  // 旅人留下的區域：風刃、燃燒區、春芽
+  seen.clear()
+  for (const z of state.zones || []) {
+    seen.add(z.id)
+    let v = zones.get(z.id)
+    if (!v) { v = makeZone(scene, z); zones.set(z.id, v) }
+    drawZone(v, z, t)
+  }
+  for (const [id, v] of zones) if (!seen.has(id)) { disposeZone(v); zones.delete(id) }
   // 地面預兆
   seen.clear()
   for (const h of state.hazards) {

@@ -178,7 +178,7 @@ export function makeTrail(scene, job) {
     depthWrite: false,
     transparent: true,
     opacity: 0.52,
-    color: [0xd6fcff, 0xffb947, 0x99ffff, 0x6bffb5][job],
+    color: [0xd6fcff, 0xffb947, 0x99ffff, 0x6bffb5, 0xd6fcff, 0xffe28a, 0xffb947, 0xbdfff4, 0xffffff, 0xffe28a, 0xffffff, 0xffffff][job],
   })
   const o = new T.Mesh(g, material)
   scene.add(o)
@@ -188,11 +188,12 @@ export function makeTrail(scene, job) {
 }
 export function updateTrail(v, t, swing) {
   const { o, pos, job, samples } = v.trail
-  const from = [0.345, 0.394, 0.42, 0.285][job],
-    end = [0.61, 0.642, 0.65, 0.49][job]
+  // 後八職為暫代刀光：雙刃、鈴、扇、盾沿主手武器拉出；拳套與飛行道具（from > end）不畫
+  const from = [0.345, 0.394, 0.42, 0.285, 0.26, 0.42, 9, 0.4, 9, 0.45, 9, 9][job],
+    end = [0.61, 0.642, 0.65, 0.49, 0.68, 0.6, 0, 0.58, 0, 0.62, 0, 0][job]
   const blade = v.hero.blade
   if (swing >= from && swing <= end) {
-    const tip = [1.45, 1.248, 1.26, 1.69][job]
+    const tip = [1.45, 1.248, 1.26, 1.69, 1, 1, 1, 1, 1, 0.6, 1, 1][job]
     samples.unshift({
       t,
       a: blade.localToWorld(new V(0, tip - 0.42, 0)),

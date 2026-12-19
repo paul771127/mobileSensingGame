@@ -61,7 +61,7 @@ export function botInput(sim, id) {
   for (const e of sim.enemies) { const d = Math.hypot(e.x - p.x, e.z - p.z) + (e.type === 'lamp' || e.type === 'sprout' ? -1.5 : 0) + (e.air ? 50 : 0); if (d < bd) { bd = d; tgt = e; } }
   if (!tgt) { if (Math.hypot(p.x, p.z - 1.5) > 0.5) goto(0, 1.5); return inp; }
   const J = JOB[p.job], d = Math.hypot(tgt.x - p.x, tgt.z - p.z);
-  const range = (p.job === 0 ? 1.5 : p.job === 1 ? 2.0 : p.job === 2 ? 6 : 2.4) + tgt.def.r;
+  const range = [1.5, 2.0, 6, 2.4, 1.3, 2.4, 1.1, 3.6, 6, 1.2, 3.6, 2.8][p.job] + tgt.def.r;
   const sight = !segmentBlocked(p.x, p.z, tgt.x, tgt.z, 0.15);
   if (d <= range && sight && tgt.state !== 'spawn') {
     inp.mx = tgt.x - p.x; inp.mz = tgt.z - p.z; // 出手時面向目標
