@@ -100,6 +100,7 @@ try {
     const w3 = {};
     hub.handle(w3, { type: 'ember_join', room: w2.ember.room, name: '甲', cid: 'x1' });
     const back = sim.players.get(w3.ember.id);
+    assert.equal(back.build.path, 2, '重連保留選定流派');
     assert.equal(back.level, 2); assert.equal(back.up[key], 1, '重連保留等級與強化');
     assert.equal(sim.players.get(w2.ember.id).level, 1);
     // 商店物品：加入時帶入、各人各自生效；旅途中更新下一趟才算；通關時狀態附上旅途 ID 與點數
@@ -164,6 +165,7 @@ try {
       hub.handle(u2, { type: 'ember_cmd', cmd: 'retry' }); assert.equal(s2.phase, 'levelup', '選強化期間再按重試沒有作用');
       hub.handle(u2, { type: 'ember_cmd', cmd: 'pick', idx: 0 }); assert.equal(q3.pend, 1);
       hub.handle(u3, { type: 'ember_cmd', cmd: 'pick', idx: 1 }); s2.tick();
+      assert.equal(q3.build.path, 1); assert.equal(q2.build.path, null);
       assert.equal(s2.phase, 'intro'); assert.equal(s2.stage, 2); assert.deepEqual([q3.race, q3.job, q3.level], [...who, 2]); assert.equal(q3.hp, q3.maxHp);
       hub.leave(u2); hub.leave(u3);
       console.log('✓ 連線房間：逐關獎勵各領一次、重連不重領；重試前先選強化再回原關');

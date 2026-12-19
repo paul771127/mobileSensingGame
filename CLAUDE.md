@@ -25,3 +25,7 @@
 ## 落敗後的進度
 
 請讀 [原關重試與永久成長](docs/ember-rekindle.md)。逐關獎勵（小關 4、境主 10、有交戰的落敗 8）、落敗畫面的商店與重試前選強化都已接入：模擬端 `sim.settle` 每場結算一次，存檔端 `meta.claimStage` 以旅途 ID 加序號去重，和全破的 `claim` 分開。結算畫面沿用 rekindle.js 的元件。
+
+## 技能流派
+
+請讀 [十二職流派與專精](docs/ember-paths.md)。選卡、試選和遊戲共用 paths.js 與 sim.js，保留快照和重連座位的 build。單人及同機不倒數，連線 15 秒。試選入口為 /ember/play/paths.html。路線和奇遇只保留到本趟結束，商店與點數維持跨旅途。

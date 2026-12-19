@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>燼之旅 · 流派試選</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="maple.css">
+<style>
+* { box-sizing:border-box }
+body { margin:0; color:#fff0cc; background:radial-gradient(ellipse at top,#682e2b,#191321 75%); font:16px system-ui; min-height:100vh }
+main { max-width:1020px; padding:5vh 5vw; margin:auto }
+header,nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1em }
+h1 { font:700 2.1em serif; margin:0 }
+h2 { margin:1.25em 0 .25em; font-size:1.35em }
+p { color:#f3daba; line-height:1.7 }
+small { color:#f5bc69 }
+button,select { border:1px solid #c7905a88; border-radius:.7em; font:inherit; padding:.7em 1em; color:inherit; background:#2d1b29; cursor:pointer }
+button:hover,button:focus-visible { border-color:#ffd06c; background:#673226 }
+#cards { display:grid; grid-template-columns:repeat(3,1fr); gap:1em }
+#cards button { display:flex; flex-direction:column; gap:.7em; text-align:left; line-height:1.5; padding:1.15em }
+#cards b { font-size:1.18em; color:#ffda85 }
+#cards small { margin-top:auto; border-top:1px solid #ebb55555; padding-top:.7em; width:100% }
+em,#trail { font-style:normal; color:#95eed7; line-height:1.6 }
+#trail { padding:1em 0; border-block:1px solid #ce94584a }
+li { margin-bottom:.6em; font-size:.93em; line-height:1.55 }
+@media(max-width:700px){ #cards{grid-template-columns:1fr;gap:.6em} #cards button{padding:.8em; gap:.3em} main{padding-top:1.5em} }
+</style>
+<main>
+  <header><h1>燼之旅 · 流派試選</h1>
+    <nav><select aria-label="職業" id="job"></select><button id="reset">重新抽卡</button></nav>
+  </header>
+  <p>試選前十二次強化，體驗流派與專精的取捨。這裡固定使用人族，所有職業都能試選，不會改動遊戲存檔。</p>
+  <div id="trail"></div>
+  <h2 id="title"></h2><p id="note"></p>
+  <div id="cards"></div>
+  <ol id="history"></ol>
+</main>
+<script type="module" src="path-studio.js"></script>
+</html>

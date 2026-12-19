@@ -1,3 +1,4 @@
+import { PATHS, buildNames } from './paths.js'
 import {retrySummary, progressCard} from './rekindle.js'
 import {installSound, soundtrack, rewardSound} from './audio/mixer.js'
 import {emblem,icons,JOB_ICONS} from './maple-ui.js'
@@ -268,7 +269,7 @@ const playing = () => !!state && ['intro', 'fight', 'clear', 'levelup'].includes
 const show = (id, on) => $(id).classList.toggle('on', on)
 function startLocal(kind) {
   mode = kind
-  sim = new EmberSim()
+  sim = new EmberSim({ manualPicks: true })
   // 同機合作的每個座位都用這台裝置的存檔物品
   sim.addPlayer('k0', $('name').value || '旅人一', null, carry(profile))
   if (kind === 'duo') sim.addPlayer('k1', '旅人二', null, carry(profile))
@@ -453,7 +454,8 @@ function onState() {
     }
     else if (e.k === 'slam') { shock(e.x, e.z, e.r, e.foe ? 0xff5a3c : 0xfff7bb); if(!e.foe){shake=max(shake,.12);shock(e.x,e.z,e.r*.71,0xffbc42);puff(e.x,e.z,0xffac28,14,.16)} }
     else if (e.k === 'slash') { if(!e.rift)arcs.push(arcEffect(scene,e)); const v = foes.get(e.id); if(v){v.after=.35;} if(e.rift){puff(e.x+sin(e.yaw)*e.r*.5,e.z+cos(e.yaw)*e.r*.5,0xff7a2e,10,.2);shake=max(shake,.14)} }
-    else if (e.k === 'burst') { shock(e.x,e.z,1.1,0x84ffff);puff(e.x,e.z,0x70faff,14,.75); spark(e.x, 1, e.z, 1.2) }
+    else if (e.k === 'pulse') { shock(e.x,e.z,e.r,0x92ffec); puff(e.x,e.z,0xffde79,9,.44) }
+    else if (e.k === 'burst') { if(e.r!==0)shock(e.x,e.z,e.r??1.1,0x84ffff);puff(e.x,e.z,0x70faff,14,.75); spark(e.x, 1, e.z, 1.2) }
     else if (e.k === 'block') { spark(e.x, 0.9, e.z, 0.6); floatText(e.x, e.core ? 2.4 : 1.5, e.z, e.core ? '晶核護體——先擊破晶核' : '擋下', e.core ? '#b9a2ff' : '#cfd8dc', e.core ? 1 : 0.8) }
     else if (e.k === 'split') { puff(e.from.x, e.from.z, 0xffcf5f, 16, 0.6); for (const [x, z] of e.spots) { puff(x, z, 0xffcf5f, 10, 0.6); shock(x, z, 0.9, 0xffcf5f) } }
     else if (e.k === 'cores') banner('<h2><small>千鏡巫王</small>晶核護體</h2><p>場上有發亮的晶核時巫王打不動——先把晶核全部擊破</p>', 2.2)
@@ -494,7 +496,7 @@ function onState() {
       $('endText').textContent = win ? '從落楓劍聖到噬日魔君，八位首領相繼倒下，八境的餘燼歸於平靜。' : `${state.realm}「${state.stageName}」　${state.hint}`
       $('again').textContent = win ? '再走一趟（重新抽選）' : '原關重試（Enter）'
       $('fresh').style.display = win ? 'none' : ''
-      $('endStats').innerHTML = '<tr><th>旅人</th><th>組合</th><th>等級</th><th>造成傷害</th><th>擊倒</th></tr>' + state.players.map((p) => `<tr><td>${esc(p.name)}</td><td>${RACES[p.race]}・${JOBS[p.job]}</td><td>Lv.${p.level}</td><td>${p.dealt}</td><td>${p.kills}</td></tr>`).join('')
+      $('endStats').innerHTML = '<tr><th>旅人</th><th>組合</th><th>等級</th><th>造成傷害</th><th>擊倒</th></tr>' + state.players.map((p) => `<tr><td>${esc(p.name)}</td><td>${RACES[p.race]}・${JOBS[p.job]}<br>${buildNames(p).join(' · ')}</td><td>Lv.${p.level}</td><td>${p.dealt}</td><td>${p.kills}</td></tr>`).join('')
       $('banner').classList.remove('on')
       // 通關點數：以旅途 ID 為憑，同一趟只領一次（重新整理或重連也不會多領）
       const was = profile.diff
@@ -513,18 +515,41 @@ function onState() {
   if (mode === 'net' && state.nextDifficulty !== diffSeen) { diffSeen = state.nextDifficulty; drawDiff() }
 }
 // 強化選擇面板：本機模式列出每位要選的旅人，連線模式只列自己；內容變了才重畫
+function pickCard(p,o,i) {
+  const choice=o.choice
+  const title=choice?.name || o.name
+  const mark=choice ? ['sun','tech','star'][i] : o.key
+  const dots='●'.repeat(o.n)+'○'.repeat(o.max-o.n)
+  const bonus=choice ? `<small>${emblem(o.key)} 同時獲得 ${esc(o.name)}　${esc(o.desc)}</small>` : ''
+  const future=choice?.next ? `<span class="future">精修後　${esc(choice.next)}</span>` : ''
+  return `<button data-id="${p.id}" data-pick="${i}" class="${i===p.pick.cur?'cur':''}">
+    <b>${emblem(mark)}${esc(title)}</b><span>${esc(choice?.desc || o.desc)}</span>${future}${bonus}
+    <i>${choice ? '強化' : ''} ${dots}</i></button>`
+}
+function pathLine(p) {
+  const names=buildNames(p)
+  const stage=p.pick.opts[0].choice?.kind
+  const label={path:'選定流派',mastery:'選定專精',gift:'選定奇遇'}[stage]
+  const journey=names.length ? `<strong>${names.join('　›　')}</strong>` : ''
+  const count=Object.values(p.up).reduce((sum,n)=>sum+n,0)+1
+  const next=[3,5,8,12].find(n=>n>count)
+  const hint=next ? `第 ${next} 次強化選${next===3?'專精':'奇遇'}` : ''
+  const tip=stage ? `<span>${label}　選一項，另外兩項本趟不再出現</span>` : hint
+  return `<div class="pathLine">${journey}${tip}</div>`
+}
 function updatePicks() {
   if (!state || state.phase !== 'levelup') return
   const mine = state.players.filter((p) => p.pick && (mode !== 'net' || p.id === myId))
   const waiting = state.players.filter((p) => p.pick && !mine.includes(p))
-  const key = mine.map((p) => `${p.id}:${p.pend}:${p.pick.cur}:${p.pick.opts.map((o) => o.key)}`).join('|') + '#' + waiting.length
-  $('pickTime').textContent = `${Math.ceil(state.pickLeft)} 秒後自動選定`
+  const key = mine.map((p) => `${p.id}:${p.pend}:${p.pick.cur}:${p.pick.opts.map((o) => o.key + (o.choice?.name||""))}`).join('|') + '#' + waiting.length
+  $('pickTime').textContent = state.pickLeft == null ? '可慢慢選擇，原關重試會保留流派' : `${Math.ceil(state.pickLeft)} 秒後自動選定`
   if (key === pickKey) return
   pickKey = key
   const keys = (p) => mode === 'duo' ? (p.slot === 0 ? 'A／D 選擇，J 確定' : p.slot === 1 ? '←／→ 選擇，. 確定' : '手把左右選擇，A 確定') : 'A／D 或 ←／→ 選擇，J 確定，也可直接點選'
   $('picks').innerHTML = mine.map((p) => `<div class="pickrow" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
     <h3>${esc(p.name)}　<em>${RACES[p.race]}・${JOBS[p.job]}　Lv.${p.level}</em>${p.pend > 1 ? `　還有 ${p.pend} 次` : ''}<small>${keys(p)}</small></h3>
-    <div class="opts">${p.pick.opts.map((o, i) => `<button data-id="${p.id}" data-pick="${i}" class="${i === p.pick.cur ? 'cur' : ''}"><b>${emblem(o.key)}${esc(o.name)}</b><span>${esc(o.desc)}</span><i>${'●'.repeat(o.n)}${'○'.repeat(o.max - o.n)}</i></button>`).join('')}</div></div>`).join('')
+    ${pathLine(p)}
+    <div class="opts">${p.pick.opts.map((o,i)=>pickCard(p,o,i)).join('')}</div></div>`).join('')
     + (mine.length ? '' : '<p class="note">你這一關沒有升級。</p>')
     + (waiting.length ? `<p class="note">等待 ${waiting.map((p) => esc(p.name)).join('、')} 選擇強化…</p>` : '')
 }
@@ -533,12 +558,13 @@ function updateHud(now) {
   if (!state || state.phase === 'lobby') return
   // 會變動的結構（人數、組合、關卡）才重建，其餘只改寬度
   updatePicks()
-  const key = state.players.map((p) => `${p.id}:${p.race}:${p.job}:${p.name}`).join('|') + `#${state.realmIndex}#${state.stage}#${mode}`
+  const key = state.players.map((p) => `${p.id}:${p.race}:${p.job}:${p.name}:${buildNames(p).join()}`).join('|') + `#${state.realmIndex}#${state.stage}#${mode}`
   if (key !== hudKey) {
     hudKey = key
     $('cards').innerHTML = state.players.map((p) => {const [race,job,tech,trait]=icons(p);return `<div class="card" id="card-${p.id}" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
       <h3><span>${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
-      <p>${tech}${TECHNIQUES[p.job]}：${JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}</p>
+      ${p.build?.path!=null ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
+      <p>${tech}${TECHNIQUES[p.job]}　${p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}</p>
       <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div>
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : ''}"></i>`).join('')
@@ -568,13 +594,14 @@ function updateHud(now) {
     if (p.state === 'down') tags.push(p.revive > 0 ? `扶起中 ${Math.round(p.revive * 100)}%` : '倒地——等待同伴扶起')
     if (p.slow) tags.push('潮池減速')
     if (p.ward) tags.push('還魂符')
-    if (p.haste) tags.push('狐步加速')
+    if (p.haste) tags.push('移動加速')
     if (p.homing) tags.push('追擊就緒')
-    if (p.pend > 0 && state.phase !== 'levelup') tags.push('過關後選強化')
+    if (p.pend > 0 && state.phase !== 'levelup') tags.push('過關或重試可強化')
     if (p.shield > 0) tags.push(`護盾 ${p.shield}`)
+    if (p.build?.mastery === 'rhythm' && p.combo % 3 === 2) tags.push('下一擊震波')
     if (p.race === 0 && p.combo % 3 === 2) tags.push('下一擊回氣')
     if (p.guard) tags.push('舉盾中'); else if (p.guarded) tags.push('盾擊加重')
-    if (p.job === 5 && p.chime === 2) tags.push('下一響回復')
+    if (p.job === 5 && p.chime === p.chimeEvery-1) tags.push(p.build.path===1?'下一響雷震':'下一響回復')
     if (p.tide) tags.push('潮息就緒')
     if (p.berry) tags.push('藏果')
     if (p.bloom) tags.push('春芽')

@@ -43,7 +43,7 @@ export function makeZone(scene, z) {
       })
   } else if (z.kind === 'fire') {
     const bed = mesh(g, new T.CircleGeometry(z.r, 48).rotateX(-PI / 2), flat(0xfb4211, 0.35))
-    hoop(g, 0xffca5b, z.r, 0.01)
+    hoop(g, z.heal ? 0x61ffc2 : 0xffca5b, z.r, 0.01)
     const coals = Array.from({ length: 18 }, (_, i) => {
       const a = i * 2.4,
         d = z.r * 0.88 * Math.sqrt(i / 18),
@@ -109,6 +109,10 @@ export function makeThrown(scene, s, hero) {
     gem(head, flat(color), 0, 0, 0, fast ? 0.083 : 0.15, fast ? 0.46 : 0.3)
     for (const side of [-1, 1])
       gem(head, flat(0x99ecff), side * 0.1, -0.14, 0, 0.054, 0.22).rotation.z = side * 0.48
+  } else if(s.knife) {
+    const head=group(g)
+    gem(head,flat(0x89f4ff),0,.24,0,.106,.44)
+    box(head,flat(0xffc451),0,-.13,0,.37,.075,.08)
   } else if (src) {
     const c = src.clone(true)
     c.visible = true
