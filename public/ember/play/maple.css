@@ -378,3 +378,5 @@
 }
 #paused strong { font-size: clamp(26px,4vw,52px); letter-spacing: .15em; }
 #paused p { margin: 1em 0 2em; color: #fff4df; }
+#boss.awakened div i { background: linear-gradient(90deg,#a51b57,#ff3948,#ffc076); }
+#boss.awakened span { color: #ffcc8f; text-shadow: 0 2px 5px #321020, 0 0 12px #ff3429; }

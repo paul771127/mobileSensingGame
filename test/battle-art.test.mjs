@@ -23,12 +23,33 @@ import { icons, emblem } from '../public/ember/play/maple-ui.js'
 import { createDirector } from '../public/ember/play/audio/director.js'
 import { cues } from '../public/ember/play/audio/cues.js'
 
+import { rankArt } from '../public/ember/play/rank-art.js'
+import { makeFoe, drawFoe, disposeFoe } from '../public/ember/play/maple-cast.js'
+
 const scene = new T.Scene()
 function check() {
   scene.updateMatrixWorld(true)
   scene.traverse((o) => assert.ok(o.matrixWorld.elements.every(Number.isFinite)))
 }
 const origin = { x: 0, z: 0, yaw: 0, id: 1, t: 0, state: 'spawn' }
+for (const [type, def] of Object.entries(ENEMY)) {
+  if (!def.elite && !def.boss) continue
+  const maple = type === 'guard' || type === 'saint'
+  const e = { ...origin, type: def.model || type }
+  const v = (maple ? makeFoe : actor)(scene, e, def)
+  const pose = maple ? drawFoe : poseActor
+  const rank = rankArt(v, def, type)
+  const states = def.boss || def.shade ? ['spawn','chase','roar','dead'] : ['spawn','chase','broken','dead']
+  for (const state of states) {
+    const frame = { ...e, state, t: .26, p2: state === 'roar', broken: state === 'broken' }
+    pose(v, frame, 1/60, 2)
+    rank(frame, 2, 1/60)
+    check()
+  }
+  if (maple) disposeFoe(v)
+  else releaseActor(v)
+  assert.equal(scene.children.length, 0)
+}
 for (const type of [
   'magmaChief',
   'archerChief',

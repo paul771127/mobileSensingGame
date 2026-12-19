@@ -692,6 +692,39 @@ test('潮衛與滄海龍王：掀浪分四道依序拍下，站到拍過的那�
   }
 });
 
+test('八境菁英半血只破甲一次，取消自身預兆；首領半血改為咆哮進入二階段', () => {
+  for (const realm of REALMS.keys()) {
+    const sim = sandbox({ realm }), p = P(sim);
+    const enemy = stage => sim.realm.stages[stage].waves[0][0][0];
+    const e = foe(sim, enemy(4), 0, 1, { cd: 0, rainCd: 0, leapCd: 0 });
+    put(p, 0, 2);
+    sim.tick();
+    assert.equal(e.state, 'seq', e.type);
+    const foreign = { owner: 0, caster: -1 };
+    sim.hazards.push(foreign);
+    sim.hurtEnemy(e, Math.ceil(e.maxHp / 2), p, {});
+    assert.equal(e.state, 'broken', e.type);
+    assert.deepEqual(sim.hazards, [foreign]);
+    sim.hazards = [];
+    const hp = e.hp;
+    sim.hurtEnemy(e, 10, p, {});
+    assert.equal(hp - e.hp, 15);
+    run(sim, 1.5);
+    assert.equal(e.state, 'broken');
+    run(sim, .2);
+    assert.equal(e.state, 'chase');
+    sim.hurtEnemy(e, 10, p, {});
+    assert.equal(hp - e.hp, 25);
+    assert.equal(sim.events.filter(ev => ev.k === 'breakArmor').length, 1);
+    sim.enemies = [];
+    const boss = foe(sim, enemy(5), 0, 1);
+    sim.hurtEnemy(boss, Math.ceil(boss.maxHp / 2), p, {});
+    sim.tick();
+    assert.ok(boss.p2 && !boss.broken);
+    assert.equal(boss.step.kind, 'roar');
+  }
+});
+
 test('八境第五小關：單人和四人、菁英岔路及生存增援都只出現一次守關菁英', () => {
   for (const realm of REALMS.keys()) for (const players of [1, 4]) {
     for (const route of ['battle', 'elite', 'siege']) {

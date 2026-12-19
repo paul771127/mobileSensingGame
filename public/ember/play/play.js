@@ -1,3 +1,4 @@
+import {rankArt} from './rank-art.js'
 import {dress} from './heritage.js'
 import {relics,routes,terms} from './journey.js'
 import {pairPad} from './pair-pad.js'
@@ -113,13 +114,18 @@ function foeView(e){
  if(v&&v.sim!==e.type){dropFoe(v);v=null}
  if(!v){
   v=def.still?makeCore(scene,e,def):hasCast(model)?actor(scene,{...e,type:model},def):makeFoe(scene,e,def)
+  v.rank = rankArt(v,def,e.type)
   v.sim=e.type
   foes.set(e.id,v)
  }
  return v
 }
 function dropFoe(v){v.core?disposeCore(v):v.realm?releaseActor(v):disposeFoe(v)}
-const poseFoe=(v,e,dt,t,age)=>(v.core?drawCore:v.realm?poseActor:drawFoe)(v,e,dt,t,age)
+function poseFoe(v,e,dt,t,age) {
+  const pose = v.core ? drawCore : v.realm ? poseActor : drawFoe
+  pose(v,e,dt,t,age)
+  v.rank?.(e,t,dt)
+}
 // ---------- 特效 ----------
 const sparks = Array.from({ length: 10 }, () => { const g = kit.sparkBurst(scene); g.visible = false; return { g, t: 9 } })
 let sparkAt = 0
@@ -533,6 +539,11 @@ function onState() {
     else if (e.k === 'level') { floatText(e.x, 2.4, e.z, `升級 Lv.${e.level}`, '#ffe28a', 1.25); shock(e.x, e.z, 1.2, 0xffe28a) }
     else if (e.k === 'ring') { shock(e.x, e.z, 1.0, 0x8fdcff); puff(e.x, e.z, 0x8fdcff, 8, 0.4) }
     else if (e.k === 'surge') { arcs.push(impact(scene,e)); for (let i = 0; i < 18; i++) puff(e.x + (Math.random() - 0.5) * e.w, e.z+e.len*(i+.5)/18, 0x8fdcff, 4, 0.3); shake = max(shake, 0.12) }
+    else if (e.k === 'breakArmor') {
+      puff(e.x,e.z,0xffb534,18,1.25)
+      shock(e.x,e.z,1.35,0xffdb74)
+      floatText(e.x,2.8,e.z,'破甲！傷害 +50%','#ffeb9e',1.15)
+    }
     else if (e.k === 'phase') banner(`<h2><small>${ENEMY[e.type].name}</small>${P2_NAME[e.type] || '第二階段'}</h2><p>${P2_HINT[e.type] || ''}</p>`, 2.6)
     else if (e.k === 'stage') {
       const head = e.boss ? '首領' : `小關 ${e.stage + 1}／${state.stages - 1}`
@@ -691,7 +702,9 @@ function updateHud(now) {
   }
   const boss = state.enemies.find((e) => ENEMY[e.type].boss)
   $('boss').style.display = boss ? 'block' : 'none'
-  if (boss) { $('boss').firstElementChild.textContent = ENEMY[boss.type].name + (boss.p2 && P2_NAME[boss.type] ? '・' + P2_NAME[boss.type] : ''); $('boss').querySelector('i').style.width = (100 * boss.hp) / boss.maxHp + '%' }
+  if (boss) {
+    $('boss').classList.toggle('awakened',boss.p2)
+    $('boss').firstElementChild.textContent = (boss.p2 ? 'Ⅱ　' : 'Ⅰ　') + ENEMY[boss.type].name + (boss.p2 && P2_NAME[boss.type] ? '・' + P2_NAME[boss.type] : ''); $('boss').querySelector('i').style.width = (100 * boss.hp) / boss.maxHp + '%' }
 }
 
 // ---------- 每格：把狀態畫出來 ----------
@@ -900,13 +913,13 @@ function drawOverlay(dt) {
     if (!ok) continue
     const w = unit * (def.elite ? 5 : 3.2)
     if (def.elite && e.id !== state.target && !e.marked) {
-      const label = '菁英・' + def.name
+      const label = e.state === 'broken' ? '破甲　+50%' : '菁英・' + def.name
       ctx.font = 'bold ' + unit + 'px system-ui'
       ctx.strokeStyle = '#321a16'; ctx.lineWidth = 4; ctx.fillStyle = '#ffdb8a'
       ctx.strokeText(label, x, y - unit); ctx.fillText(label, x, y - unit)
     }
     ctx.fillStyle = '#1b0f14cc'; ctx.fillRect(x - w / 2 - 1, y - 3, w + 2, 6)
-    ctx.fillStyle = def.elite ? '#ffb342' : '#ff5a3c'; ctx.fillRect(x - w / 2, y - 2, (w * e.hp) / e.maxHp, 4)
+    ctx.fillStyle = e.state === 'broken' ? '#fff5c1' : def.elite ? '#ffb342' : '#ff5a3c'; ctx.fillRect(x - w / 2, y - 2, (w * e.hp) / e.maxHp, 4)
   }
   // 旅人名牌：多人時顯示，倒地者顯示扶起進度
   if (state.players.length > 1) for (const p of state.players) {

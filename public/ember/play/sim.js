@@ -400,7 +400,7 @@ export const REALM1 = {
     { name: '混合敵群', hint: '先處理遠處吐火的燈角靈，再回頭收拾近身的',
       waves: [[['imp', 'S', 3], ['lamp', 'N', 1], ['charger', 'N', 1]], [['charger', 'E', 1], ['charger', 'W', 1], ['lamp', 'N', 1], ['imp', 'S', 2]],
         [['charger', 'N', 2], ['lamp', 'E', 1], ['imp', 'S', 3]]] },
-    { name: '護法試刀', hint: '護法角靈的扇形斬之後可能接回身斬——這正是落楓劍聖的招式',
+    { name: '護法試刀', hint: '繞到護法背後躲開正面斬。菁英半血破甲，趁機追擊！',
       waves: [[['guard', 'N', 1], ['imp', 'S', 2]], [['imp', 'N', 1], ['lamp', 'E', 1], ['charger', 'W', 1]]] },
     { name: '落楓劍聖', boss: true, hint: '扇形斬後必接回身斬；等牠收刀的空檔再出手',
       waves: [[['saint', 'N', 1]]] },
@@ -1431,7 +1431,7 @@ export class EmberSim {
       if (!quiet) this.emit({ k: 'block', x: r3(e.x), z: r3(e.z), core: true })
       return false
     }
-    if (e.state === 'dazed') dmg *= 1.5
+    if (e.state === 'dazed' || e.state === 'broken') dmg *= 1.5
     let crit = false
     if (p) { // 強化：利刃、會心
       if(e.markUntil>this.time)dmg*=1.25
@@ -1448,6 +1448,14 @@ export class EmberSim {
     if (p && p.race === 5 && p.calm >= 5 && p.tideCd <= 0 && p.state !== 'down') this.tide(p)
     if (p && p.race === 7 && !p.bloomUsed) this.bloom(p, e)
     e.hp -= dmg; e.flash = 0.25
+    // 菁英半血破甲一次。只撤掉自己的預兆，已射出的箭與其他敵人的攻擊仍有效。
+    if (e.def.elite && !e.def.shade && !e.broken && e.hp > 0 && e.hp <= e.maxHp / 2) {
+      e.broken = true
+      e.seq = e.step = null
+      this.setState(e, 'broken')
+      this.hazards = this.hazards.filter(h => h.owner !== e.id && h.caster !== e.id)
+      this.emit({ k:'breakArmor', id:e.id, x:r3(e.x), z:r3(e.z) })
+    }
     const ox = fromX ?? (p ? p.x : e.x), oz = fromZ ?? (p ? p.z : e.z)
     const d = hypot(e.x - ox, e.z - oz) || 1
     if (!e.def.boss && !e.def.elite && !e.def.still) {
@@ -1632,6 +1640,10 @@ export class EmberSim {
       if (hypot(e.kx, e.kz) < 0.05) e.kx = e.kz = 0
     }
     if (e.state === 'spawn') { if (e.t >= 0.9) this.setState(e, 'chase'); return }
+    if (e.state === 'broken') {
+      if (e.t >= 1.6) { this.setState(e, 'chase'); e.cd = 0.4 }
+      return
+    }
     if (def.still) return // 晶核：不動也不攻擊
     if (def.shade && (e.life -= dt) <= 0) { e.hp = 0; this.emit({ k: 'die', id: e.id, type: e.type, x: r3(e.x), z: r3(e.z) }); return } // 分身時間到就散去
     if (e.stag > 0) { e.stag -= dt; return }
@@ -1785,10 +1797,9 @@ export class EmberSim {
         return [...seq, { kind: 'wait', dur: 1.0 }]
       }
       if (sight && d < (boss ? 2.7 : 2.4)) {
-        // 扇形斬；首領必接回身斬，護法在背後有人或隨機時才接
+        // 護法只斬正面，繞背可安全反擊。劍聖才會回身追斬。
         const seq = [fan(boss ? 0.8 : 0.9, 0, 0.45)]
-        const behind = [...this.players.values()].some((p) => p.state !== 'down' && hypot(p.x - e.x, p.z - e.z) < 3.4 && abs(wrap(atan2(p.x - e.x, p.z - e.z) - e.yaw)) > 1.9)
-        if (boss || behind || this.rand() < 0.35) seq.push(fan(boss ? 0.55 : 0.65, PI, 0))
+        if (boss) seq.push(fan(0.55, PI, 0))
         if (boss && e.p2) seq.push(fan(0.45, PI, 0))
         return [...seq, { kind: 'wait', dur: boss ? 1.1 : 1.0 }]
       }
@@ -1922,6 +1933,7 @@ export class EmberSim {
       e.step = e.seq.shift()
       if (!e.step) { e.seq = null; this.setState(e, 'chase'); e.cd = boss ? (e.p2 ? 0.35 : 0.6) : 0.8; return }
       e.t = 0
+      const firstHazard = this.hazards.length
       const s = e.step
       if (s.kind === 'fan') {
         e.yaw = wrap(e.yaw + s.turn)
@@ -1973,6 +1985,10 @@ export class EmberSim {
           this.enemies.push(this.makeEnemy(kind, q.x, q.z, a))
         }
         this.emit({ k: 'roar', x: r3(e.x), z: r3(e.z) })
+      }
+      // 地面預兆的 owner 決定是否跟隨施法者，另記 caster 供破甲取消定點攻擊。
+      if (def.elite && !def.shade) {
+        for (let i = firstHazard; i < this.hazards.length; i++) this.hazards[i].caster = e.id
       }
     }
     const s = e.step
@@ -2355,7 +2371,7 @@ export class EmberSim {
       })),
       field:[...fieldSnapshot(this),...(this.route==='shrine'&&this.phase==='fight'?[{type:'beacon',id:'beacon',x:this.mission.x,z:this.mission.z,fire:this.mission.fire}]:[])],
       enemies: this.enemies.filter(e=>!e.def.prop).map((e) => ({
-        marked:e.markUntil>this.time,id: e.id, type: e.type, x: r3(e.x), z: r3(e.z), yaw: r3(e.yaw), hp: max(0, e.hp), maxHp: e.maxHp,
+        broken:!!e.broken, marked:e.markUntil>this.time,id: e.id, type: e.type, x: r3(e.x), z: r3(e.z), yaw: r3(e.yaw), hp: max(0, e.hp), maxHp: e.maxHp,
         state: e.state === 'seq' && e.step ? e.step.show || e.step.kind : e.state, t: r3(e.t), dur: e.step ? e.step.dur : 0,
         go: !!(e.step && e.step.go), flash: e.flash > 0, p2: !!e.p2, stag: e.stag > 0, air: !!e.air, warded: !!e.def.cores && this.coresLit(),
       })),

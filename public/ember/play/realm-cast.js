@@ -96,7 +96,13 @@ export function actor(scene, e, def = {}) {
     const wing = group(chest, s * 0.243, 0.264, -0.171)
     wings.push(wing)
     if (r === 1) {
-      if (big) {
+      if (guard) {
+        // 天狗衛持雙短刃，長鼻、扇與展翼留給青竹天狗。
+        rod(hand, dark, [0, -.16, 0], [0, .16, 0], .047)
+        box(hand, gold, 0, .16, 0, .27, .05, .105)
+        lock(hand, ivory, [0, .18, 0], [s*.08, .61, .04], [s*.23, .91, .09], .084)
+        lock(wing, ink, [0,0,0], [s*.24,-.17,-.29], [s*.38,-.5,-.35], .12)
+      } else if (boss) {
         for (let j = 0; j < 5; j++)
           lock(
             wing,
@@ -138,7 +144,18 @@ export function actor(scene, e, def = {}) {
           [s * (0.85 - 0.17 * i), 0.17 - 0.27 * i, -0.34],
           0.102,
         )
-      if (big) {
+      if (guard) {
+        // 潮衛是帶盾的短尾水兵。
+        ball(head, col, s*.41,.04,-.04,.105,.23,.17)
+        if (s === -1) {
+          ball(hand, gold, 0, 0, .16, .363, .423, .124)
+          ball(hand, ink, 0, 0, .199, .317, .37, .127)
+          jewel(hand, light, 0, 0, .34, .218, .116)
+        } else {
+          rod(hand, gold, [0,-.37,0],[0,.69,0],.042)
+          jewel(hand, col,0,.79,0,.275,.105)
+        }
+      } else if (boss) {
         lock(
           head,
           gold,
@@ -237,7 +254,12 @@ export function actor(scene, e, def = {}) {
       jewel(hand, light, 0, 0.423, 0, 0.558, 0.068)
     }
   }
-  if (r === 1) {
+  if (guard) {
+    ball(head, ink, 0,.24,-.045,.47,.283,.431)
+    cone(head,gold,0,.204,0,.458,.479,.057,10)
+    lock(head, r===1 ? 0xd73428 : col, [0,.4,0],[0,.86,-.17],[0,.42,-.71],.147)
+    jewel(head, gold,0,.267,.399,.133,.079)
+  } else if (r === 1) {
     cone(head, type === 'sprout' ? mainGreen : dark, 0, 0.352, 0, 0.079, 0.56, 0.301, big ? 8 : 12)
     cone(head, gold, 0, 0.213, 0, 0.55, 0.56, 0.033, 12)
     if (big) {
@@ -250,7 +272,7 @@ export function actor(scene, e, def = {}) {
     ball(head, ivory, 0, -0.247, 0.316, 0.257, 0.088, 0.254)
     if (big) {
       let joint = group(chest, 0, -0.04, -0.15)
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < (guard ? 3 : 8); i++) {
         joint = group(joint, 0, 0, -0.231)
         tails.push(joint)
         ball(joint, face, 0, 0, 0, 0.31 - 0.024 * i, 0.295 - 0.023 * i, 0.28)
@@ -302,7 +324,7 @@ export function actor(scene, e, def = {}) {
       tails.push(o)
     }
   // Individual face planes, headdresses and regalia remain readable above the shoulder.
-  if (big) {
+  if (boss) {
     const ornament = (p, x, y, z, k, c) => {
       const o = box(p, c, x, y, z, k, k, 0.044)
       o.rotation.z = PI / 4

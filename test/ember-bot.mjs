@@ -58,8 +58,8 @@ export function botInput(sim, id) {
       if (o.cd > 1.1) continue; // 快開火才躲
       const fx = Math.sin(o.yaw), fz = Math.cos(o.yaw), along = dx * fx + dz * fz, side = dx * fz - dz * fx;
       if (along > 0 && along < (o.length || 15) + 0.5 && Math.abs(side) < 0.6) warn({ away: [fz * (side >= 0 ? 1 : -1), -fx * (side >= 0 ? 1 : -1)], left: Math.max(0, o.cd) });
-    } else if (o.type === 'lava' && sim.pt > 30 && d < o.r + 0.55) {
-      // 久攻不下時沿熔池邊緣繞行，避免和對岸的弓手僵持。
+    } else if ((o.type === 'lava' || o.type === 'spikes') && sim.pt > 30 && d < o.r + 0.55) {
+      // 久攻不下時沿熔池或地刺邊緣繞行，避免和對岸的弓手僵持。
       warn({away:[dx*.25-dz,dz*.25+dx],left:1})
     } else if (d < o.r + 0.35) warn({ away: [dx || 1, dz], left: 1 });
   }
