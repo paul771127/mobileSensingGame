@@ -13,7 +13,7 @@ assert.equal(wav.readUInt16LE(22), 1)
 assert.equal(wav.readUInt16LE(34), 16)
 const data = wav.indexOf('data') + 8
 let end = 0
-assert.equal(Object.keys(cues).length, 41)
+assert.equal(Object.keys(cues).length, 91)
 for (const [id, [start, length]] of Object.entries(cues)) {
   assert.ok(start >= end && length > 0, id)
   end = start + length
@@ -106,4 +106,4 @@ for(let realmIndex=1;realmIndex<8;realmIndex++){
 frame()
 update(null)
 assert.equal(track, null)
-console.log('夕楓城雙曲、41 個音效切片、四職出招與命中、首領連斬與換場通過')
+console.log('夕楓城雙曲、91 個音效切片、四職出招與命中、首領連斬與換場通過')

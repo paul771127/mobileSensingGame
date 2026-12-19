@@ -48,7 +48,7 @@ export function warning(g, h, realm=0) {
     const shoot=group(mark)
     for(let i=-1;i<=1;i++)cone(shoot,i?pale:core,i*.21,.39,0,0,.187,i?.86:1.29,6).rotation.z=-i*.23
     mark.userData.leaf=shoot
-  }else if (h.kind === 'circle') {
+  }else if (h.kind === 'circle' && !h.fx) {
     const leaf = group(mark)
     for (let i = -2; i <= 2; i++) {
       const p = mesh(leaf, diamond, i % 2 ? red : pale, sin(i * 0.683) * 0.213, cos(i * 0.683) * 0.225, 0)
@@ -201,13 +201,13 @@ export function makeTrail(scene, job) {
   o.visible = false
   return { o, pos, job, samples: [] }
 }
-export function updateTrail(v, t, swing) {
-  const { o, pos, job, samples } = v.trail
-  // 後八職為暫代刀光：雙刃、鈴、扇、盾沿主手武器拉出；拳套與飛行道具（from > end）不畫
+export function updateTrail(v, t, swing, trail=v.trail, blade=v.hero.blade) {
+  const { o, pos, job, samples } = trail
+  // 主手取武器末端：雙刃、鈴、扇、盾沿主手武器拉出；拳套與飛行道具（from > end）不畫
   const from = [0.345, 0.394, 0.42, 0.285, 0.26, 0.42, 9, 0.4, 9, 0.45, 9, 9][job],
     end = [0.61, 0.642, 0.65, 0.49, 0.68, 0.6, 0, 0.58, 0, 0.62, 0, 0][job]
-  const blade = v.hero.blade
-  if (swing >= from && swing <= end) {
+  if(trail===v.offTrail)o.material.color.setHex(0xffba72)
+  if (trail===v.offTrail ? swing>=.47 && swing<=.78 : swing >= from && swing <= end) {
     const tip = [1.45, 1.248, 1.26, 1.69, 1, 1, 1, 1, 1, 0.6, 1, 1][job]
     samples.unshift({
       t,

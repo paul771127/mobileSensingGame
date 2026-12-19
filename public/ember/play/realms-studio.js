@@ -1,5 +1,6 @@
 import { T, lightRig, themes } from '../kit.js'
 import { realmCourt, atlas, stageTitle } from './realms.js'
+import { makeCore, drawCore } from './battle-fx.js'
 import { actor, poseActor, releaseActor } from './realm-cast.js'
 import { sigil } from './realm-fx.js'
 import { trackFor } from './audio/director.js'
@@ -82,6 +83,7 @@ function change(i, j) {
     : k === 0 || k === 4
       ? [type]
       : [type, enemy, r === 1 && k > 1 ? 'sprout' : enemy]
+  if (boss && r === 5) roster.push('core', 'core')
   cast = roster.map((type, n) => {
     const e = {
       id: n + 1,
@@ -90,13 +92,12 @@ function change(i, j) {
       z: n === 0 ? -1 : 0.21,
       yaw: n === 0 ? 0 : n === 1 ? 0.47 : -0.47,
     }
-    const v = actor(scene, e, { scale: boss ? 1.85 : k === 4 ? 1.45 : 1.12 })
-    if (boss && n > 0) {
-      v.root.traverse((o) => {
-        o.castShadow = false
-        if (o.material?.transparent) o.visible = false
-      })
-    }
+    if (type === 'core') return makeCore(scene, e, { scale: 0.8 })
+    const v = actor(scene, e, {
+      elite: k === 4,
+      shade: boss && n > 0,
+      scale: boss ? 1.85 : k === 4 ? 1.45 : 1.12,
+    })
     return v
   })
   fx = (r === 7 && boss ? [7, 0, 1, 2, 3, 4, 5, 6] : [r]).map((q) => sigil(scene, q, !boss))
@@ -162,11 +163,13 @@ function render(now) {
       t: active ? u - (cut ? 0.88 : 0) : cycle,
       dur,
       state: active ? st : 'chase',
+      warded: r === 5 && k === 5,
       p2: Math.floor(t / 4.56) % 2 === 1,
     }
     if (r === 1 && k === 5) e.yaw = active ? (cut ? -0.53 : 0.53) : 0.09
     if (r === 6 && i && k === 5) v.root.visible = at > -0.3 && at < 2.96
-    poseActor(v, e, dt, t)
+    if (v.core) drawCore(v, e, dt, t)
+    else poseActor(v, e, dt, t)
   }
   view = T.MathUtils.damp(view, +wide, 6, 0.04)
   const dist = (11.8 + 19.3 * view) * Math.max(1, 1.24 / camera.aspect)

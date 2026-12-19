@@ -129,7 +129,8 @@ function music(name, volume = 1) {
   switchTrack()
 }
 function play(id, x = 0, strength = 1) {
-  if (!ctx || levels.muted || !levels.fx || document.hidden || !buffers.has('cues') || !cues[id]) return
+  if (!ctx || levels.muted || !levels.fx || document.hidden || !buffers.has('cues') || !cues[id])
+    return
   const now = ctx.currentTime,
     important = priorities.has(id)
   // Coalesce simultaneous splash damage and duplicate telegraphs without muting other weapons.
@@ -157,9 +158,39 @@ function play(id, x = 0, strength = 1) {
   source.start(now, offset, duration)
 }
 const direct = createDirector(play, music)
+// One shared fire bed, even if all four alchemists throw at once.
+let fire
+function burning(active) {
+  if (!ctx || !buffers.has('cues') || !!fire === active) return
+  const now = ctx.currentTime
+  if (!active) {
+    fire.gain.gain.setTargetAtTime(0, now, 0.035)
+    fire.source.stop(now + 0.16)
+    fire = null
+    return
+  }
+  const source = ctx.createBufferSource(),
+    gain = gainNode(fx, 0.21)
+  const [offset, duration] = cues.burn
+  source.buffer = buffers.get('cues')
+  source.loop = true
+  source.loopStart = offset
+  source.loopEnd = offset + duration
+  source.connect(gain)
+  source.onended = () => {
+    source.disconnect()
+    gain.disconnect()
+  }
+  source.start(now, offset)
+  fire = { source, gain }
+}
 export function soundtrack(s) {
+  burning(s?.phase === 'fight' && !!s.zones?.some((z) => z.kind === 'fire'))
   if (s?.stage === 4 && !levels.muted && !failed) load(trackFor(s.realmIndex, true))
   direct(s)
+}
+export function rewardSound(award = false) {
+  play(award ? 'award' : 'purchase')
 }
 export function installSound() {
   const panel = document.querySelector('#sound'),

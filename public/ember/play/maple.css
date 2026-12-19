@@ -251,3 +251,15 @@
 #net {
   margin-right: 3em;
 }
+.award {
+  display: inline-block;
+  color: #ffdc78;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .award { animation: award-in .58s ease-out both; }
+  @keyframes award-in {
+    from { opacity: 0; transform: translateY(.5em) scale(.84); }
+    62% { transform: translateY(-.12em) scale(1.09); }
+    to { opacity: 1; transform: none; }
+  }
+}

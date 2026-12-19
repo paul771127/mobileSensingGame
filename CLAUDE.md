@@ -8,7 +8,7 @@
 
 ## 目前進度
 
-第一至四階段與八境已完成：`/ember/play` 可單人、同機合作與連線合作，內容為八境表的八境（夕楓城至蝕日殿），各五個小關與首領；有升級與強化選擇、通關點數與餘燼商店、職業解鎖、難度提升。夕楓城已用 Codex 的正式美術（maple-*.js），第二、三境已接上 realms.js 與 realm-cast.js。經驗與等級每位旅人各自計算（依傷害比例分配），不做隊伍共用池——這是使用者指定的。境名與首領一律照 docs/ember-handoff.md 的八境表（第四境是熔火峰），不要自創名稱。做法、按鍵、測試與待補美術見 docs/ember-play.md。模型與姿勢取樣已抽到 public/ember/kit.js，畫廊與玩法共用；玩法規則在 public/ember/play/sim.js，永久資料（點數、商店）規則在 public/ember/play/meta.js，兩者都不依賴瀏覽器，改動後請跑 npm test。前三境的場地在 sim.js 的 `WORLDS`，後五境每小關的掩體在 `COVER`（由 `worldAt(境, 小關)` 產生，realms.js 的 `layout` 讀同一份）；各境的波次在 `REALMS`。
+第一至四階段與八境已完成：`/ember/play` 可單人、同機合作與連線合作，內容為八境表的八境（夕楓城至蝕日殿），各五個小關與首領；有升級與強化選擇、通關點數與餘燼商店、職業解鎖、難度提升。夕楓城已用 Codex 的正式美術（maple-*.js），第二、三境已接上 realms.js 與 realm-cast.js。經驗與等級每位旅人各自計算（依傷害比例分配），不做隊伍共用池——這是使用者指定的。境名與首領一律照 docs/ember-handoff.md 的八境表（第四境是熔火峰），不要自創名稱。做法、按鍵、測試與美術交接見 docs/ember-play.md。模型與姿勢取樣已抽到 public/ember/kit.js，畫廊與玩法共用；玩法規則在 public/ember/play/sim.js，永久資料（點數、商店）規則在 public/ember/play/meta.js，兩者都不依賴瀏覽器，改動後請跑 npm test。前三境的場地在 sim.js 的 `WORLDS`，後五境每小關的掩體在 `COVER`（由 `worldAt(境, 小關)` 產生，realms.js 的 `layout` 讀同一份）；各境的波次在 `REALMS`。
 
 ## 夕楓城美術已整合
 
@@ -16,8 +16,8 @@
 
 夕楓城五小關與落楓劍聖的配樂、四職及敵人音效已接入。請讀 [聲音交接](docs/ember-audio.md)，保留敵方受擊事件的攻擊者職業欄位 `hit.job`，前後端一起更新。
 
-八族十二職美術已在 /ember 動作畫廊展示，也已接入實戰：`/ember/play` 的單人、合作、連線都會抽八族與已解鎖的十二職，後八職各 80 點解鎖。規格見 [新增旅人設計與接觸時間](docs/ember-travelers.md)，數值在 `sim.js` 的 `JOB`，飛行道具與持續區域是快照的 `shots`、`zones`。後八職的音效、圖示與實戰特效仍是暫代，清單在 `docs/ember-play.md` 的「七、八族十二職」。
+八族十二職美術已在 /ember 動作畫廊展示，也已接入實戰：`/ember/play` 的單人、合作、連線都會抽八族與已解鎖的十二職，後八職各 80 點解鎖。規格見 [新增旅人設計與接觸時間](docs/ember-travelers.md)，數值在 `sim.js` 的 `JOB`，飛行道具與持續區域是快照的 `shots`、`zones`。後八職的音效、圖示與實戰特效已接入，事件規格在 `docs/ember-play.md` 的「七、八族十二職」。
 
 ## 雙倍地圖及七境巡覽
 
-請先看 [七境交接](docs/ember-realms.md)。第二至八境都已接入實戰，場景、敵人、首領、預演特效與音樂也可在 /ember/play/realms.html 查看。後五境的菁英、晶核與部分特效仍是暫代，清單在 `docs/ember-play.md` 的「八、後五境」。地圖面積已擴為兩倍，請共用 MAIN、PATH 和對應小關的掩體資料。
+請先看 [七境交接](docs/ember-realms.md)。第二至八境都已接入實戰，場景、敵人、首領、預演特效與音樂也可在 /ember/play/realms.html 查看。後五境的菁英、晶核與部分特效已接入，事件規格在 `docs/ember-play.md` 的「八、後五境」。地圖面積已擴為兩倍，請共用 MAIN、PATH 和對應小關的掩體資料。

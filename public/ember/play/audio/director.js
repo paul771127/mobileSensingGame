@@ -1,48 +1,47 @@
 // One director per client. Network and local games feed this the same snapshots.
 // Thresholds use normalized animation time, so cancelling an attack also cancels its release.
-// Jobs 4–11 borrow the nearest existing cue until their own sounds are recorded (docs/ember-travelers.md).
 // Order: 劍士 重錘衛 星術師 槍騎士 雙刃客 鳴鈴師 拳鬥士 御風使 機弩手 盾衛 煉金師 輪刃使
 const grips = [
   'swordGrip',
   'hammerLift',
   'starGather',
   'spearGrip',
-  'swordGrip',
-  'starGather',
-  'hammerLift',
-  'starGather',
-  'spearGrip',
-  'hammerLift',
-  'starGather',
-  'swordGrip',
+  'twinDraw',
+  'bellLift',
+  'fistCoil',
+  'fanOpen',
+  'bowLatch',
+  'shieldRaise',
+  'flaskShake',
+  'glaiveGrip',
 ]
 const releases = [
   'swordCut',
   'hammerFall',
   null,
   'spearThrust',
-  'swordCut',
+  'twinCut',
   null,
-  'hammerFall',
-  'swordCut',
-  'spearThrust',
-  'hammerFall',
+  'fistRush',
+  'fanGust',
+  'bowFire',
+  'shieldDrive',
   null,
-  'swordCut',
+  'glaiveSpin',
 ]
 const impacts = [
   'swordHit',
   'hammerHit',
   'starHit',
   'spearHit',
-  'swordHit',
-  'starHit',
-  'hammerHit',
-  'swordHit',
-  'spearHit',
-  'hammerHit',
-  'starHit',
-  'swordHit',
+  'twinHit',
+  'bellHit',
+  'fistHit',
+  'fanHit',
+  'bowHit',
+  'shieldHit',
+  'flaskHit',
+  'glaiveHit',
 ]
 const thresholds = [0.313, 0.315, 0, 0.295, 0.24, 0, 0.36, 0.39, 0.386, 0.45, 0, 0.365]
 const enemyCues = {
@@ -68,9 +67,11 @@ const common = {
   ring: 'splash',
   dodge: 'dodge',
   cast: 'starCast',
-  toss: 'starCast',
-  chime: 'buff',
-  flask: 'splash',
+  toss: 'flaskToss',
+  flask: 'shatter',
+  bloom: 'bud',
+  catch: 'catch',
+  split: 'split',
   burst: 'splash',
   block: 'block',
   down: 'down',
@@ -124,12 +125,43 @@ export function createDirector(play, music) {
           cue = e.who === 'p' ? 'hurt' : (impacts[e.job] ?? 'block')
           gain = e.crit ? 1.18 : 1
           break
+        case 'chime':
+          play('bellRing', x)
+          if (e.heal) cue = 'restore'
+          break
+        case 'buff':
+          if (e.pickup) cue = 'pickup'
+          else if (e.what === 'guard') cue = 'parry'
+          else if (['berry', 'tide'].includes(e.what)) cue = e.what
+          break
+        case 'perfect':
+          if (players.get(e.id)?.race === 4) cue = 'snow'
+          break
+        case 'bonk':
+          if (e.wall) cue = 'wall'
+          break
+        case 'phase':
+          if (rulers.indexOf(e.type) >= 3) cue = e.type + 'Phase'
+          break
+        case 'cut':
+          if (e.beam) cue = e.fx?.startsWith('ice') ? 'ice' : 'ray'
+          break
+        case 'slash':
+          if (e.rift) cue = 'rift'
+          break
         case 'slam':
-          cue = e.foe ? 'leafHit' : 'quake'
+          cue = e.foe
+            ? { blade: 'blade', lantern: 'lantern', meteor: 'rift' }[e.fx] || 'leafHit'
+            : 'quake'
           break
         case 'die':
           ended ||= e.type === rulers[s.realmIndex]
-          cue = e.type === rulers[s.realmIndex] ? 'saintDown' : 'vanish'
+          cue =
+            e.type === 'core'
+              ? 'coreBreak'
+              : e.type === rulers[s.realmIndex]
+                ? 'saintDown'
+                : 'vanish'
           break
         case 'clear':
           cue = e.realmDone ? 'victory' : 'clear'
@@ -151,6 +183,7 @@ export function createDirector(play, music) {
       const release = releases[p.job],
         threshold = thresholds[p.job]
       const last = previous?.players.find((a) => a.id === p.id)?.swing ?? -1
+      if (p.job === 4 && p.swing >= 0.536 && last < 0.536) play('twinCut', p.x, 0.86)
       if (release && p.swing >= threshold && (last < threshold || p.swing < last - 0.17))
         play(release, p.x)
     }
@@ -162,6 +195,8 @@ export function createDirector(play, music) {
       if (e.go && !old?.go) play('dash', e.x)
     }
     for (const shot of s.shots) {
+      if (shot.kind === 'frost' && !previous?.shots.some((a) => a.id === shot.id))
+        play('frost', shot.x)
       if (shot.kind === 'ember' && !previous?.shots.some((a) => a.id === shot.id))
         play('fireball', shot.x)
     }
