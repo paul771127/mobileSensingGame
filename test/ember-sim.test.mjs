@@ -757,8 +757,8 @@ test('職業解鎖與難度：用點數解鎖職業；通關後開放下一級�
   // 數值
   sim.phase = 'fight'; sim.pending = [{}];
   const e = sim.makeEnemy('charger', 0, 0, 0), sc = meta.diffScale(1);
-  assert.equal(e.maxHp, Math.round(ENEMY.charger.hp * 1.25 * sc.hp), '兩人、難度 1 的血量');
-  const a = sim.players.get('a'); a.inv = 0; a.race = 0; sim.hurtPlayer(a, 10, 0, 9); assert.equal(a.maxHp - a.hp, Math.round(10 * sc.dmg));
+  assert.equal(e.maxHp, Math.round(ENEMY.charger.hp * 1.3 * sc.hp), '兩人、難度 1 的血量');
+  const a = sim.players.get('a'); a.inv = 0; a.race = 0; sim.hurtPlayer(a, 10, 0, 9); assert.equal(a.maxHp - a.hp, Math.round(10 * 1.3 * sc.dmg));
   sim.setDifficulty('a', 2); assert.equal(sim.difficulty, 1, '旅途中改難度下一趟才算');
   sim.realmIndex = 2; sim.stage = 5; sim.enemies = []; sim.pending = []; sim.wave = 99; for (const p of sim.players.values()) p.hp = p.maxHp; run(sim, 1.0);
   assert.equal(sim.phase, 'clear', '第三境首領倒下還沒通關'); assert.equal(sim.award, null);
@@ -921,7 +921,7 @@ test('新種族被動：踏雪、潮息、藏果、春芽', () => {
   run(sim, 5.1); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp,50); assert.equal(p.shield,4); assert.equal(q.shield,4, '自己與 3 公尺內的旅人各得 4 護盾');
   run(sim, 6); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.shield, 4, '冷卻 8 秒');
   run(sim, 2.1); put(q, 5, 2, 0); p.up.race = 2; sim.hurtEnemy(e, 5, p, {}); assert.equal(p.shield, 10, '每級 +1'); assert.equal(q.shield, 4, '太遠的旅人不回');
-  run(sim, 9); p.shield=0; sim.hurtPlayer(p, 4, 0, 4); run(sim, 3); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 46, '受傷後要重新等 5 秒');
+  run(sim, 9); p.shield=0; sim.hurtPlayer(p, 4, 0, 4); run(sim, 3); sim.hurtEnemy(e, 5, p, {}); assert.equal(p.hp, 45, '受傷後要重新等 5 秒');
   // 山狸族
   sim = sandbox({ race: 6 }); p = P(sim); put(p, 0, 2, 0);
   sim.hurtPlayer(p, 60, 0, 4); assert.equal(p.hp, 40, '還在 35% 以上'); p.inv = 0;
@@ -1047,8 +1047,8 @@ test('獄炎羅剎：地縫分六塊隔塊引爆，第一輪安全的那塊第�
   put(a, ...at(0, 3)); put(q, ...at(1, 3));
   e.state = 'seq'; e.seq = [{ kind: 'rift', show: 'fan', waves: 2, gap: 0.75, lead: 1.0, r: 7.5, dmg: 20, dur: 1.95 }]; e.step = null; sim.tick();
   assert.equal(sim.hazards.filter((h) => h.kind === 'fan' && h.dmg).length, 6); assert.equal(sim.snapshot().enemies[0].state, 'fan', '畫面用扇形斬的姿勢');
-  run(sim, 1.05); assert.equal(a.maxHp - a.hp, hit(20, 3), '第一輪：偶數塊'); assert.equal(q.hp, q.maxHp, '奇數塊還沒炸');
-  run(sim, 0.8); assert.equal(q.maxHp - q.hp, hit(20, 3), '第二輪：奇數塊');
+  run(sim, 1.05); assert.equal(a.maxHp - a.hp, hit(26, 3), '第一輪：偶數塊'); assert.equal(q.hp, q.maxHp, '奇數塊還沒炸');
+  run(sim, 0.8); assert.equal(q.maxHp - q.hp, hit(26, 3), '第二輪：奇數塊');
   const s2 = arena(3, 5), b = P(s2), c = WORLD.obstacles.find((o) => o.tag === 'cover' && o.x > 0 && o.z > 0);
   const k = 1 + 0.9 / Math.hypot(c.x, c.z); put(b, c.x * k, c.z * k, 0);
   for (let i = 0; i < 6; i++) s2.hazards.push({ id: 900 + i, kind: 'fan', owner: 0, x: 0, z: 0, yaw: ((i + 0.5) * Math.PI) / 3, r: 7.5, arc: Math.PI / 3, t: 0, dur: 0.3, dmg: 20 });

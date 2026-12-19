@@ -32,4 +32,4 @@
 
 ## 岔路、傳說裝備、奇遇與手機手把
 
-請讀 [岔路與旅金](docs/ember-journey.md)。戰鬥和選擇共用 journey.js 與 sim.js，旅金只屬於當趟旅途。進場交易不可因重試而重複領取。手機手把在主選單配對，與多人房間碼分開。更新時一起部署 server/ember-pad.js 和網頁。
+請讀 [岔路與旅金](docs/ember-journey.md)。戰鬥和選擇共用 journey.js 與 sim.js，旅金只屬於當趟旅途。進場交易不可因重試而重複領取。手機手把在主選單配對，與多人房間碼分開。同機依座位配對，手機可校正方向和直接選卡。八族衝刺與人數倍率見同一份文件。更新時一起部署 server/ember-pad.js、server/ember.js 和網頁。

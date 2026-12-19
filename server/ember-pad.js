@@ -40,6 +40,20 @@ export function padRelay(send) {
     }
     const pair = ws.padPair
     if (!pair) return false
+    if (pair.display === ws && m?.type === 'pad_view' && pair.pad && JSON.stringify(m).length < 8192) {
+      notify(pair.pad, m)
+    }
+    if (
+      pair.pad === ws &&
+      m?.type === 'pad_pick' &&
+      Number.isSafeInteger(m.token) &&
+      Number.isInteger(m.idx) &&
+      m.idx >= 0 &&
+      m.idx < 4
+    ) {
+      notify(pair.display, { type: 'pad_pick', token: m.token, idx: m.idx })
+    }
+    if (pair.pad === ws && m?.type === 'pad_zero') notify(pair.display, { type: 'pad_zero' })
     if (pair.pad === ws && m?.type === 'pad_input') {
       const axis = (v) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0)
       notify(pair.display, {

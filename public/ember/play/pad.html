@@ -1,135 +1,231 @@
 <!doctype html>
 <html lang="zh-Hant">
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <title>燼之旅 · 手機手把</title>
-  <style>
-    * {
-      box-sizing: border-box;
-      touch-action: none;
-      user-select: none;
-      -webkit-user-select: none;
-      -webkit-touch-callout: none;
-    }
-    body {
-      margin: 0;
-      background: radial-gradient(ellipse at top, #71372c, #1e1524 75%);
-      color: #ffedc8;
-      font: 600 15px system-ui;
-      text-align: center;
-      height: 100dvh;
-      display: flex;
-      flex-direction: column;
-      padding: max(10px, env(safe-area-inset-top)) 5vw max(16px, env(safe-area-inset-bottom));
-    }
-    header,
-    main,
-    nav {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    main {
-      flex: 1;
-    }
-    h1 {
-      font-size: 1.25em;
-      letter-spacing: 0.16em;
-    }
-    #link {
-      color: #80ffda;
-    }
-    p {
-      font-size: 0.9em;
-      line-height: 1.5;
-      margin: 8px;
-    }
-    button {
-      font: inherit;
-      color: inherit;
-      border: 1px solid #edc48766;
-      background: #ffffff12;
-      border-radius: 1.5em;
-      padding: 0.65em 1em;
-    }
-    button:active {
-      transform: scale(0.94);
-      filter: brightness(1.3);
-    }
-    #stick {
-      width: min(39vw, 50dvh);
-      aspect-ratio: 1;
-      display: grid;
-      place-items: center;
-      border-radius: 50%;
-      border: 2px solid #f7d6995f;
-      background: radial-gradient(circle, #fff3 2%, #271a27 3% 44%, #ddb98344 45%, #190e20ad 47%);
-    }
-    #nub {
-      width: 40%;
-      height: 40%;
-      border-radius: 50%;
-      background: linear-gradient(#ffd985, #c58347);
-      box-shadow: 0 5px 14px #160d20;
-    }
-    nav {
-      justify-content: center;
-    }
-    section {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 12px;
-    }
-    section button {
-      width: min(32vw, 31dvh);
-      height: min(32vw, 31dvh);
-      border-radius: 50%;
-      padding: 0;
-      color: #321c21;
-      background: #ffcf76;
-      font-size: 1.25em;
-    }
-    #dodge {
-      width: min(25vw, 21dvh);
-      height: min(25vw, 21dvh);
-      background: #82e8cd;
-    }
-    @media (orientation: landscape) {
-      section {
-        flex-direction: row;
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>燼之旅 · 手機手把</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
       }
-      h1 {
+      [hidden] {
+        display: none !important;
+      }
+      body {
         margin: 0;
+        color: #ffecc9;
+        font: 600 15px system-ui;
+        background: radial-gradient(ellipse at 70% 0, #623533 0, #281929 55%, #131421);
+        overscroll-behavior: none;
       }
-      p {
-        margin: 2px;
-        font-size: 0.8em;
+      main {
+        height: 100dvh;
+        padding: max(12px, env(safe-area-inset-top)) max(4vw, env(safe-area-inset-right))
+          max(12px, env(safe-area-inset-bottom)) max(4vw, env(safe-area-inset-left));
+        display: flex;
+        flex-direction: column;
+        text-align: center;
+        touch-action: none;
       }
-      nav {
-        position: absolute;
-        top: 7px;
-        left: 30%;
-        right: 30%;
+      header,
+      footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      header {
+        font-size: clamp(13px, 3vw, 17px);
+        letter-spacing: 0.12em;
+      }
+      #link {
+        font-size: 12px;
+        color: #89e7c0;
+        letter-spacing: 0.04em;
       }
       button {
-        padding: 0.45em 0.8em;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        border: 1px solid #ffcf8770;
+        background: #442937;
+        border-radius: 1.5em;
+        padding: 0.75em 1.25em;
+        touch-action: manipulation;
       }
-    }
-  </style>
-  <header>
-    <h1>燼之旅</h1>
-    <span id="link">連線中</span>
-  </header>
-  <nav><button id="sense">開啟體感</button><button id="zero">校正</button></nav>
-  <p id="hint">握穩手機，輕微傾斜移動、短揮攻擊。</p>
-  <main>
-    <div id="stick"><i id="nub"></i></div>
-    <section>
-      <button id="dodge">閃身</button><button id="attack">攻擊<br />確認</button>
+      button:active {
+        transform: scale(0.96);
+        filter: brightness(1.12);
+      }
+      #zero {
+        font-size: 16px;
+        letter-spacing: 0.12em;
+      }
+      #keys {
+        display: flex;
+        align-items: center;
+        justify-content: space-around;
+        flex: 1;
+        min-height: 0;
+      }
+      #keys button {
+        touch-action: none;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 0.17em;
+        height: min(41vw, 63dvh);
+        aspect-ratio: 1;
+        border-radius: 50%;
+        font-size: clamp(24px, 8vmin, 52px);
+        letter-spacing: 0.1em;
+        font-weight: 900;
+        color: #341a28;
+        padding: 0;
+        background: radial-gradient(ellipse at 40% 20%, #ffeb9a, #ffab58 68%, #e66447);
+        box-shadow:
+          inset 0 0 0 5px #fff4cc66,
+          inset 0 -10px 10px #87352444,
+          0 7px #923834,
+          0 0 0 9px #ffb26516;
+      }
+      #keys #dodge {
+        color: #163741;
+        background: radial-gradient(ellipse at 40% 20%, #d2ffe3, #5ddbc4 66%, #2397ac);
+        box-shadow:
+          inset 0 0 0 5px #daffdc66,
+          inset 0 -10px 10px #00464e44,
+          0 7px #1e686b,
+          0 0 0 9px #77e6c118;
+      }
+      svg {
+        width: 1.45em;
+        height: 1.45em;
+        fill: currentColor;
+      }
+      footer {
+        justify-content: center;
+        min-height: 2.4em;
+        color: #f1d4af;
+        font-size: 13px;
+      }
+      #dot {
+        width: 20px;
+        height: 20px;
+        flex: none;
+        border: 1px solid #ffce8e66;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+      }
+      #dot i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #fff0b0;
+      }
+      @media (orientation: portrait) {
+        #keys {
+          flex-direction: column-reverse;
+        }
+        #keys button {
+          height: min(67vw, 35dvh);
+        }
+      }
+      section {
+        text-align: center;
+        padding: max(10px, env(safe-area-inset-top)) 4vw max(20px, env(safe-area-inset-bottom));
+        min-height: 100dvh;
+      }
+      h2 {
+        margin: 0;
+        font-size: clamp(20px, 4.5vw, 32px);
+      }
+      p {
+        margin: 8px auto 14px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #edd5ad;
+      }
+      #cards {
+        display: grid;
+        grid-auto-columns: 1fr;
+        grid-auto-flow: column;
+        gap: 10px;
+      }
+      #cards button {
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        text-align: left;
+        gap: 10px;
+        border-radius: 14px;
+        border-top: 3px solid #ffcb71;
+        background: linear-gradient(130deg, #6e3937, #311f2f);
+        line-height: 1.5;
+        min-height: 36dvh;
+      }
+      #cards button:nth-child(2) {
+        border-color: #7ce9cd;
+      }
+      #cards button:nth-child(3) {
+        border-color: #ccaeff;
+      }
+      #cards b {
+        font-size: 18px;
+        color: #ffdc95;
+      }
+      #cards span {
+        font-size: 14px;
+      }
+      #cards button:disabled {
+        opacity: 0.56;
+      }
+      #pass {
+        margin-top: 12px;
+      }
+      @media (orientation: portrait) {
+        #cards {
+          grid-auto-flow: row;
+        }
+        #cards button {
+          min-height: 16dvh;
+          justify-content: center;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="battle">
+      <header>
+        <strong id="seat">燼之旅</strong><span id="link">連線中</span><button id="zero">校正</button>
+      </header>
+      <div id="keys">
+        <button id="dodge">
+          <svg viewBox="0 0 48 48">
+            <path d="M2 10h11l13 14-13 14H2l13-14zm18 0h11l13 14-13 14H20l13-14z" /></svg
+          >衝刺
+        </button>
+        <button id="attack">
+          <svg viewBox="0 0 48 48">
+            <path d="M42 4l-2 11-19 17-5-5 17-20zm-32 18 16 16-4 4-7-7-8 9-4-4 9-9-6-5z" /></svg
+          >攻擊
+        </button>
+      </div>
+      <footer>
+        <div id="dot"><i></i></div>
+        <span id="hint">按校正啟用傾斜操控</span>
+      </footer>
+    </main>
+    <section id="pick" hidden>
+      <h2 id="title"></h2>
+      <p id="note"></p>
+      <div id="cards"></div>
+      <button id="pass" hidden></button>
     </section>
-  </main>
-  <p>搖桿左右選卡，按攻擊確認。長按可連續攻擊。<br />結算時按攻擊重試或再玩一趟。</p>
-  <script type="module" src="pad.js"></script>
+    <script type="module" src="pad.js"></script>
+  </body>
 </html>

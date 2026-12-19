@@ -93,7 +93,7 @@ table.stats{border-collapse:collapse;font-weight:normal}table.stats td,table.sta
 
 <div class="panel on" id="menu">
   <h1>燼之旅<small>夕楓城至蝕日殿　·　八境</small></h1>
-  <div class="row"><button class="go" id="solo">單人旅途</button><button id="phone">手機手把</button><button id="local">同機雙人合作</button><button id="host">開連線房間</button><a href="paths.html" target="_blank" rel="noopener" style="color:#ffdc78">流派試選 ↗</a><button id="openShop">餘燼商店（<span class="pts">0</span> 點）</button></div>
+  <div class="row"><button class="go" id="solo">單人旅途</button><button id="phone">手機手把</button><button id="local">同機合作（2–4 人）</button><button id="host">開連線房間</button><a href="paths.html" target="_blank" rel="noopener" style="color:#ffdc78">流派試選 ↗</a><button id="openShop">餘燼商店（<span class="pts">0</span> 點）</button></div>
   <div class="row"><input id="room" maxlength="4" placeholder="房號" aria-label="房號"><button id="join">加入房間</button><input id="name" maxlength="12" placeholder="旅人名字" aria-label="名字"></div>
   <div class="row diffRow" style="display:none"><button data-diff="-1">‹</button><span><b></b>　<small class="note"></small></span><button data-diff="1">›</button></div>
   <p class="note" id="menuMsg"></p>
@@ -101,7 +101,7 @@ table.stats{border-collapse:collapse;font-weight:normal}table.stats td,table.sta
   擊倒敵人得經驗，依各人造成的傷害分配，等級每人各自計算；升級後在過關或重試時三選一強化。<br>
   每過一小關、擊敗境主都有餘燼點數，落敗只要有交戰也能帶走一些；打倒最後一位首領另有通關獎勵。點數可到餘燼商店換永久物品或解鎖職業（起始可抽劍士與重錘衛），並開放更高難度；等級與強化每趟歸零，商店物品跨旅途保留。<br>
   單人：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵移動（八方向）　<kbd>J</kbd>／<kbd>Z</kbd>／滑鼠左鍵 攻擊　<kbd>K</kbd>／<kbd>X</kbd>／<kbd>空白</kbd> 閃身<br>
-  同機雙人：一號 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>＋<kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身　二號 方向鍵＋<kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身（或數字鍵盤 <kbd>1</kbd> <kbd>2</kbd>）　另接手把可再加入，最多四人<br>
+  同機鍵盤：一號 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>＋<kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身　二號 方向鍵＋<kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身（或數字鍵盤 <kbd>1</kbd> <kbd>2</kbd>）　另接手把或配對手機可再加入，最多四人<br>
   手把：左搖桿或十字鍵移動　<kbd>A</kbd>／<kbd>X</kbd> 攻擊　<kbd>B</kbd>／<kbd>RB</kbd> 閃身　　觸控裝置會顯示虛擬搖桿</p>
   <p class="note"><a href="/ember/play/realms.html">七境巡覽</a>　·　<a href="/ember/play/studio.html">夕楓演練</a>　·　<a href="/ember">旅人畫廊</a>　·　<a href="/">回首頁</a></p>
 </div>
@@ -114,9 +114,9 @@ table.stats{border-collapse:collapse;font-weight:normal}table.stats td,table.sta
   <p class="note">同一個網路的電腦或手機開啟上面的網址即可加入，最多四人。途中加入的旅人會當場抽選種族與職業。</p>
 </div>
 <dialog id="padDialog">
-  <h2>手機手把</h2><p id="padStatus">正在配對…</p>
+  <h2>手機手把</h2><select id="padSeat" aria-label="配對座位"><option value="0">一號 · 單人／連線／同機</option><option value="1">二號 · 同機</option><option value="2">三號 · 同機</option><option value="3">四號 · 同機</option></select><p id="padStatus">正在配對…</p>
   <img id="padQr" alt="掃碼連接手把" width="196" height="196">
-  <p>手機掃碼後可控制本機一號角色。體感需 HTTPS，亦可使用觸控搖桿。</p>
+  <p>同機合作請依序選座位，每支手機各掃一次。連線玩家各自配對一號。按校正授權體感，需 HTTPS。</p>
   <a id="padLink" target="_blank" rel="noopener">開啟手把</a>　<button id="padClose">返回</button> <button id="padStop">解除配對</button>
 </dialog>
 <div class="panel" id="levelup">

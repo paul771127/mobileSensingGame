@@ -1,44 +1,71 @@
-export function pairPad(press, phase) {
-  const el = (id) => document.getElementById(id)
+import { relics, terms } from './journey.js'
+import { buildNames } from './paths.js'
+const el = (id) => document.getElementById(id)
+function card(o, idx) {
+  const c = o.choice
+  return {
+    idx,
+    pass: o.key === 'pass',
+    name: c?.name || o.name,
+    locked: o.locked,
+    desc: c
+      ? [c.desc, c.next && '精修後 ' + c.next, '另得 ' + o.name + ' · ' + o.desc]
+          .filter(Boolean)
+          .join(' ／ ')
+      : o.desc,
+  }
+}
+export function pairPad(press, choose, retry) {
   const modal = el('padDialog'),
-    button = el('phone'),
-    status = el('padStatus')
-  const input = { at: -Infinity, x: 0, z: 0, hold: false }
-  let ws
-  const offline = () => {
-    input.at = -Infinity
-    button.textContent = '手機手把'
-    status.textContent = '等待手機掃碼'
-  }
-  el('padClose').onclick = () => modal.close()
-  el('padStop').onclick = () => {
-    ws?.close()
-    ws = null
-    offline()
-    modal.close()
-  }
-  button.onclick = async () => {
-    modal.showModal()
-    if (ws) return
+    selector = el('padSeat'),
+    button = el('phone')
+  const seats = press.map(() => ({ online: false, at: -Infinity, zero: 0, serial: 0 }))
+  function draw() {
+    const seat = seats[+selector.value]
     const link = el('padLink'),
       qr = el('padQr')
-    link.hidden = qr.hidden = true
-    offline()
-    const socket = (ws = new WebSocket(
+    link.hidden = qr.hidden = !seat.url
+    if (seat.url && link.href !== seat.url) {
+      link.href = seat.url
+      qr.src = '/qr?text=' + encodeURIComponent(seat.url)
+    }
+    if (!seat.url) link.removeAttribute('href')
+    el('padStatus').textContent = seat.online
+      ? '已配對，可切換座位繼續配對'
+      : seat.ws
+        ? '等待手機掃碼'
+        : '未連線，請重新開啟配對'
+    const n = seats.filter((s) => s.online).length
+    button.textContent = n ? '已配對 ' + n + ' 支手機' : '手機手把'
+  }
+  function offline(s) {
+    s.online = false
+    s.at = -Infinity
+    s.signature = null
+    s.view = null
+    s.hold = false
+    draw()
+  }
+  function open() {
+    const index = +selector.value,
+      s = seats[index]
+    if (s.ws) return draw()
+    const socket = (s.ws = new WebSocket(
       (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host,
     ))
+    draw()
     socket.onopen = () => socket.send(JSON.stringify({ type: 'pad_open' }))
     socket.onclose = () => {
-      if (ws === socket) {
-        ws = null
-        offline()
-        status.textContent = '連線中斷，請重新開啟配對'
+      if (s.ws === socket) {
+        s.ws = null
+        s.url = null
+        offline(s)
       }
     }
     socket.onmessage = async ({ data }) => {
-      if (socket !== ws) return
-      const msg = JSON.parse(data)
-      if (msg.type === 'pad_key') {
+      if (s.ws !== socket) return
+      const m = JSON.parse(data)
+      if (m.type === 'pad_key') {
         const url = new URL('pad.html', document.baseURI)
         if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
           try {
@@ -46,28 +73,94 @@ export function pairPad(press, phase) {
             url.hostname = info.hosts[0] || url.hostname
           } catch {}
         }
-        if (socket !== ws) return
-        url.hash = msg.key
-        link.href = url.href
-        qr.src = '/qr?text=' + encodeURIComponent(url.href)
-        link.hidden = qr.hidden = false
+        if (s.ws !== socket) return
+        url.hash = m.key
+        s.url = url.href
+        draw()
       }
-      if (msg.type === 'online') {
-        button.textContent = '手機已連線'
-        status.textContent = '已配對，返回後選擇遊戲模式'
+      if (m.type === 'online') {
+        s.online = true
+        s.signature = null
+        draw()
       }
-      if (msg.type === 'offline') offline()
-      if (msg.type === 'pad_input') {
-        Object.assign(input, { x: msg.x, z: msg.z, hold: msg.hold, at: performance.now() })
-        // Only a deliberate button press may confirm a purchase or restart.
-        if (msg.a && (msg.hold || phase() === 'fight')) {
-          if (['victory', 'defeat'].includes(phase()) && !el('shop').classList.contains('on'))
-            el('again').click()
-          else press.a++
+      if (m.type === 'offline') offline(s)
+      if (!s.online) return
+      if (m.type === 'pad_pick') {
+        const v = s.view
+        if (v?.pickId && v.token === m.token && v.cards.some((c) => c.idx === m.idx && !c.locked)) {
+          s.view = null
+          choose(v.id, m.idx, v.pickId)
         }
-        if (msg.d) press.d++
+      }
+      if (m.type === 'pad_zero') {
+        s.zero++
+        s.x = s.z = 0
+        s.at = performance.now()
+      }
+      if (m.type === 'pad_input') {
+        const v = s.view
+        Object.assign(s, { x: m.x, z: m.z, hold: m.hold, at: performance.now() })
+        if (!v || v.phase === 'levelup') return
+        if (m.a) {
+          if (['defeat', 'victory'].includes(v.phase)) retry()
+          else press[index].a++
+        }
+        if (m.d) press[index].d++
       }
     }
   }
-  return input
+  selector.onchange = open
+  button.onclick = () => {
+    modal.showModal()
+    open()
+  }
+  el('padClose').onclick = () => modal.close()
+  el('padStop').onclick = () => {
+    const s = seats[+selector.value]
+    s.ws?.close()
+    s.ws = null
+    s.url = null
+    offline(s)
+    modal.close()
+  }
+  return {
+    count() {
+      return seats.reduce((n, s, i) => (s.online ? i + 1 : n), 0)
+    },
+    input(i) {
+      const s = seats[i]
+      if (!s.online || performance.now() - s.at > 450 || s.view?.phase === 'levelup') return null
+      return s
+    },
+    sync(state, mode, myId) {
+      seats.forEach((s, index) => {
+        if (!s.online || s.ws?.readyState !== 1) return
+        const id = mode === 'net' ? (index === 0 ? myId : null) : 'k' + index
+        const p = state?.players.find((q) => q.id === id)
+        const phase = p ? state.phase : 'menu',
+          pick = phase === 'levelup' ? p.pick : null
+        const key = [id, phase, state?.journeyId, pick && p.pickId].join('/')
+        if (s.signature === key) return
+        s.signature = key
+        const view = (s.view = { type: 'pad_view', token: ++s.serial, id, phase, seat: index + 1 })
+        if (pick) {
+          Object.assign(view, {
+            pickId: p.pickId,
+            title: pick.title || (state.pickFor === 'retry' ? '重試強化' : '選擇強化'),
+            note: [
+              pick.story,
+              terms(p.bag),
+              '體力 ' + p.hp + '/' + p.maxHp,
+              ...buildNames(p),
+              ...p.bag.items.map((i) => relics[i][0]),
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            cards: pick.opts.map(card),
+          })
+        }
+        s.ws.send(JSON.stringify(view))
+      })
+    },
+  }
 }

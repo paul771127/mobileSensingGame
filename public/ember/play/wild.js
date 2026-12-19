@@ -117,7 +117,7 @@ export function updateField(s, dt, resolve, blocked) {
       e.hp = 0
       event(s, e, '爆炸', 2.35, 'hammerHit')
       const inside = (o) => dist(o, e) <= 2.35 && !blocked(e.x, e.z, o.x, o.z)
-      for (const p of live) if (inside(p)) s.hurtPlayer(p, 18, e.x, e.z, true)
+      for (const p of live) if (inside(p)) s.hurtPlayer(p, 18, e.x, e.z, true, false)
       for (const q of s.enemies)
         if (q.hp > 0 && inside(q))
           s.hurtEnemy(q, 55, s.players.get(e.owner), { kb: 6, fromX: e.x, fromZ: e.z, quiet: true })
@@ -160,7 +160,7 @@ export function updateField(s, dt, resolve, blocked) {
       if (o.type === 'spikes' && o.cd <= 0) o.cd = 3.8
       if (o.type === 'lava' || o.cd < 0.45)
         for (const p of live)
-          if (dist(o, p) <= o.r) s.hurtPlayer(p, o.type === 'lava' ? 6 : 12, o.x, o.z, true)
+          if (dist(o, p) <= o.r) s.hurtPlayer(p, o.type === 'lava' ? 6 : 12, o.x, o.z, true, false)
     }
   }
   collect(s, blocked)

@@ -31,6 +31,13 @@ try {
     phone.send({type:'pad_input',x:9,z:-.7,a:true,hold:true,d:false})
     const input=await display.wait(()=>display.msgs.find(m=>m.type==='pad_input'),'傳送體感輸入')
     assert.deepEqual(input,{type:'pad_input',x:1,z:-.7,a:true,d:false,hold:true})
+    const view={type:"pad_view",token:42,cards:[{name:"破陣"}]}
+    display.send(view)
+    assert.deepEqual(await phone.wait(()=>phone.msgs.find(m=>m.type==="pad_view"),"個人選卡"),view)
+    for(const message of [{type:"pad_pick",token:42,idx:2},{type:"pad_zero"}]){
+      phone.send(message)
+      assert.deepEqual(await display.wait(()=>display.msgs.find(m=>m.type===message.type),"選卡與校正"),message)
+    }
     phone.ws.close()
     await display.wait(()=>display.msgs.some(m=>m.type==='offline'),'手把斷線')
     display.ws.close(); stranger.ws.close()

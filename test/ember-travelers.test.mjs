@@ -1,3 +1,4 @@
+import { dress } from '../public/ember/play/heritage.js'
 import assert from 'node:assert/strict'
 import {
   T,
@@ -24,10 +25,12 @@ for (const list of [jobs, techniques, swingScale, swingContact])
 for (const race of races.keys())
   for (const job of jobs.keys()) {
     const h = buildHero(scene, race, job)
+    const sway = dress(h)
     h.root.rotation.y = 0.89
     const joints = heroJoints(h)
     const sample = (time, opts = {}) => {
       poseHero(h, { t: time, swing: time / swingScale[job], ...opts })
+      sway(time, opts.gait ?? 0)
       h.root.updateMatrixWorld(true)
       for (const j of joints)
         assert.ok(

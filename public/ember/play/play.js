@@ -1,3 +1,4 @@
+import {dress} from './heritage.js'
 import {relics,routes,terms} from './journey.js'
 import {pairPad} from './pair-pad.js'
 import { stylePose,styleFx } from './style-art.js'
@@ -14,7 +15,7 @@ import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
 // 《燼之旅》遊玩入口：渲染、輸入、介面與連線。玩法規則全在 sim.js，這裡只把狀態畫出來。
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
-import { PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
+import { PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, DASH_TRAITS, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
 import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, claimStage, priceOf, unlockJob, carry } from './meta.js'
 import {impact} from './realm-fx.js'
 import {atlas,realmCourt} from './realms.js'
@@ -78,6 +79,7 @@ function heroView(p) {
   if (v && (v.race !== p.race || v.job !== p.job)) { dropHero(v); heroes.delete(p.id); v = null }
   if (!v) {
     const hero = kit.buildHero(scene, p.race, p.job)
+    hero.sway = dress(hero)
     hero.root.scale.setScalar(PLAYER_SCALE)
     hero.root.rotation.order = 'YXZ'
     // 腳下的識別圈不做深度測試，被樹冠或燈籠擋住時仍看得到位置
@@ -246,7 +248,7 @@ function readPads() {
   return out
 }
 // 回傳各本機座位這一格的輸入（pads 為這一格讀到的手把，每格只讀一次以免漏掉按下瞬間）
-const phone=pairPad(press[0],()=>state?.phase||'menu')
+const phone=pairPad(press,pick,()=>{if(!$('shop').classList.contains('on'))$('again').click()})
 function localInputs(seats, pads) {
   const maps = keymap(), out = []
   for (let i = 0; i < seats; i++) {
@@ -265,10 +267,10 @@ function localInputs(seats, pads) {
       if (pad.dodgeDown) press[i].d++
       ah = ah || pad.atk
     }
-    if(i===0&&performance.now()-phone.at<450){
-      mx=mx||phone.x; mz=mz||phone.z; ah=ah||phone.hold
-    }
-    out.push({ mx, mz, a: press[i].a, d: press[i].d, ah })
+    const remote=phone.input(i)
+    const tilt=!!remote&&!mx&&!mz
+    if(tilt){mx=remote.x||0;mz=remote.z||0}
+    out.push({ mx, mz, a: press[i].a, d: press[i].d, ah:ah||!!remote?.hold, tilt,zero:remote?.zero })
   }
   return out
 }
@@ -282,7 +284,7 @@ function startLocal(kind) {
   sim = new EmberSim({ manualPicks: true })
   // 同機合作的每個座位都用這台裝置的存檔物品
   sim.addPlayer('k0', $('name').value || '旅人一', null, carry(profile))
-  if (kind === 'duo') sim.addPlayer('k1', '旅人二', null, carry(profile))
+  if (kind === 'duo') for(let i=1;i<max(2,phone.count());i++)sim.addPlayer('k'+i,'旅人'+'一二三四'[i],null,carry(profile))
   sim.setDifficulty('k0', wantDiff)
   sim.startJourney()
   myId = 'k0'
@@ -339,9 +341,9 @@ function command(cmd) {
   else if (sim) cmd === 'retry' ? sim.retry() : (sim.setDifficulty('k0', wantDiff), sim.startJourney())
 }
 // 點選強化：本機直接選，連線交給伺服器
-function pick(id, idx) {
-  if (mode === 'net') { if (id === myId && ws) ws.send(JSON.stringify({ type: 'ember_cmd', cmd: 'pick', idx })) }
-  else if (sim) sim.choose(id, idx)
+function pick(id, idx, pickId) {
+  if (mode === 'net') { if (id === myId && ws) ws.send(JSON.stringify({ type: 'ember_cmd', cmd: 'pick', idx,pickId })) }
+  else if (sim && (!pickId||sim.players.get(id)?.pick&&sim.pickId(sim.players.get(id))===pickId)) sim.choose(id, idx)
 }
 // 商店：主選單與結算畫面都能進。買了立刻存檔；旅途進行中買的東西下一趟才生效
 function drawPoints() { for (const el of document.querySelectorAll('.pts')) el.textContent = profile.points }
@@ -476,6 +478,12 @@ function onState() {
     else if (e.k === 'split') { puff(e.from.x, e.from.z, 0xffcf5f, 16, 0.6); for (const [x, z] of e.spots) { puff(x, z, 0xffcf5f, 10, 0.6); shock(x, z, 0.9, 0xffcf5f) } }
     else if (e.k === 'cores') banner('<h2><small>千鏡巫王</small>晶核護體</h2><p>場上有發亮的晶核時巫王打不動——先把晶核全部擊破</p>', 2.2)
     else if (e.k === 'bonk') { spark(e.x, 1, e.z, 1.3); floatText(e.x, 1.9, e.z, '暈眩', '#ffe28a'); shake = max(shake, 0.1) }
+    else if (e.k === 'raceDash') {
+      const [name,,color] = DASH_TRAITS[e.race]
+      shock(e.x,e.z,e.r,color)
+      puff(e.x,e.z,color,12,.35)
+      floatText(e.x,1.6,e.z,name,css(color),1.1)
+    }
     else if (e.k === 'perfect'){shock(e.x,e.z,1.04,0x7ce6ff);floatText(e.x,2.1,e.z,'完美閃避','#7ce6ff',1.1)}
     else if(e.k==='buff'&&e.x!=null) {const [text,hex,color]=BUFF_TEXT[e.what]||BUFF_TEXT.shield;shock(e.x,e.z,.85,hex);floatText(e.x, 2.1, e.z, text, color, 1.05)}
     // 新職業：位置與範圍都來自模擬事件
@@ -593,7 +601,7 @@ function updateHud(now) {
       <h3><span>${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
       ${buildNames(p).length ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
       <div class="gearLine">◆ ${p.bag.gold}　${p.bag.items.map(id=>relics[id][0]).join(' · ')}</div>
-      <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}</p>
+      <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}<br>衝刺・${DASH_TRAITS[p.race]?.slice(0,2).join('　') || ''}</p>
       <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div>
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : ''}"></i>`).join('')
@@ -620,6 +628,8 @@ function updateHud(now) {
     const ups = UP_ORDER.filter((k) => p.up[k]).map((k) => `${k === 'tech' ? TECHNIQUES[p.job] : k === 'race' ? RACES[p.race] : UPGRADES[k].name}×${p.up[k]}`).join('　')
     const upEl = c.querySelector('.ups'); if (upEl.textContent !== ups) upEl.textContent = ups
     const tags = []
+    if (p.race >= 0) tags.push(DASH_TRAITS[p.race][0] + (p.dashCd ? ' '+Math.ceil(p.dashCd)+'秒' : '就緒'))
+    if (p.valor) tags.push('下一擊 +45%')
     if (p.state === 'down') tags.push(p.revive > 0 ? `扶起中 ${Math.round(p.revive * 100)}%` : '倒地——等待同伴扶起')
     if (state.timeSlow) tags.push('停雲・敵人減速')
     if (p.slow) tags.push('潮池減速')
@@ -678,6 +688,7 @@ function drawHero(v, p, dt, t, age) {
   hero.root.position.set(v.x, 0, v.z)
   hero.root.rotation.set(0,v.yaw,0)
   kit.poseHero(hero, { t, gait: min(1, p.gait) * (1 - v.down), cycle: p.step, swing, dodge, hurt: max(v.hurt, v.down * 0.6) })
+  hero.sway(t,p.gait * (1-v.down))
   gesture(v,p,state,t,dt,dodge,swing)
   stylePose(hero,p,swing)
   hero.root.position.y *= PLAYER_SCALE
@@ -838,6 +849,11 @@ function drawOverlay(dt) {
   // 敵人血條（受傷後才顯示；菁英與首領用上方大血條）
   for (const e of state.enemies) {
     const def = ENEMY[e.type]
+    if(e.marked){
+      const [x,y]=project(e.x,2.15*def.scale,e.z)
+      ctx.font='bold '+unit+'px system-ui';ctx.fillStyle='#70ff94';ctx.strokeStyle='#10392c';ctx.lineWidth=4
+      ctx.strokeText('獵印 +25%',x,y);ctx.fillText('獵印 +25%',x,y)
+    }
     if(e.id===state.target){
       const [tx,ty]=project(e.x,1.8*def.scale,e.z)
       ctx.font='bold '+(unit+4)+'px system-ui';ctx.fillStyle='#ffdd55';ctx.strokeStyle='#392032';ctx.lineWidth=4
@@ -877,9 +893,10 @@ let last = performance.now()
 function frame(now) {
   const dt = min(0.1, (now - last) / 1000), t = now / 1000
   last = now
+  phone.sync(state,mode,myId)
   const pads = readPads()
   if (mode === 'solo' || mode === 'duo') {
-    const want = mode === 'duo' ? min(MAX_PLAYERS, 2 + pads.length) : 1
+    const want = mode === 'duo' ? min(MAX_PLAYERS, max(phone.count(),2 + pads.length)) : 1
     // 同機合作：每多接一支手把就多一位旅人
     for (let i = sim.players.size; i < want; i++) sim.addPlayer('k' + i, `旅人${'一二三四'[i]}`, null, carry(profile))
     localInputs(sim.players.size, pads).forEach((inp, i) => sim.setInput('k' + i, inp))
