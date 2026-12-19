@@ -132,13 +132,13 @@ for (const [i, type] of ['life', 'power', 'ruby'].entries()) {
   for (let i = 0; i < 7; i++) updateField(s, TICK, resolve, segmentBlocked)
   assert.equal(p.hp, 82)
   assert.equal(e.hp, hp - 55)
-  s.fieldRand = () => 0
+  s.fieldRand = () => 0.14999
   for (const type of ['jar', 'crate']) {
     s.hurtEnemy(prop(type, 0, 0), 1, p)
     collect(s, segmentBlocked)
   }
   assert.equal(p.hp, 100)
-  s.fieldRand = () => 0.99
+  s.fieldRand = () => 0.15
   s.hurtEnemy(prop('crate'), 1, p)
   assert.equal(s.drops.length, 0)
 }

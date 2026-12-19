@@ -59,7 +59,7 @@ export function hitProp(s, e, p) {
     const type =
       e.type === 'chest'
         ? ['life', 'power', 'ruby'][Math.floor(s.fieldRand() * 3)]
-        : s.fieldRand() < 0.45
+        : s.fieldRand() < 0.15
           ? 'heart'
           : null
     event(s, e, type ? '掉落寶物' : '', 0, 'shatter')
