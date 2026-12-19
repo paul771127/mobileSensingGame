@@ -61,7 +61,9 @@ function gainNode(target, value) {
   node.connect(target)
   return node
 }
+let paused = false
 function unlock() {
+  if (paused) return
   if (!ctx) {
     try {
       ctx = new AudioContext({ latencyHint: 'interactive' })
@@ -185,6 +187,11 @@ function burning(active) {
   fire = { source, gain }
 }
 export function soundtrack(s) {
+  if (paused !== !!s?.paused) {
+    paused = !!s?.paused
+    if (ctx && !document.hidden) (paused ? ctx.suspend() : ctx.resume()).catch(() => {})
+  }
+  if (paused) return
   burning(s?.phase === 'fight' && !!s.zones?.some((z) => z.kind === 'fire'))
   if (s?.stage === 4 && !levels.muted && !failed) load(trackFor(s.realmIndex, true))
   direct(s)
@@ -245,6 +252,6 @@ export function installSound() {
     true,
   )
   document.addEventListener('visibilitychange', () => {
-    if (ctx) (document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {})
+    if (ctx) (paused || document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {})
   })
 }

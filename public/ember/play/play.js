@@ -203,6 +203,11 @@ function keyDown(code) {
 }
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.closest?.('#sound') && ['Space', 'Enter'].includes(e.code)) return
+  if (playing() && e.code === 'KeyP') {
+    if (!e.repeat) togglePause()
+    return
+  }
+  if (state?.paused) return
   if (playing() && /^(Arrow|Space|Slash|Period)/.test(e.code)) e.preventDefault()
   if (e.code === 'Enter' && $('end').classList.contains('on') && !$('shop').classList.contains('on')) $('again').click()
   keyDown(e.code)
@@ -243,12 +248,13 @@ function readPads() {
     const atk = b(0) || b(2), dodge = b(1) || b(5) || b(7)
     const prev = padPrev.get(g.index) || {}
     out.push({ index: g.index, mx, mz, atk, atkDown: atk && !prev.atk, dodgeDown: dodge && !prev.dodge })
-    padPrev.set(g.index, { atk, dodge })
+    if (b(9) && !prev.start) togglePause()
+    padPrev.set(g.index, { atk, dodge, start: b(9) })
   }
   return out
 }
 // 回傳各本機座位這一格的輸入（pads 為這一格讀到的手把，每格只讀一次以免漏掉按下瞬間）
-const phone=pairPad(press,pick,()=>{if(!$('shop').classList.contains('on'))$('again').click()})
+const phone=pairPad(press,pick,()=>{if(!$('shop').classList.contains('on'))$('again').click()},requestPause)
 function localInputs(seats, pads) {
   const maps = keymap(), out = []
   for (let i = 0; i < seats; i++) {
@@ -279,6 +285,35 @@ function localInputs(seats, pads) {
 let sim = null, ws = null, state = null, stateAt = 0, myId = null, lastSent = '', sentAt = 0
 const playing = () => !!state && ['intro', 'fight', 'clear', 'levelup'].includes(state.phase)
 const show = (id, on) => $(id).classList.toggle('on', on)
+function requestPause(paused, version) {
+  if (!playing()) return
+  if (mode === 'net') {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:'ember_cmd',cmd:'pause',paused,version}))
+  } else sim.setPaused(paused, version)
+}
+function togglePause() {
+  if (playing()) requestPause(!state.paused, state.pauseVersion)
+}
+$('pause').onclick = $('resume').onclick = togglePause
+let pausedAt = null, frozenTime = 0
+function pauseUI() {
+  const paused = !!state?.paused
+  $('pause').hidden = !playing() || paused
+  $('paused').hidden = !paused
+  if (paused && pausedAt === null) {
+    pausedAt = performance.now()
+    held.clear()
+    touch.x = touch.z = 0
+    touch.atk = false
+    $('sound').open = false
+    $('resume').focus()
+  } else if (!paused && pausedAt !== null) {
+    const elapsed = performance.now() - pausedAt
+    frozenTime += elapsed
+    bannerUntil += elapsed
+    pausedAt = null
+  }
+}
 function startLocal(kind) {
   mode = kind
   sim = new EmberSim({ manualPicks: true })
@@ -320,7 +355,7 @@ function connect(room) {
 function leaveToMenu(text = '') {
   soundtrack(null)
   if (ws) { const w = ws; ws = null; w.onclose = null; try { w.close() } catch { /* 已關閉 */ } }
-  mode = null; sim = null; state = null
+  mode = null; sim = null; state = null; pauseUI()
   for (const v of heroes.values()) dropHero(v); heroes.clear()
   for (const v of foes.values()) dropFoe(v); foes.clear();for(const {v} of fallen)dropFoe(v);fallen.length=0;setCourt(0, 0);hudKey=null;phaseSeen=null
   for (const m of shots.values()) dropShot(m); shots.clear()
@@ -446,6 +481,7 @@ function drawDefeatCard() {
   $('endPoints').innerHTML = progressCard(profile, defeatGain, mine.reduce((n, p) => n + p.pend, 0), savedOk) + retrySummary(state, mine[0], boss)
 }
 function onState() {
+  pauseUI()
   soundtrack(state)
   const credited = creditStage()
   for (const e of state.events) {
@@ -891,7 +927,7 @@ function drawOverlay(dt) {
 
 let last = performance.now()
 function frame(now) {
-  const dt = min(0.1, (now - last) / 1000), t = now / 1000
+  const dt = min(0.1, (now - last) / 1000), t = (now - frozenTime) / 1000
   last = now
   phone.sync(state,mode,myId)
   const pads = readPads()
@@ -906,6 +942,10 @@ function frame(now) {
   } else if (mode === 'net' && ws && ws.readyState === 1) {
     const inp = localInputs(1, pads)[0], s = JSON.stringify(inp)
     if (s !== lastSent || now - sentAt > 250) { lastSent = s; sentAt = now; ws.send(JSON.stringify({ type: 'ember_input', ...inp })) }
+  }
+  if (state?.paused) {
+    requestAnimationFrame(frame)
+    return
   }
   if (state && state.phase !== 'lobby') drawWorld(dt, t)
   drawFx(dt, t)

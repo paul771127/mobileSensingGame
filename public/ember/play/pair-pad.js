@@ -15,7 +15,7 @@ function card(o, idx) {
       : o.desc,
   }
 }
-export function pairPad(press, choose, retry) {
+export function pairPad(press, choose, retry, pause) {
   const modal = el('padDialog'),
     selector = el('padSeat'),
     button = el('phone')
@@ -85,6 +85,9 @@ export function pairPad(press, choose, retry) {
       }
       if (m.type === 'offline') offline(s)
       if (!s.online) return
+      if (m.type === 'pad_pause' && s.view?.token === m.token && s.view.canPause)
+        pause(!s.view.paused, s.view.version)
+      if (s.view?.paused) return
       if (m.type === 'pad_pick') {
         const v = s.view
         if (v?.pickId && v.token === m.token && v.cards.some((c) => c.idx === m.idx && !c.locked)) {
@@ -129,7 +132,7 @@ export function pairPad(press, choose, retry) {
     },
     input(i) {
       const s = seats[i]
-      if (!s.online || performance.now() - s.at > 450 || s.view?.phase === 'levelup') return null
+      if (!s.online || performance.now() - s.at > 450 || s.view?.paused || s.view?.phase === 'levelup') return null
       return s
     },
     sync(state, mode, myId) {
@@ -139,11 +142,14 @@ export function pairPad(press, choose, retry) {
         const p = state?.players.find((q) => q.id === id)
         const phase = p ? state.phase : 'menu',
           pick = phase === 'levelup' ? p.pick : null
-        const key = [id, phase, state?.journeyId, pick && p.pickId].join('/')
+        const key = [id, phase, state?.journeyId, state?.pauseVersion, pick && p.pickId].join('/')
         if (s.signature === key) return
         s.signature = key
         const view = (s.view = { type: 'pad_view', token: ++s.serial, id, phase, seat: index + 1 })
-        if (pick) {
+        view.canPause = ['intro','fight','clear','levelup'].includes(phase)
+        view.paused = view.canPause && state.paused
+        view.version = state?.pauseVersion
+        if (pick && !view.paused) {
           Object.assign(view, {
             pickId: p.pickId,
             title: pick.title || (state.pickFor === 'retry' ? '重試強化' : '選擇強化'),

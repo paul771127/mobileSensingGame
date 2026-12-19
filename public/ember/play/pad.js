@@ -34,14 +34,16 @@ function show(m) {
   neutral()
   view = m
   const picking = m.phase === 'levelup'
-  el('battle').hidden = picking
-  el('pick').hidden = !picking
+  el('paused').hidden = !m.paused
+  el('pause').hidden = !m.canPause
+  el('battle').hidden = picking || !!m.paused
+  el('pick').hidden = !picking || !!m.paused
   el('seat').textContent = '旅人 ' + m.seat
   const cards = el('cards'),
     pass = el('pass')
   cards.replaceChildren()
   pass.hidden = true
-  if (!picking) return
+  if (m.paused || !picking) return
   el('title').textContent = m.title || '等待同伴'
   el('note').textContent = m.note || '選擇完成'
   for (const c of m.cards || []) {
@@ -92,6 +94,11 @@ function connect() {
 }
 connect()
 setInterval(() => send(), 50)
+for (const id of ['pause', 'pausePick', 'resume']) {
+  el(id).onclick = () => {
+    if (view?.canPause) write({ type: 'pad_pause', token: view.token })
+  }
+}
 el('attack').onpointerdown = (e) => {
   e.currentTarget.setPointerCapture(e.pointerId)
   hold = true

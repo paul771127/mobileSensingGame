@@ -585,6 +585,8 @@ export const MAX_PLAYERS = 4
 export class EmberSim {
   // opts：seed 亂數種子、invincible 玩家不受傷（流程測試用）
   constructor(opts = {}) {
+    this.paused = false
+    this.pauseVersion = 0
     this.pickIds=new WeakMap(); this.nextPickId=1
     this.opts = opts
     this.roadRand=lcg((opts.seed??Math.random()*2**32)^0x7712)
@@ -817,11 +819,27 @@ export class EmberSim {
   alive() { return [...this.players.values()].filter((p) => p.state !== 'down') }
 
   // ----- 時間推進 -----
+  // Requests describe the state the caller saw. Two simultaneous presses cannot undo each other.
+  setPaused(value, version) {
+    if (typeof value !== 'boolean' || value === this.paused || version !== this.pauseVersion) return
+    if (!['intro','fight','clear','levelup'].includes(this.phase)) return
+    this.paused = value
+    this.pauseVersion++
+    for (const p of this.players.values()) {
+      p.seenA = p.input.a
+      p.seenD = p.input.d
+      p.input.mx = p.input.mz = 0
+      p.input.ah = false
+      p.bufA = p.bufD = 0
+    }
+  }
   step(dt) {
+    if (this.paused) return
     this.acc += min(dt, 0.25)
     while (this.acc >= TICK) { this.tick(); this.acc -= TICK }
   }
   tick() {
+    if (this.paused) return
     const dt = TICK
     this.time += dt; this.pt += dt
     if (this.phase === 'lobby' || this.phase === 'defeat') return
@@ -919,6 +937,7 @@ export class EmberSim {
   }
   // 選定強化。idx 省略時取游標所在的那一項
   choose(id, idx) {
+    if (this.paused) return false
     const p = this.players.get(id)
     if (this.phase !== 'levelup' || !p || !p.pick) return false
     const o = p.pick.opts[Number.isInteger(idx) ? idx : p.pick.cur]
@@ -2304,6 +2323,7 @@ export class EmberSim {
     const st = this.realm.stages[this.stage]
     const out = {
       timeSlow:this.time<this.slowUntil,route:this.route,objective:road.objective(this),target:this.mission?.target,
+      paused: this.paused, pauseVersion: this.pauseVersion,
       phase: this.phase, time: r3(this.time), pt: r3(this.pt), journey: this.journey, journeyId: this.journeyId, difficulty: this.difficulty, nextDifficulty: this.nextDifficulty, award: this.phase === 'victory' ? this.award : null,
       tally: this.tally, gain: this.gain, pickFor: this.phase === 'levelup' ? this.afterPick : '',
       realm: this.realm.name, realmIndex: this.realmIndex, realms: REALMS.length, pickLeft: this.opts.manualPicks ? null : this.phase === 'levelup' ? r3(max(0, PICK_TIME - this.pt)) : 0,

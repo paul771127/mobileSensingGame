@@ -58,3 +58,28 @@ effects.forEach((effect, i) => {
   assert.equal(p.dashReady, s.time + 5)
 })
 console.log('✓ 一至四人攻防倍率、動態血量、體感校正與連續轉向、八族衝刺')
+{
+  const { s, p } = setup()
+  s.step(0.1)
+  const time = s.time
+  s.setPaused(true, 0)
+  s.setInput(p.id, { a: 1, d: 1 })
+  s.step(0.25)
+  s.tick()
+  assert.equal(s.time, time)
+  s.setPaused(false, 1)
+  s.tick()
+  assert.equal(p.state, 'idle')
+  s.gainXp(p, 30)
+  s.startPicks('advance')
+  const pick = p.pick
+  assert.ok(pick)
+  s.setPaused(true, 2)
+  assert.equal(s.choose(p.id, 1), false)
+  for (let i = 0; i < 240; i++) s.step(0.25)
+  assert.equal(s.pt, 0)
+  assert.equal(p.pick, pick)
+  s.setPaused(false, 3)
+  assert.equal(s.choose(p.id, 1), true)
+  console.log('✓ 暫停保留選卡、倒數與戰鬥進度，不累積按鍵')
+}

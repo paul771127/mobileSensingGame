@@ -34,7 +34,7 @@ try {
     const view={type:"pad_view",token:42,cards:[{name:"破陣"}]}
     display.send(view)
     assert.deepEqual(await phone.wait(()=>phone.msgs.find(m=>m.type==="pad_view"),"個人選卡"),view)
-    for(const message of [{type:"pad_pick",token:42,idx:2},{type:"pad_zero"}]){
+    for(const message of [{type:"pad_pick",token:42,idx:2},{type:"pad_zero"},{type:"pad_pause",token:42}]){
       phone.send(message)
       assert.deepEqual(await display.wait(()=>display.msgs.find(m=>m.type===message.type),"選卡與校正"),message)
     }
@@ -70,6 +70,19 @@ try {
   assert.deepEqual(b.state.players.map((p) => [p.id, p.race, p.job]), a.state.players.map((p) => [p.id, p.race, p.job]), '兩端看到相同的抽選結果');
   console.log('✓ 伺服器統一抽選種族與職業並同步');
 
+  const pause = {type:'ember_cmd', cmd:'pause', paused:true, version:a.state.pauseVersion}
+  b.send(pause)
+  await a.wait(()=>a.state.paused && b.state.paused, '乙暫停全隊')
+  const frozen = a.state.time
+  a.send(pause)
+  await new Promise(resolve=>setTimeout(resolve,200))
+  assert.equal(a.state.time,frozen)
+  assert.equal(b.state.time,frozen)
+  a.send({...pause,paused:false,version:a.state.pauseVersion})
+  b.send(pause)
+  await b.wait(()=>!a.state.paused && !b.state.paused && b.state.time>frozen, '甲繼續全隊')
+  assert.equal(a.state.pauseVersion, pause.version+2)
+  console.log('✓ 全隊暫停、同步繼續與過期請求')
   // 各自操作：甲往右走、乙出手；互不影響
   const ax = pa.x, bx = pb.x;
   a.send({ type: 'ember_input', mx: 1, mz: 0, a: 0, d: 0 });

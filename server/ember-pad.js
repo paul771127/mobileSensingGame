@@ -53,6 +53,8 @@ export function padRelay(send) {
     ) {
       notify(pair.display, { type: 'pad_pick', token: m.token, idx: m.idx })
     }
+    if (pair.pad === ws && m?.type === 'pad_pause' && Number.isSafeInteger(m.token))
+      notify(pair.display, { type: 'pad_pause', token: m.token })
     if (pair.pad === ws && m?.type === 'pad_zero') notify(pair.display, { type: 'pad_zero' })
     if (pair.pad === ws && m?.type === 'pad_input') {
       const axis = (v) => (Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0)

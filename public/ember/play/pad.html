@@ -60,6 +60,16 @@
         transform: scale(0.96);
         filter: brightness(1.12);
       }
+      #paused:not([hidden]) {
+        display: grid;
+        min-height: 100dvh;
+        align-content: center;
+        justify-items: center;
+      }
+      #resume { background: #ffdd89; color: #33212d; font-size: 20px; }
+      #pausePick { float: right; margin: 0 0 6px 8px; }
+      #cards { clear: both; }
+      #pause, #pausePick, #zero { padding: .65em .85em; }
       #zero {
         font-size: 16px;
         letter-spacing: 0.12em;
@@ -201,7 +211,7 @@
   <body>
     <main id="battle">
       <header>
-        <strong id="seat">燼之旅</strong><span id="link">連線中</span><button id="zero">校正</button>
+        <strong id="seat">燼之旅</strong><span id="link">連線中</span><button id="pause" hidden>Ⅱ 暫停</button><button id="zero">校正</button>
       </header>
       <div id="keys">
         <button id="dodge">
@@ -221,10 +231,16 @@
       </footer>
     </main>
     <section id="pick" hidden>
+      <button id="pausePick">Ⅱ 暫停</button>
       <h2 id="title"></h2>
       <p id="note"></p>
       <div id="cards"></div>
       <button id="pass" hidden></button>
+    </section>
+    <section id="paused" hidden>
+      <h2>全隊暫停中</h2>
+      <p>任何旅人都能繼續遊戲</p>
+      <button id="resume">▶ 繼續遊戲</button>
     </section>
     <script type="module" src="pad.js"></script>
   </body>
