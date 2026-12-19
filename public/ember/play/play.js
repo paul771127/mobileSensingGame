@@ -6,7 +6,7 @@ import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
 // 《燼之旅》遊玩入口：渲染、輸入、介面與連線。玩法規則全在 sim.js，這裡只把狀態畫出來。
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
-import { MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
+import { PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
 import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, priceOf, unlockJob, carry } from './meta.js'
 import {impact} from './realm-fx.js'
 import {realmCourt} from './realms.js'
@@ -70,12 +70,15 @@ function heroView(p) {
   if (v && (v.race !== p.race || v.job !== p.job)) { dropHero(v); heroes.delete(p.id); v = null }
   if (!v) {
     const hero = kit.buildHero(scene, p.race, p.job)
+    hero.root.scale.setScalar(PLAYER_SCALE)
     hero.root.rotation.order = 'YXZ'
     // 腳下的識別圈不做深度測試，被樹冠或燈籠擋住時仍看得到位置
     const ring = new T.Mesh(ringGeo, new T.MeshBasicMaterial({ color: SLOT_COLORS[p.slot % 4], transparent: true, opacity: 0.85, depthTest: false }))
+    ring.scale.setScalar(PLAYER_SCALE)
     ring.renderOrder = 5
     scene.add(ring)
     v = { hero, ring, trail:makeTrail(scene,p.job),status:statusFx(scene),dx:0,dz:0, race: p.race, job: p.job, x: p.x, z: p.z, yaw: p.yaw, state: p.state, swing: -1, hurt: 0, down: 0, from: null, mix: 1 }
+    v.status.scale.setScalar(PLAYER_SCALE)
     heroes.set(p.id, v)
   }
   return v
@@ -570,7 +573,9 @@ function drawHero(v, p, dt, t, age) {
   hero.root.position.set(v.x, 0, v.z)
   hero.root.rotation.set(0,v.yaw,0)
   kit.poseHero(hero, { t, gait: min(1, p.gait) * (1 - v.down), cycle: p.step, swing, dodge, hurt: max(v.hurt, v.down * 0.6) })
-  gesture(v,p,state,t,dt,dodge,swing);updateStatus(v.status,p,t)
+  gesture(v,p,state,t,dt,dodge,swing)
+  hero.root.position.y *= PLAYER_SCALE
+  updateStatus(v.status,p,t)
   if (v.mix < 1) { v.mix = min(1, v.mix + dt / 0.1); kit.blendPose(hero, v.from, kit.smooth(v.mix)) }
   // 飛行道具由模擬決定位置：模型上畫廊用的飛行件一律隱藏；自己的藥瓶或輪刃還在外面時，手上那件也不顯示
   const gear = hero.details && hero.details.gear
@@ -597,13 +602,13 @@ function drawWorld(dt, t) {
     seen.add(s.id)
     let m = shots.get(s.id)
     if (THROWN.has(s.kind)) { // 箭、藥瓶、輪刃：用旅人模型上的飛行件
-      if (!m) { m = makeThrown(scene, s, heroes.get(s.owner)?.hero); shots.set(s.id, m) }
+      if (!m) { m = makeThrown(scene, s, heroes.get(s.owner)?.hero); m.scale.setScalar(PLAYER_SCALE); shots.set(s.id, m) }
       drawThrown(m, s, t, age)
       continue
     }
     if (!m) { m = projectile(scene,s); shots.set(s.id, m) }
     m.rotation.y=Math.atan2(s.vx,s.vz);m.rotation.z=t*6
-    m.position.set(s.x + s.vx * age, 1.0 + 0.05 * sin(t * 20 + s.id), s.z + s.vz * age)
+    m.position.set(s.x + s.vx * age, (s.kind === 'bolt' ? PLAYER_SCALE : 1) + 0.05 * sin(t * 20 + s.id), s.z + s.vz * age)
   }
   for (const [id, m] of shots) if (!seen.has(id)) { m.removeFromParent(); shots.delete(id) }
   // 旅人留下的區域：風刃、燃燒區、春芽
@@ -720,7 +725,7 @@ function drawOverlay(dt) {
   // 旅人名牌：多人時顯示，倒地者顯示扶起進度
   if (state.players.length > 1) for (const p of state.players) {
     if (p.race < 0) continue
-    const [x, y, ok] = project(p.x, p.state === 'down' ? 1.0 : 2.35, p.z)
+    const [x, y, ok] = project(p.x, (p.state === 'down' ? 1.35 : 3.25) * PLAYER_SCALE, p.z)
     if (!ok) continue
     ctx.font = `bold ${unit}px system-ui,sans-serif`
     ctx.lineWidth = 4; ctx.strokeStyle = '#0d1c21cc'; ctx.fillStyle = css(SLOT_COLORS[p.slot % 4])

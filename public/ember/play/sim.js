@@ -78,7 +78,8 @@ const CHAIN_AT = 0.66 // 之後可接下一擊
 const FREE_AT = 0.74 // 之後可移動
 const SWING_END = 1.24
 
-const PLAYER_R = 0.28
+export const PLAYER_SCALE = 0.5
+export const PLAYER_R = 0.28 * PLAYER_SCALE
 const PLAYER_HP = 100
 const DODGE = { start: 0.14, moveFrom: 0.2, moveTo: 0.53, iFrom: 0.16, iTo: 0.58, free: 0.6, end: 0.96, dist: 2.5, cd: 0.85 }
 const HEAVY = 15 // 單次傷害達此值視為重擊
@@ -769,7 +770,7 @@ export class EmberSim {
     // 步相以碰撞後的實際位移累積；被擋住時腳步停下
     const moved = hypot(p.x - before.x, p.z - before.z)
     if (p.state === 'idle') {
-      p.step += (moved / 2.094) * TAU
+      p.step += (moved / (2.094 * PLAYER_SCALE)) * TAU
       want = min(want, moved / (J.speed * dt) + 0.02)
     }
     p.gait += (clamp(want, 0, 1.2) - p.gait) * (1 - Math.exp(-12 * dt))

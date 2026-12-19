@@ -1,7 +1,7 @@
 // 《燼之旅》玩法模擬的回歸測試：移動、碰撞、攻擊時機、隔柱判定、尋路、種族被動、合作、升級、通關點數與商店、三境流程
 import assert from 'node:assert/strict';
 import * as meta from '../public/ember/play/meta.js';
-import { MAP_SCALE, JOBS, RACES, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
+import { PLAYER_R, PLAYER_SCALE, MAP_SCALE, JOBS, RACES, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
 import { botInput } from './ember-bot.mjs';
 
 const t0 = Date.now();
@@ -36,6 +36,7 @@ const insideLantern = (p, r) => LANTERNS.some(([x, z]) => {
 
 const kit = await import('../public/ember/kit.js');
 test('場地：岩石落點、燈籠與動畫倍率和美術套件 kit.js 一致', () => {
+  assert.equal(PLAYER_SCALE, 0.5); assert.equal(PLAYER_R, 0.14);
   const env = kit.environment(new kit.T.Group(), 0, { splitLanterns: true });
   assert.equal(env.rocks.length, WORLD.rocks.length);
   env.rocks.forEach((r, i) => { near(r.x, WORLD.rocks[i].x, 1e-9); near(r.z, WORLD.rocks[i].z, 1e-9); near(r.w, WORLD.rocks[i].w, 1e-9); });
@@ -69,8 +70,8 @@ test('碰撞：直撞燈座會停下、腳步停止；斜推會貼邊滑行；�
     const sim = sandbox(); const p = P(sim);
     put(p, lx - dx * 1.2, lz - dz * 1.2);
     sim.setInput('p0', { mx: dx, mz: dz });
-    run(sim, 1.5, () => assert.ok(!insideLantern(p, 0.28), '不可進入燈座'));
-    near(Math.max(Math.abs(p.x - lx), Math.abs(p.z - lz)), 0.405 + 0.28, 1e-3, '停在燈座邊');
+    run(sim, 1.5, () => assert.ok(!insideLantern(p, PLAYER_R), '不可進入燈座'));
+    near(Math.max(Math.abs(p.x - lx), Math.abs(p.z - lz)), 0.405 + PLAYER_R, 1e-3, '停在燈座邊');
     assert.ok(p.gait < 0.05, `被擋住時步態應歸零，實際 ${p.gait}`);
     const step = p.step; run(sim, 0.5);
     near(p.step, step, 1e-6, '被擋住時步相不再累積');
@@ -78,7 +79,7 @@ test('碰撞：直撞燈座會停下、腳步停止；斜推會貼邊滑行；�
   const sim = sandbox(); const p = P(sim);
   put(p, -2 - 1.0, 0.2); // 在燈座西側偏南，往東南推
   sim.setInput('p0', { mx: 1, mz: 1 });
-  run(sim, 1.2, () => assert.ok(!insideLantern(p, 0.28)));
+  run(sim, 1.2, () => assert.ok(!insideLantern(p, PLAYER_R)));
   assert.ok(p.x > -2 + 0.405 && p.z > 0.405, `應沿邊滑過燈座，實際 (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`);
 });
 
@@ -87,11 +88,11 @@ test('場邊與鳥居：走不出庭院；兩柱之間的木道可通行，柱�
   put(p, 0, 0); sim.setInput('p0', { mx: 0, mz: -1 });
   run(sim, 4);
   assert.ok(p.z < -7.5, `應能穿過鳥居走上木道，實際 z=${p.z.toFixed(2)}`);
-  near(p.z, WORLD.path.z0 + 0.28, 1e-3, '木道盡頭');
+  near(p.z, WORLD.path.z0 + PLAYER_R, 1e-3, '木道盡頭');
   put(p, 5, 0); sim.setInput('p0', { mx: 1, mz: 0 }); run(sim, 2);
-  assert.ok(p.x <= WORLD.main.x1 - 0.28 + 1e-6, '東緣');
+  assert.ok(p.x <= WORLD.main.x1 - PLAYER_R + 1e-6, '東緣');
   put(p, 1.84*MAP_SCALE, -3.5); sim.setInput('p0', { mx: 0, mz: -1 }); run(sim, 2);
-  assert.ok(Math.hypot(p.x - 1.84*MAP_SCALE, p.z + 4.72*MAP_SCALE) >= 0.25 + 0.28 - 1e-6 && p.z > WORLD.main.z0, '門柱擋人');
+  assert.ok(Math.hypot(p.x - 1.84*MAP_SCALE, p.z + 4.72*MAP_SCALE) >= 0.25 + PLAYER_R - 1e-6 && p.z > WORLD.main.z0, '門柱擋人');
 });
 
 test('閃身：八方向位移一致，無輸入時向後快退，撞到燈座就停，冷卻中不能連閃', () => {
@@ -110,7 +111,7 @@ test('閃身：八方向位移一致，無輸入時向後快退，撞到燈座�
   assert.equal(p.state, 'idle', '冷卻中不能再閃');
   sim = sandbox(); p = P(sim); put(p, -2 - 1.2, -1.2); // 對角閃向燈座
   sim.setInput('p0', { mx: 1, mz: 1, d: 1 });
-  run(sim, 0.6, () => assert.ok(!insideLantern(p, 0.28), '閃身不可穿過燈座'));
+  run(sim, 0.6, () => assert.ok(!insideLantern(p, PLAYER_R), '閃身不可穿過燈座'));
 });
 
 test('攻擊時機：四職的接觸時間與動畫一致（0.457／0.614／0.461／0.349 秒）', () => {
@@ -449,7 +450,7 @@ test('幽竹祠場地：竹叢擋人、擋攻擊，各入口仍互通；回到�
   assert.equal(WORLD, WORLDS[1]);
   assert.ok(segmentBlocked(0, -3.6, 0, -1.9), '竹叢擋住直線');
   put(p, 0, -4.2); sim.setInput('p0', { mx: 0.02, mz: 1, a: 0, d: 0 }); run(sim, 1.5);
-  for (const [x, z, r] of BAMBOO) assert.ok(Math.hypot(p.x - x, p.z - z) >= r + 0.28 - 1e-6, '不會走進竹叢');
+  for (const [x, z, r] of BAMBOO) assert.ok(Math.hypot(p.x - x, p.z - z) >= r + PLAYER_R - 1e-6, '不會走進竹叢');
   // 槍刺不穿過竹叢
   put(p, 2.0, -0.9, 0); sim.setInput('p0', { mx: 0, mz: 0, a: 0, d: 0 });
   const e = foe(sim, 'charger', 2.0, 2.2, { state: 'recover', t: -9 }); press(p, 'a'); run(sim, 0.9);
@@ -929,7 +930,7 @@ test('新種族被動：踏雪、潮息、藏果、春芽', () => {
   sim = sandbox({ race: 7 }); p = P(sim); p.up.race = 2; put(p, 0, 3.5, 0); e = foe(sim, 'guard', 0, 1, big);
   sim.hurtEnemy(e, 5, p, {}); run(sim, 6.1); assert.equal(sim.zones.length, 0, '6 秒後消失');
   sim.beginStage(); sim.phase = 'fight'; e = foe(sim, 'guard', -2, 0.5, big); sim.hurtEnemy(e, 5, p, {});
-  const z = sim.zones[0]; assert.ok(!insideLantern({ x: z.x, z: z.z }, 0.28), '花不會落在燈座裡');
+  const z = sim.zones[0]; assert.ok(!insideLantern({ x: z.x, z: z.z }, PLAYER_R), '花不會落在燈座裡');
   put(p, z.x, z.z, 0); sim.tick(); assert.equal(p.shield, 16, '單人自己撿；每級 +3');
 });
 

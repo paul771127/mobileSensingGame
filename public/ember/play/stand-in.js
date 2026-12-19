@@ -53,14 +53,14 @@ const up = new T.Vector3(0, 1, 0), dir = new T.Vector3()
 export function drawThrown(g, s, t, age) {
   const x = s.x + s.vx * age, z = s.z + s.vz * age, inner = g.children[0]
   if (s.kind === 'arrow') { // 箭身沿模型 Y 軸：轉到飛行方向
-    g.position.set(x, 1.0, z)
+    g.position.set(x, g.scale.y, z)
     inner.quaternion.setFromUnitVectors(up, dir.set(s.vx, 0, s.vz).normalize())
   } else if (s.kind === 'flask') { // 拋物線；落點與進度由模擬決定
     const p = min(1, s.p + age / 0.33)
-    g.position.set(x, 0.25 + (1 - p) * 0.9 + 4 * p * (1 - p) * 1.1, z)
+    g.position.set(x, (0.25 + (1 - p) * 0.9) * g.scale.y + 4 * p * (1 - p) * 1.1, z)
     inner.rotation.set(t * 9, 0, t * 5)
   } else { // 輪刃：平躺旋轉
-    g.position.set(x, 1.0, z)
+    g.position.set(x, g.scale.y, z)
     inner.rotation.set(PI / 2, 0, t * 26)
   }
 }
