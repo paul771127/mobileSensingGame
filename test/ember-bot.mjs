@@ -45,7 +45,22 @@ export function botInput(sim, id) {
       danger = { away: [fz * (side >= 0 ? 1 : -1), -fx * (side >= 0 ? 1 : -1)], left: 0 };
     }
   }
+  // 場內機關：點燃的火藥桶、砲台鎖定線、岩漿與地刺（站在範圍內就往外走）
+  for (const e of sim.enemies) if (e.def.prop && e.fuse > 0) { const dx = p.x - e.x, dz = p.z - e.z; if (Math.hypot(dx, dz) < 2.8 && !segmentBlocked(e.x, e.z, p.x, p.z)) warn({ away: [dx || 1, dz], left: 1 }); }
+  for (const o of sim.devices || []) {
+    const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz);
+    if (o.type === 'cannon') {
+      if (o.cd > 1.1) continue; // 快開火才躲
+      const fx = Math.sin(o.yaw), fz = Math.cos(o.yaw), along = dx * fx + dz * fz, side = dx * fz - dz * fx;
+      if (along > 0 && along < (o.length || 15) + 0.5 && Math.abs(side) < 0.6) warn({ away: [fz * (side >= 0 ? 1 : -1), -fx * (side >= 0 ? 1 : -1)], left: Math.max(0, o.cd) });
+    } else if (d < o.r + 0.35) warn({ away: [dx || 1, dz], left: 1 });
+  }
   for (const s of sim.shots) {
+    if (s.kind === 'cannon') { // 砲彈：側移讓開
+      const dx = p.x - s.x, dz = p.z - s.z, sp = Math.hypot(s.vx, s.vz), along = (dx * s.vx + dz * s.vz) / sp, side = (dx * s.vz - dz * s.vx) / sp;
+      if (along > 0 && along < 3 && Math.abs(side) < 0.6) warn({ away: [(s.vz / sp) * (side >= 0 ? 1 : -1), (-s.vx / sp) * (side >= 0 ? 1 : -1)], left: along / sp });
+      continue;
+    }
     if (s.kind !== 'ember') continue;
     const dx = p.x - s.x, dz = p.z - s.z, sp = Math.hypot(s.vx, s.vz);
     const along = (dx * s.vx + dz * s.vz) / sp, side = (dx * s.vz - dz * s.vx) / sp;
@@ -56,9 +71,24 @@ export function botInput(sim, id) {
     if (danger.left < 0.3 && p.dodgeCd <= 0 && p.state !== 'dodge') inp.d = p.input.d + 1;
     return inp;
   }
-  // 找最近、打得到的敵人
+  // 補給：附近沒有敵人逼近時，順路去撿（補血品只在受傷時撿）
+  const foes = sim.enemies.filter((e) => !e.def.prop);
+  const near = foes.reduce((m, e) => Math.min(m, Math.hypot(e.x - p.x, e.z - p.z)), 1e9);
+  const hurt = p.hp < p.maxHp;
+  let loot = null, ld = 1e9;
+  for (const o of sim.drops || []) {
+    if ((o.type === 'heart' || o.type === 'ruby') && !hurt) continue;
+    const d = Math.hypot(o.x - p.x, o.z - p.z);
+    if (d < ld) { ld = d; loot = o; }
+  }
+  if (loot && (ld < 3 || near > 3.5 || p.hp < p.maxHp * 0.4)) { goto(loot.x, loot.z); return inp; }
+  // 找最近、打得到的敵人。木箱、陶瓶與寶箱只在順手時打（受傷才找補給）；火藥桶不碰
   let tgt = null, bd = 1e9;
-  for (const e of sim.enemies) { const d = Math.hypot(e.x - p.x, e.z - p.z) + (e.type === 'lamp' || e.type === 'sprout' ? -1.5 : 0) + (e.air ? 50 : 0) + (e.def.cores && sim.coresLit() ? 99 : 0); if (d < bd) { bd = d; tgt = e; } }
+  for (const e of sim.enemies) {
+    if (e.type === 'barrel' || (e.def.prop && e.type !== 'chest' && !hurt)) continue;
+    if (e.def.prop && Math.hypot(e.x - p.x, e.z - p.z) > (near > 4 ? 30 : 2.2)) continue;
+    const d = Math.hypot(e.x - p.x, e.z - p.z) + (e.type === 'lamp' || e.type === 'sprout' ? -1.5 : 0) + (e.air ? 50 : 0) + (e.def.cores && sim.coresLit() ? 99 : 0); if (d < bd) { bd = d; tgt = e; }
+  }
   if (!tgt) { if (Math.hypot(p.x, p.z - 1.5) > 0.5) goto(0, 1.5); return inp; }
   const J = JOB[p.job], d = Math.hypot(tgt.x - p.x, tgt.z - p.z);
   const range = [1.5, 2.0, 6, 2.4, 1.3, 2.4, 1.1, 3.6, 6, 1.2, 3.6, 2.8][p.job] + tgt.def.r;
