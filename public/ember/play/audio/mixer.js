@@ -193,7 +193,7 @@ export function soundtrack(s) {
   }
   if (paused) return
   burning(s?.phase === 'fight' && !!s.zones?.some((z) => z.kind === 'fire'))
-  if (s?.stage === 4 && !levels.muted && !failed) load(trackFor(s.realmIndex, true))
+  if (s && s.stage === s.stages - 2 && !levels.muted && !failed) load(trackFor(s.realmIndex, true))
   direct(s)
 }
 export function rewardSound(award = false) {

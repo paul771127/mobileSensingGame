@@ -696,7 +696,7 @@ test('八境菁英半血只破甲一次，取消自身預兆；首領半血改�
   for (const realm of REALMS.keys()) {
     const sim = sandbox({ realm }), p = P(sim);
     const enemy = stage => sim.realm.stages[stage].waves[0][0][0];
-    const e = foe(sim, enemy(4), 0, 1, { cd: 0, rainCd: 0, leapCd: 0 });
+    const e = foe(sim, enemy(3), 0, 1, { cd: 0, rainCd: 0, leapCd: 0 });
     put(p, 0, 2);
     sim.tick();
     assert.equal(e.state, 'seq', e.type);
@@ -717,7 +717,7 @@ test('八境菁英半血只破甲一次，取消自身預兆；首領半血改�
     assert.equal(hp - e.hp, 25);
     assert.equal(sim.events.filter(ev => ev.k === 'breakArmor').length, 1);
     sim.enemies = [];
-    const boss = foe(sim, enemy(5), 0, 1);
+    const boss = foe(sim, enemy(7), 0, 1);
     sim.hurtEnemy(boss, Math.ceil(boss.maxHp / 2), p, {});
     sim.tick();
     assert.ok(boss.p2 && !boss.broken);
@@ -725,25 +725,28 @@ test('八境菁英半血只破甲一次，取消自身預兆；首領半血改�
   }
 });
 
-test('八境第五小關：單人和四人、菁英岔路及生存增援都只出現一次守關菁英', () => {
+test('八境各八關，第四關固定菁英、第八關固定首領，岔路與生存倒數不能跳過', () => {
   for (const realm of REALMS.keys()) for (const players of [1, 4]) {
-    for (const route of ['battle', 'elite', 'siege']) {
-      const sim = sandbox({realm, players});
-      sim.stage = 4; sim.route = route; sim.beginStage();
-      sim.spawnWave(0);
-      const first = sim.enemies.filter(e => !e.def.prop);
-      const base = sim.realm.stages[4].waves[0].find(([t]) => !ENEMY[t].elite)[2];
-      assert.equal(first.length, 1 + base + Math.round(base * .5 * (players - 1)) + (route === 'elite' ? 2 : 0));
-      if (route === 'siege') {
-        for (let i = 0; i < 5; i++) sim.spawnWave(0, true);
-      } else sim.spawnWave(1);
-      assert.equal(sim.enemies.filter(e => e.def.elite).length, 1, sim.realm.name + route);
-      assert.ok(!sim.enemies.some(e => e.def.boss));
+    const sim = sandbox({realm, players});
+    for (let k = 0; k < 8; k++) {
+      if (k === 3 || k === 7) {
+        sim.stage = k - 1; sim.route = 'siege'; sim.advance();
+        assert.equal(sim.phase, 'intro');
+        assert.equal(sim.route, null);
+      } else {
+        sim.stage = k; sim.route = 'elite'; sim.beginStage();
+      }
+      const st = sim.realm.stages[k];
+      assert.equal(!!st.elite, k === 3);
+      assert.equal(!!st.boss, k === 7);
+      st.waves.forEach((_, w) => sim.spawnWave(w));
+      assert.equal(sim.enemies.filter(e => e.def.elite).length, Number(k === 3));
+      assert.equal(sim.enemies.filter(e => e.def.boss).length, Number(k === 7));
     }
   }
 });
 
-test('八境流程：每境五小關加首領，打完噬日魔君才通關並發點數；旅途 ID 每趟不同', () => {
+test('八境流程：每境八關，打完噬日魔君才通關並發點數；旅途 ID 每趟不同', () => {
   const sim = new EmberSim({ seed: 5, invincible: true });
   sim.addPlayer('p0'); sim.startJourney();
   const id1 = sim.journeyId; assert.ok(id1.length > 8);
@@ -769,8 +772,8 @@ test('八境流程：每境五小關加首領，打完噬日魔君才通關並�
   assert.equal(sim.phase, 'victory', `應通關，停在第 ${sim.realmIndex + 1} 境第 ${sim.stage + 1} 關 ${sim.phase}`);
   assert.deepEqual(order, REALMS.flatMap((r) => r.stages.map((s) => s.name)));
   assert.deepEqual(realms, ['幽竹祠', '月潮灣', '熔火峰', '霜雪宮', '紫晶窟', '百燈街', '蝕日殿'], '境名照交接文件的八境表');
-  assert.deepEqual(bosses, { saint: '0-5', tengu: '1-5', dragon: '2-5', raksha: '3-5', queen: '4-5', oracle: '5-5', fox: '6-5', eclipse: '7-5' }, '首領只在各境第六場出現');
-  assert.deepEqual(REALMS.map((r) => ENEMY[r.stages[5].waves[0][0][0]].name), ['落楓劍聖', '青竹天狗', '滄海龍王', '獄炎羅剎', '雪夜女王', '千鏡巫王', '萬燈狐仙', '噬日魔君']);
+  assert.deepEqual(bosses, { saint: '0-7', tengu: '1-7', dragon: '2-7', raksha: '3-7', queen: '4-7', oracle: '5-7', fox: '6-7', eclipse: '7-7' }, '首領只在各境第八場出現');
+  assert.deepEqual(REALMS.map((r) => ENEMY[r.stages[7].waves[0][0][0]].name), ['落楓劍聖', '青竹天狗', '滄海龍王', '獄炎羅剎', '雪夜女王', '千鏡巫王', '萬燈狐仙', '噬日魔君']);
   assert.equal(early, null, '通關前沒有點數');
   assert.deepEqual(sim.snapshot().award, { id: id1, points: meta.CLEAR_POINTS + meta.FLAWLESS_BONUS, flawless: true, difficulty: 0 });
   const p = sim.players.get('p0');
@@ -778,14 +781,14 @@ test('八境流程：每境五小關加首領，打完噬日魔君才通關並�
   assert.ok(picks > 0);
   const chosen = Object.values(p.up).reduce((n, x) => n + x, 0);
   assert.equal(chosen < cap ? chosen + p.pend : chosen, Math.min(p.level - 1, cap), '每升一級選一次強化，直到全部升滿（打倒最後首領才升的那級已無關可用）');
-  assert.equal(REALMS.length, 8); for (const r of REALMS) assert.equal(r.stages.length, 6);
+  assert.equal(REALMS.length, 8); for (const r of REALMS) assert.equal(r.stages.length, 8);
   console.log(`    通關時等級 ${p.level}，強化 ${JSON.stringify(p.up)}，用時 ${Math.round(sim.time)} 秒`);
   // 領點數：同一趟只領一次；再開一趟是新的 ID
   const pf = meta.emptyProfile();
   assert.equal(meta.claim(pf, sim.snapshot().award), 120); assert.equal(meta.claim(pf, sim.snapshot().award), 0);
   sim.startJourney(); assert.notEqual(sim.journeyId, id1); assert.equal(sim.snapshot().award, null);
   // 中途全員倒下過就沒有無傷加成
-  const s2 = sandbox({ realm: 7 }); s2.stage = 5; s2.defeats = 1; s2.pending = []; s2.wave = 99; run(s2, 1.0);
+  const s2 = sandbox({ realm: 7 }); s2.stage = 7; s2.defeats = 1; s2.pending = []; s2.wave = 99; run(s2, 1.0);
   assert.equal(s2.phase, 'victory'); assert.deepEqual([s2.award.points, s2.award.flawless], [meta.CLEAR_POINTS, false]);
 });
 
@@ -815,9 +818,9 @@ test('職業解鎖與難度：用點數解鎖職業；通關後開放下一級�
   assert.equal(e.maxHp, Math.round(ENEMY.charger.hp * 1.3 * sc.hp), '兩人、難度 1 的血量');
   const a = sim.players.get('a'); a.inv = 0; a.race = 0; sim.hurtPlayer(a, 10, 0, 9); assert.equal(a.maxHp - a.hp, Math.round(10 * 1.3 * sc.dmg));
   sim.setDifficulty('a', 2); assert.equal(sim.difficulty, 1, '旅途中改難度下一趟才算');
-  sim.realmIndex = 2; sim.stage = 5; sim.enemies = []; sim.pending = []; sim.wave = 99; for (const p of sim.players.values()) p.hp = p.maxHp; run(sim, 1.0);
+  sim.realmIndex = 2; sim.stage = 7; sim.enemies = []; sim.pending = []; sim.wave = 99; for (const p of sim.players.values()) p.hp = p.maxHp; run(sim, 1.0);
   assert.equal(sim.phase, 'clear', '第三境首領倒下還沒通關'); assert.equal(sim.award, null);
-  sim.realmIndex = 7; sim.stage = 5; sim.phase = 'fight'; sim.enemies = []; sim.pending = []; sim.wave = 99; run(sim, 1.0);
+  sim.realmIndex = 7; sim.stage = 7; sim.phase = 'fight'; sim.enemies = []; sim.pending = []; sim.wave = 99; run(sim, 1.0);
   assert.equal(sim.phase, 'victory');
   assert.deepEqual(sim.award, { id: sim.journeyId, points: Math.round(120 * sc.points), flawless: true, difficulty: 1 });
   sim.startJourney(); assert.equal(sim.difficulty, 2);
@@ -1025,12 +1028,12 @@ const awake = { state: 'chase', cd: 0, stag: 0 };
 const { layout } = await import('../public/ember/play/realms.js');
 test('後五境場地：每小關掩體不同、各自一張尋路格網，畫面與模擬讀同一份資料', () => {
   const seen = new Set();
-  for (let r = 3; r < 8; r++) for (let k = 0; k < 6; k++) {
+  for (let r = 3; r < 8; r++) for (let k = 0; k < 8; k++) {
     const w = worldAt(r, k); useWorld(r, k);
     assert.equal(WORLD, w); assert.equal(layout(r, k), w, '場景模組拿到的是同一個物件');
     assert.ok(!seen.has(w.id)); seen.add(w.id);
     assert.equal(w.obstacles.filter((o) => o.tag === 'gate').length, 2);
-    assert.equal(w.obstacles.filter((o) => o.tag === 'cover').length, [2, 4, 4, 4, 4, 4][k]);
+    assert.equal(w.obstacles.filter((o) => o.tag === 'cover').length, [2, 4, 4, 4, 4, 4, 4, 4][k]);
     const nav = getNav(0.45);
     for (const [x, z] of [[0, -11], [7.4, 1], [-7.4, 0.7], [0, 5.3]]) assert.ok(nav.find(x, z, 0, 2)?.length, `第 ${r + 1} 境第 ${k + 1} 關四個入口都走得到場中`);
   }
@@ -1095,7 +1098,7 @@ test('蝕刃：躍起時打不到，落在影子處；影子圈外安全', () =>
 });
 
 test('獄炎羅剎：地縫分六塊隔塊引爆，第一輪安全的那塊第二輪會炸；掩體後炸不到', () => {
-  const sim = arena(3, 5), a = P(sim); const e = foe(sim, 'raksha', 0, 0, { ...awake, cd: 99, yaw: 0 });
+  const sim = arena(3, 7), a = P(sim); const e = foe(sim, 'raksha', 0, 0, { ...awake, cd: 99, yaw: 0 });
   const q = sim.addPlayer('p1'); Object.assign(q, { race: 0, job: 0, inv: 0 });
   // 六塊的中心方位：30°、90°…；第一輪炸第 0、2、4 塊
   const at = (i, d) => [Math.sin(((i + 0.5) * Math.PI) / 3) * d, Math.cos(((i + 0.5) * Math.PI) / 3) * d];
@@ -1104,14 +1107,14 @@ test('獄炎羅剎：地縫分六塊隔塊引爆，第一輪安全的那塊第�
   assert.equal(sim.hazards.filter((h) => h.kind === 'fan' && h.dmg).length, 6); assert.equal(sim.snapshot().enemies[0].state, 'fan', '畫面用扇形斬的姿勢');
   run(sim, 1.05); assert.equal(a.maxHp - a.hp, hit(26, 3), '第一輪：偶數塊'); assert.equal(q.hp, q.maxHp, '奇數塊還沒炸');
   run(sim, 0.8); assert.equal(q.maxHp - q.hp, hit(26, 3), '第二輪：奇數塊');
-  const s2 = arena(3, 5), b = P(s2), c = WORLD.obstacles.find((o) => o.tag === 'cover' && o.x > 0 && o.z > 0);
+  const s2 = arena(3, 7), b = P(s2), c = WORLD.obstacles.find((o) => o.tag === 'cover' && o.x > 0 && o.z > 0);
   const k = 1 + 0.9 / Math.hypot(c.x, c.z); put(b, c.x * k, c.z * k, 0);
   for (let i = 0; i < 6; i++) s2.hazards.push({ id: 900 + i, kind: 'fan', owner: 0, x: 0, z: 0, yaw: ((i + 0.5) * Math.PI) / 3, r: 7.5, arc: Math.PI / 3, t: 0, dur: 0.3, dmg: 20 });
   run(s2, 0.5); assert.equal(b.hp, b.maxHp, '躲在掩體後');
 });
 
 test('雪夜女王：光束先射向冰柱再折向目標', () => {
-  const sim = arena(4, 5), p = P(sim); put(p, 5, 4, 0); const e = foe(sim, 'queen', 0, -3, { ...awake, cd: 99 });
+  const sim = arena(4, 7), p = P(sim); put(p, 5, 4, 0); const e = foe(sim, 'queen', 0, -3, { ...awake, cd: 99 });
   sim.mirror(e, p, { n: 1, dmg: 18, lead: 1.1 });
   const [a, b] = sim.hazards.filter((h) => h.beam); const pillar = WORLD.obstacles.filter((o) => o.tag === 'cover').sort((x, y) => Math.hypot(x.x - p.x, x.z - p.z) - Math.hypot(y.x - p.x, y.z - p.z))[0];
   near(wrap(Math.atan2(pillar.x - e.x, pillar.z - e.z) - a.yaw), 0, 1e-6, '第一段射向離目標最近的冰柱');
@@ -1120,7 +1123,7 @@ test('雪夜女王：光束先射向冰柱再折向目標', () => {
 });
 
 test('千鏡巫王：晶核亮著時打不動，全部擊破後才受傷；晶核不會動，首領倒下時一起消失', () => {
-  const sim = arena(5, 5), p = P(sim); put(p, 0, 4.5, 0); const e = foe(sim, 'oracle', 0, -3, { ...awake, coreCd: 0, leapCd: 99 });
+  const sim = arena(5, 7), p = P(sim); put(p, 0, 4.5, 0); const e = foe(sim, 'oracle', 0, -3, { ...awake, coreCd: 0, leapCd: 99 });
   run(sim, 1.8); const cores = sim.enemies.filter((c) => c.type === 'core');
   assert.equal(cores.length, 3, '開場先召出三顆晶核'); assert.ok(sim.snapshot().enemies.find((x) => x.type === 'oracle').warded);
   const hp0 = e.hp; assert.equal(sim.hurtEnemy(e, 50, p, {}), false); assert.equal(e.hp, hp0, '晶核亮著：巫王不受傷');
@@ -1141,7 +1144,7 @@ test('千鏡巫王：晶核亮著時打不動，全部擊破後才受傷；晶�
 });
 
 test('萬燈狐仙：分出兩個沒有影子的分身並換位；分身一碰就散、時間到也散；首領倒下分身消失', () => {
-  const sim = arena(6, 5), p = P(sim); put(p, 0, 5, 0); const e = foe(sim, 'fox', 0, -3, { ...awake, leapCd: 0 });
+  const sim = arena(6, 7), p = P(sim); put(p, 0, 5, 0); const e = foe(sim, 'fox', 0, -3, { ...awake, leapCd: 0 });
   let ev = null; run(sim, 1.2, () => { for (const x of sim.events) if (x.k === 'split') ev = x; sim.events.length = 0; });
   const shades = sim.enemies.filter((c) => c.type === 'foxShade');
   assert.equal(shades.length, 2); assert.equal(ev.spots.length, 3);
@@ -1156,14 +1159,14 @@ test('萬燈狐仙：分出兩個沒有影子的分身並換位；分身一碰�
 
 test('噬日魔君：輪流使出前幾境首領的招式，過半血後加入後三境的', () => {
   const kinds = (p2) => {
-    const sim = arena(7, 5), p = P(sim); put(p, 0, 5, 0); const e = foe(sim, 'eclipse', 0, -3, awake); e.p2 = p2;
+    const sim = arena(7, 7), p = P(sim); put(p, 0, 5, 0); const e = foe(sim, 'eclipse', 0, -3, awake); e.p2 = p2;
     const out = []; for (let i = 0; i < 8; i++) out.push(sim.chooseSeq(e, p, 8)[0].kind); return out;
   };
   assert.deepEqual(kinds(false), ['cut', 'surge', 'rift', 'leap', 'cut', 'surge', 'rift', 'leap']);
   assert.deepEqual(kinds(true), ['cut', 'surge', 'rift', 'leap', 'volley', 'refract', 'chain', 'mirror']);
   // 每一招實際跑完都不會卡住，且快照的狀態都是敵人模型認得的動作
   const known = new Set(['chase', 'cut', 'surge', 'fan', 'leap', 'cast', 'spit', 'roar', 'wait', 'rain', 'spawn', 'seq']);
-  const sim = arena(7, 5, { invincible: true }), p = P(sim); put(p, 0, 5, 0); const e = foe(sim, 'eclipse', 0, -3, awake); e.p2 = true;
+  const sim = arena(7, 7, { invincible: true }), p = P(sim); put(p, 0, 5, 0); const e = foe(sim, 'eclipse', 0, -3, awake); e.p2 = true;
   const seen = new Set(); run(sim, 40, () => { const st = sim.snapshot().enemies.find((x) => x.type === 'eclipse').state; seen.add(st); assert.ok(known.has(st), `未知狀態 ${st}`); put(p, 0, 5, 0); });
   for (const k of ['cut', 'surge', 'fan', 'leap', 'cast', 'spit']) assert.ok(seen.has(k), `應出現 ${k}`);
 });
@@ -1179,11 +1182,11 @@ test('公平對戰：電腦操作的十二種職業在不作弊下能推進，�
         for (const ev of sim.events) if (ev.k === 'hit') { assert.ok(Number.isFinite(ev.dmg), '傷害必須是數字'); if (ev.who === 'p') hurt += ev.dmg; }
         sim.events.length = 0;
       }
-      best = Math.max(best, sim.phase === 'victory' ? 48 : sim.realmIndex * 6 + sim.stage);
+      best = Math.max(best, sim.phase === 'victory' ? 64 : sim.realmIndex * 8 + sim.stage);
     }
     assert.ok(best >= 2, `職業 ${job} 至少應打到第三小關，實際最遠第 ${best + 1} 關`);
     assert.ok(hurt > 0, '敵人應能傷到玩家');
-    const where = best >= 48 ? '八境通關' : `${REALMS[Math.floor(best / 6)].name}第 ${(best % 6) + 1} 關`;
+    const where = best >= 64 ? '八境通關' : `${REALMS[Math.floor(best / 8)].name}第 ${(best % 8) + 1} 關`;
     console.log(`    ${JOBS[job]}：${job < 4 ? '三' : '兩'}趟最遠 ${where}，共受傷 ${hurt}`);
   }
 });
@@ -1218,7 +1221,7 @@ test('逐關獎勵：過小關 4 點、境主 10 點、有交戰的落敗 8 點�
   assert.equal(sim.phase, 'clear'); assert.equal(sim.snapshot().gain, meta.STAGE_POINTS); assert.deepEqual(sim.snapshot().tally, { seq: 2, total: 12 });
   assert.equal(meta.claimStage(pf, tallyOf(sim)), 4); assert.equal(pf.points, 12);
   // 境主
-  sim.stage = 5; sim.beginStage(); sim.phase = 'fight'; clearStage(sim);
+  sim.stage = 7; sim.beginStage(); sim.phase = 'fight'; clearStage(sim);
   assert.equal(sim.snapshot().gain, meta.BOSS_POINTS); assert.equal(meta.claimStage(pf, tallyOf(sim)), 10); assert.equal(pf.points, 22); assert.equal(pf.earned, 22);
 });
 
@@ -1316,7 +1319,7 @@ test('逐關獎勵與多人：同機看整場累計只入帳一次；途中加�
   const oldId = sim.journeyId; sim.phase = 'defeat'; sim.startJourney();
   assert.notEqual(sim.journeyId, oldId); assert.deepEqual(sim.snapshot().tally, { seq: 0, total: 0 }); assert.deepEqual(P(sim).tally, { seq: 0, total: 0 });
   // 最後一關
-  sim.realmIndex = 7; sim.stage = 5; sim.beginStage(); sim.phase = 'fight'; clearStage(sim);
+  sim.realmIndex = 7; sim.stage = 7; sim.beginStage(); sim.phase = 'fight'; clearStage(sim);
   const end = sim.snapshot(); assert.equal(end.phase, 'victory'); assert.equal(end.gain, meta.BOSS_POINTS);
   assert.equal(meta.claimStage(mine, tallyOf(sim)), 10); assert.equal(meta.claim(mine, end.award), 120);
   assert.equal(meta.claimStage(mine, tallyOf(sim)), 0); assert.equal(meta.claim(mine, end.award), 0);

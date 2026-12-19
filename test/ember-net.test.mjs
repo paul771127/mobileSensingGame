@@ -157,7 +157,7 @@ try {
     assert.equal(p4.maxHp, 120); assert.equal(p4.perks.edge, 3, '超出上限的值被夾住'); assert.equal(sim.players.get(w2.ember.id).maxHp, 100);
     hub.handle(w2, { type: 'ember_perks', perks: { vigor: 1 } });
     assert.equal(sim.players.get(w2.ember.id).maxHp, 100, '旅途中買的下一趟才生效');
-    sim.realmIndex = 7; sim.stage = 5; sim.phase = 'fight'; sim.enemies = []; sim.pending = []; sim.wave = 99;
+    sim.realmIndex = 7; sim.stage = 7; sim.phase = 'fight'; sim.enemies = []; sim.pending = []; sim.wave = 99;
     for (let i = 0; i < 70; i++) sim.tick();
     const snap = sim.snapshot();
     assert.equal(snap.phase, 'victory'); assert.equal(snap.award.id, sim.journeyId); assert.ok(snap.award.points >= 100);

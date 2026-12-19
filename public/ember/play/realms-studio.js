@@ -39,7 +39,7 @@ const query = new URLSearchParams(location.search)
 for (let i = 1; i < 8; i++)
   $('realm').add(new Option('第' + '一二三四五六七八'[i] + '境　' + themes[i][0], i))
 function music() {
-  const song = trackFor(r, k === 5)
+  const song = trackFor(r, k === 7)
   if (audio.dataset.song !== song) {
     audio.dataset.song = song
     audio.src = 'audio/' + song + '.mp3'
@@ -57,8 +57,8 @@ function change(i, j) {
   t = 0
   $('realm').value = r
   $('stage').replaceChildren()
-  for (let n = 0; n < 6; n++)
-    $('stage').add(new Option((n === 5 ? '首領' : n + 1) + '　' + stageTitle(r, n), n))
+  for (let n = 0; n < 8; n++)
+    $('stage').add(new Option((n + 1 + (n === 7 ? '・首領' : n === 3 ? '・菁英' : '')) + '　' + stageTitle(r, n), n))
   $('stage').value = k
   env?.dispose()
   fx.forEach((o) => o.dispose())
@@ -69,19 +69,19 @@ function change(i, j) {
   sun.color.set(env.sunColor)
   rim.color.set(atlas[r][9])
   const [id, name, enemy, , skill] = atlas[r],
-    boss = k === 5
+    boss = k === 7
   const type = boss
     ? id
     : r === 1
-      ? [enemy, enemy, 'sprout', enemy, 'tenguGuard'][k]
-      : r === 2 && k === 4
+      ? [enemy, enemy, 'sprout', 'tenguGuard', enemy, enemy, 'sprout'][k]
+      : r === 2 && k === 3
         ? 'tideGuard'
         : enemy
   const roster = boss
     ? r === 6
       ? [id, id, id]
       : [id]
-    : k === 0 || k === 4
+    : k === 0 || k === 3
       ? [type]
       : [type, enemy, r === 1 && k > 1 ? 'sprout' : enemy]
   if (boss && r === 5) roster.push('core', 'core')
@@ -95,9 +95,9 @@ function change(i, j) {
     }
     if (type === 'core') return makeCore(scene, e, { scale: 0.8 })
     const v = actor(scene, e, {
-      elite: k === 4,
+      elite: k === 3,
       shade: boss && n > 0,
-      scale: boss ? 1.85 : k === 4 ? 1.45 : 1.12,
+      scale: boss ? 1.85 : k === 3 ? 1.45 : 1.12,
     })
     v.rank = rankArt(v, {boss, elite:k===4}, type)
     return v
@@ -128,7 +128,7 @@ for (const id of ['wide', 'slow', 'pause', 'listen'])
     if (id === 'pause') $(id).textContent = pause ? '繼續' : '暫停'
     if (id === 'listen') music()
   }
-change(Math.min(7, Math.max(1, Math.trunc(+query.get('realm') || 2) - 1)), 5)
+change(Math.min(7, Math.max(1, Math.trunc(+query.get('realm') || 2) - 1)), 7)
 let then = performance.now()
 function render(now) {
   const dt = Math.min(0.08, (now - then) / 1000) * (slow ? 0.5 : 1) * (pause ? 0 : 1)
@@ -143,7 +143,7 @@ function render(now) {
   })
   for (const [i, v] of cast.entries()) {
     const u = at - i * 0.11,
-      cut = r === 1 && k === 5 && u > 0.88
+      cut = r === 1 && k === 7 && u > 0.88
     const dur = r === 1 ? 0.84 : r === 2 ? 1.75 : 1.25
     const active = u >= 0 && u < (cut ? 1.72 : dur)
     const st =
@@ -165,11 +165,11 @@ function render(now) {
       t: active ? u - (cut ? 0.88 : 0) : cycle,
       dur,
       state: active ? st : 'chase',
-      warded: r === 5 && k === 5,
+      warded: r === 5 && k === 7,
       p2: Math.floor(t / 4.56) % 2 === 1,
     }
-    if (r === 1 && k === 5) e.yaw = active ? (cut ? -0.53 : 0.53) : 0.09
-    if (r === 6 && i && k === 5) v.root.visible = at > -0.3 && at < 2.96
+    if (r === 1 && k === 7) e.yaw = active ? (cut ? -0.53 : 0.53) : 0.09
+    if (r === 6 && i && k === 7) v.root.visible = at > -0.3 && at < 2.96
     if (v.core) drawCore(v, e, dt, t)
     else poseActor(v, e, dt, t)
     v.rank?.(e,t,dt)

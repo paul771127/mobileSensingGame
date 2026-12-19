@@ -154,7 +154,7 @@ function level() {
   scene.background = new T.Color(env.sky)
   scene.fog = new T.FogExp2(env.sky, 0.022)
   sun.color.set(env.sunColor)
-  el('type').value = ['charger', 'imp', 'lamp', 'charger', 'guard', 'saint'][i]
+  el('type').value = REALM1.stages[i].waves[0][0][0]
   selectType()
 }
 function sample(time) {
@@ -234,9 +234,9 @@ function render(t) {
   el('status').textContent = clips[track[index].k][0] + ' ・ ' + t.toFixed(2) + ' s'
   el('seek').value = t
 }
-REALM1.stages.forEach((s, i) => el('level').add(new Option((i === 5 ? '首領' : i + 1) + '　' + s.name, i)))
+REALM1.stages.forEach((s, i) => el('level').add(new Option((i + 1 + (s.boss ? '・首領' : s.elite ? '・菁英' : '')) + '　' + s.name, i)))
 for (const k of Object.keys(takes)) el('type').add(new Option(ENEMY[k].name, k))
-el('level').value = 5
+el('level').value = REALM1.stages.length - 1
 level()
 el('level').onchange = level
 el('type').onchange = selectType

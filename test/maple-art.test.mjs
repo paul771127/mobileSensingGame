@@ -13,7 +13,7 @@ function validate(o) {
     if (child.geometry) assert.ok(Number.isFinite(child.geometry.boundingSphere.radius))
   })
 }
-for (let i = 0; i < 6; i++) {
+for (let i = 0; i < 8; i++) {
   const env = court(scene, i)
   validate(scene)
   assert.deepEqual(
@@ -74,4 +74,4 @@ for (const hz of [30, 60])
     disposeFoe(v)
     assert.equal(scene.children.length, 0)
   }
-console.log('夕楓城 6 場地、5 敵種、30/60 Hz 姿勢與扇形接觸方向通過')
+console.log('夕楓城 8 場地、5 敵種、30/60 Hz 姿勢與扇形接觸方向通過')

@@ -65,6 +65,7 @@
   box-shadow: 0 0 8px #ffba54;
   background: #fff6e7;
 }
+#pips i.elite { border-color: #ffc147; border-radius: 1px; outline: 1px solid #ffc147; outline-offset: 1px; }
 #pips i.boss {
   outline: 1px solid #ffae47;
   outline-offset: 2px;
