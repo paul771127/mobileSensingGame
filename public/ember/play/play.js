@@ -1,3 +1,5 @@
+import {relics,routes,terms} from './journey.js'
+import {pairPad} from './pair-pad.js'
 import { stylePose,styleFx } from './style-art.js'
 import { drawField } from './wild-art.js'
 import { labels } from './wild.js'
@@ -244,6 +246,7 @@ function readPads() {
   return out
 }
 // 回傳各本機座位這一格的輸入（pads 為這一格讀到的手把，每格只讀一次以免漏掉按下瞬間）
+const phone=pairPad(press[0],()=>state?.phase||'menu')
 function localInputs(seats, pads) {
   const maps = keymap(), out = []
   for (let i = 0; i < seats; i++) {
@@ -261,6 +264,9 @@ function localInputs(seats, pads) {
       if (pad.atkDown) press[i].a++
       if (pad.dodgeDown) press[i].d++
       ah = ah || pad.atk
+    }
+    if(i===0&&performance.now()-phone.at<450){
+      mx=mx||phone.x; mz=mz||phone.z; ah=ah||phone.hold
     }
     out.push({ mx, mz, a: press[i].a, d: press[i].d, ah })
   }
@@ -486,7 +492,7 @@ function onState() {
     else if (e.k === 'phase') banner(`<h2><small>${ENEMY[e.type].name}</small>${P2_NAME[e.type] || '第二階段'}</h2><p>${P2_HINT[e.type] || ''}</p>`, 2.6)
     else if (e.k === 'stage') {
       const head = e.boss ? '首領' : `小關 ${e.stage + 1}／${state.stages - 1}`
-      banner(`<h2><small>第${'一二三四五六七八'[state.realmIndex]}境　${state.realm}　${head}</small>${esc(e.name)}</h2><p>${esc(state.hint)}</p>${e.stage === 0 && state.realmIndex === 0 ? rollCards() : ''}`, e.stage === 0 ? 4.2 : 3)
+      banner(`<h2><small>第${'一二三四五六七八'[state.realmIndex]}境　${state.realm}　${head}</small>${esc(e.name)}</h2><p>${esc(routes[state.route]?.[1]||state.hint)}</p>${e.stage === 0 && state.realmIndex === 0 ? rollCards() : ''}`, e.stage === 0 ? 4.2 : 3)
     } else if (e.k === 'clear') { const pts = e.points ? `<p><span class="award">${emblem('points')}餘燼點數 <b>+${e.points}</b></span>　持有 ${profile.points} 點</p>` : ''; banner(e.realmDone
       ? `<h2><small>${esc(e.realm)}　通關</small>餘燼歸於平靜</h2><p>啟程前往下一境</p>${pts}`
       : `<h2><small>小關完成</small>餘燼暫熄</h2><p>打破木箱或陶瓶尋找補給，倒下的旅人重新站起</p>${pts}`, 2.4) }
@@ -526,6 +532,12 @@ function onState() {
 }
 // 強化選擇面板：本機模式列出每位要選的旅人，連線模式只列自己；內容變了才重畫
 function pickCard(p,o,i) {
+  if(p.pick.kind==='road'){
+    const icon={battle:'sword',elite:'dragon',shrine:'shield',vault:'points',bazaar:'points',omen:'forest',hunt:'homing',curse:'fox',siege:'quake',pass:'pierce'}[o.key]||'star'
+    const foot=o.locked||(state.pickFor==='fork'?'投票前往':o.replace?'換下此件':o.gear?'傳說裝備':o.key==='pass'?'不消耗資源':'接受條件')
+    return `<button data-id="${p.id}" data-pick="${i}" class="roadCard ${i===p.pick.cur?'cur':''}" ${o.locked?'disabled':''}>
+      <b>${emblem(icon)}${esc(o.name)}</b><span>${esc(o.desc)}</span><small>${esc(foot)}</small></button>`
+  }
   const choice=o.choice
   const title=choice ? `${{refine:'進化',path:'流派',mastery:'專精',gift:'奇遇'}[choice.kind]}　${choice.name}` : o.name
   const mark=choice ? {refine:'star',path:'sun',mastery:'tech',gift:'star'}[choice.kind] : o.key
@@ -537,6 +549,12 @@ function pickCard(p,o,i) {
     <i>${choice ? '強化' : ''} ${dots}</i></button>`
 }
 function pathLine(p) {
+  if(p.pick.kind==='road'){
+    const bag=p.bag
+    return `<div class="pathLine"><strong>旅金 ${bag.gold}　體力 ${p.hp}/${p.maxHp}　裝備 ${bag.items.length}/3</strong>
+      <span>${esc(terms({...bag,gold:0}))}</span><span>${esc(p.pick.story)}</span>
+      ${bag.items.map(id=>'<span class="relic">'+relics[id].join(' ・ ')+'</span>').join('')}</div>`
+  }
   const names=buildNames(p)
   const journey=names.length ? `<strong>${names.join('　›　')}</strong>` : ''
   // 流派、專精、奇遇都是隨機附在卡上的，沒有固定第幾次出現
@@ -547,8 +565,12 @@ function updatePicks() {
   if (!state || state.phase !== 'levelup') return
   const mine = state.players.filter((p) => p.pick && (mode !== 'net' || p.id === myId))
   const waiting = state.players.filter((p) => p.pick && !mine.includes(p))
-  const key = mine.map((p) => `${p.id}:${p.pend}:${p.pick.cur}:${p.pick.opts.map((o) => o.key + (o.choice?.name||""))}`).join('|') + '#' + waiting.length
+  const first=mine[0]?.pick
+  const trade=['camp','reward'].includes(state.pickFor)
+  $('pickTitle').textContent=first?.title||(state.pickFor==='retry'?'重試前選擇強化':!first?'等待同伴':'選擇強化')
+  const key = state.pickFor+mine.map((p) => `${p.id}:${p.pend}:${p.pick.cur}:${p.pick.opts.map((o) => o.key + (o.choice?.name||""))}`).join('|') + '#' + waiting.length
   $('pickTime').textContent = state.pickLeft == null ? '可慢慢選擇，原關重試會保留流派' : `${Math.ceil(state.pickLeft)} 秒後自動選定`
+  if(first?.kind==='road')$('pickTime').textContent=state.pickLeft==null?'可慢慢選擇，旅金和裝備只保留至本趟結束':Math.ceil(state.pickLeft)+' 秒後'+(trade?'自動放棄交易':'按游標投票')
   if (key === pickKey) return
   pickKey = key
   const keys = (p) => mode === 'duo' ? (p.slot === 0 ? 'A／D 選擇，J 確定' : p.slot === 1 ? '←／→ 選擇，. 確定' : '手把左右選擇，A 確定') : 'A／D 或 ←／→ 選擇，J 確定，也可直接點選'
@@ -556,20 +578,21 @@ function updatePicks() {
     <h3>${esc(p.name)}　<em>${RACES[p.race]}・${JOBS[p.job]}　Lv.${p.level}</em>${p.pend > 1 ? `　還有 ${p.pend} 次` : ''}<small>${keys(p)}</small></h3>
     ${pathLine(p)}
     <div class="opts">${p.pick.opts.map((o,i)=>pickCard(p,o,i)).join('')}</div></div>`).join('')
-    + (mine.length ? '' : '<p class="note">你這一關沒有升級。</p>')
-    + (waiting.length ? `<p class="note">等待 ${waiting.map((p) => esc(p.name)).join('、')} 選擇強化…</p>` : '')
+    + (mine.length ? '' : '<p class="note">等待同伴完成選擇。</p>')
+    + (waiting.length ? `<p class="note">等待 ${waiting.map((p) => esc(p.name)).join('、')} 做出選擇…</p>` : '')
 }
 function updateHud(now) {
   if ($('banner').classList.contains('on') && now > bannerUntil) $('banner').classList.remove('on')
   if (!state || state.phase === 'lobby') return
   // 會變動的結構（人數、組合、關卡）才重建，其餘只改寬度
   updatePicks()
-  const key = state.players.map((p) => `${p.id}:${p.race}:${p.job}:${p.name}:${buildNames(p).join()}`).join('|') + `#${state.realmIndex}#${state.stage}#${mode}`
+  const key = state.players.map((p) => `${p.id}:${p.race}:${p.job}:${p.name}:${buildNames(p).join()}:${p.bag.items.join()}:${p.bag.gold}`).join('|') + `#${state.realmIndex}#${state.stage}#${mode}`
   if (key !== hudKey) {
     hudKey = key
     $('cards').innerHTML = state.players.map((p) => {const [race,job,tech,trait]=icons(p);return `<div class="card" id="card-${p.id}" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
       <h3><span>${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
       ${buildNames(p).length ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
+      <div class="gearLine">◆ ${p.bag.gold}　${p.bag.items.map(id=>relics[id][0]).join(' · ')}</div>
       <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}</p>
       <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div>
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')
@@ -581,7 +604,7 @@ function updateHud(now) {
       : `<kbd>WASD</kbd>／方向鍵 移動　<kbd>J</kbd> 攻擊　<kbd>K</kbd>／<kbd>空白</kbd> 閃身${mode === 'net' ? '<br>倒地的同伴：靠近 2.5 秒可扶起' : ''}`
   }
   const w = $('wave')
-  if (w) w.textContent = state.phase === 'fight' && !state.boss ? `第 ${state.wave + 1}／${state.waves} 波　剩餘 ${state.enemies.length}` : ''
+  if (w) w.textContent = state.phase === 'fight' && !state.boss ? state.objective+' '+(state.route==='siege'?'':`第 ${state.wave + 1}／${state.waves} 波　剩餘 ${state.enemies.length}`) : ''
   for (const p of state.players) {
     const c = $('card-' + p.id)
     if (!c) continue
@@ -598,6 +621,7 @@ function updateHud(now) {
     const upEl = c.querySelector('.ups'); if (upEl.textContent !== ups) upEl.textContent = ups
     const tags = []
     if (p.state === 'down') tags.push(p.revive > 0 ? `扶起中 ${Math.round(p.revive * 100)}%` : '倒地——等待同伴扶起')
+    if (state.timeSlow) tags.push('停雲・敵人減速')
     if (p.slow) tags.push('潮池減速')
     if (p.ward) tags.push('還魂符')
     if (p.haste) tags.push('移動加速')
@@ -814,6 +838,11 @@ function drawOverlay(dt) {
   // 敵人血條（受傷後才顯示；菁英與首領用上方大血條）
   for (const e of state.enemies) {
     const def = ENEMY[e.type]
+    if(e.id===state.target){
+      const [tx,ty]=project(e.x,1.8*def.scale,e.z)
+      ctx.font='bold '+(unit+4)+'px system-ui';ctx.fillStyle='#ffdd55';ctx.strokeStyle='#392032';ctx.lineWidth=4
+      ctx.strokeText('♛ 獵物',tx,ty);ctx.fillText('♛ 獵物',tx,ty)
+    }
     if (def.boss || def.elite || e.hp >= e.maxHp) continue
     const [x, y, ok] = project(e.x, 1.75 * def.scale, e.z)
     if (!ok) continue

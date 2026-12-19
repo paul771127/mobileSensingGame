@@ -379,6 +379,9 @@ test('升級選擇：過關後有待選的人各自三選一，其他人等待�
   const key2 = a.pick.opts[0].key;
   assert.equal(sim.choose('p0', 0), true); assert.equal(a.up[key2], key2 === key ? 2 : 1); assert.equal(a.pend, 0);
   sim.tick();
+  assert.equal(sim.afterPick,'fork'); assert.deepEqual(a.pick.opts,b.pick.opts)
+  const path=a.pick.opts.findIndex(o=>['elite','battle'].includes(o.key))
+  sim.choose(a.id,path);sim.choose(b.id,path);sim.tick()
   assert.equal(sim.phase, 'intro'); assert.equal(sim.stage, 1, '全員選完才進下一關');
   run(sim, 0.1); assert.equal(a.state, 'idle', '確認用的按鍵不會帶進下一關變成出招');
   // 逾時自動選
@@ -386,9 +389,9 @@ test('升級選擇：過關後有待選的人各自三選一，其他人等待�
   s2.gainXp(p, xpNeed(1)); s2.pending = []; s2.wave = 99; run(s2, 3.9);
   assert.equal(s2.phase, 'levelup'); run(s2, 15.2);
   assert.equal(s2.stage, 1, '逾時自動選並前進'); assert.equal(Object.values(p.up).reduce((x, y) => x + y, 0), 1);
-  // 沒人升級就直接前進
+  // 沒人升級就直接選路
   const s3 = sandbox(); s3.pending = []; s3.wave = 99; run(s3, 3.9);
-  assert.notEqual(s3.phase, 'levelup'); assert.equal(s3.stage, 1);
+  assert.equal(s3.afterPick,'fork'); assert.equal(s3.stage,1); assert.equal(P(s3).pick.kind,'road');
 });
 
 test('強化效果：利刃、厚實、疾步、輕身、會心、餘燼回流、招式與種族強化；升滿後不再出現', () => {

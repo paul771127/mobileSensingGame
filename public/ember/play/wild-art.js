@@ -105,6 +105,17 @@ function make(scene, o) {
       b.position.y = 0.021 * sin(t * 4)
       b.rotation.y = t * 0.19
     }
+  } else if (o.type === 'beacon') {
+    const circle = rim(g, 1.8, 0x5affdf)
+    cone(g, iron, 0, 0.27, 0, 0.22, 0.41, 0.54, 8)
+    cone(g, brass, 0, 0.55, 0, 0.4, 0.25, 0.14, 8)
+    const glow = mesh(b, new T.OctahedronGeometry(0.34), bright(0x5affdf))
+    tick = (q, t) => {
+      glow.visible = circle.visible = q.fire > 0
+      glow.position.y = 1 + 0.09 * sin(t * 4)
+      glow.rotation.y = t * 2
+      circle.material.opacity = 0.35 + (0.5 * q.fire) / 12
+    }
   } else if (o.type === 'spikes') {
     cone(g, iron, 0, 0.02, 0, o.r, o.r, 0.05, 12)
     const light = rim(g, o.r, red, 0.06, 0.076)

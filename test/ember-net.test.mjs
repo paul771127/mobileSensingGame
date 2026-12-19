@@ -19,6 +19,23 @@ function client() {
 const get = async (path) => { const r = await fetch(`http://localhost:${PORT}${path}`); return { status: r.status, text: await r.text() }; };
 
 try {
+  {
+    const display=client(), phone=client(), stranger=client()
+    await Promise.all([display.open,phone.open,stranger.open])
+    display.send({type:'pad_open'})
+    const {key}=await display.wait(()=>display.msgs.find(m=>m.type==='pad_key'),'配對碼')
+    phone.send({type:'pad_join',key})
+    await display.wait(()=>display.msgs.some(m=>m.type==='online'),'手把上線')
+    stranger.send({type:'pad_join',key})
+    await stranger.wait(()=>stranger.msgs.some(m=>m.type==='expired'),'拒絕重複配對')
+    phone.send({type:'pad_input',x:9,z:-.7,a:true,hold:true,d:false})
+    const input=await display.wait(()=>display.msgs.find(m=>m.type==='pad_input'),'傳送體感輸入')
+    assert.deepEqual(input,{type:'pad_input',x:1,z:-.7,a:true,d:false,hold:true})
+    phone.ws.close()
+    await display.wait(()=>display.msgs.some(m=>m.type==='offline'),'手把斷線')
+    display.ws.close(); stranger.ws.close()
+    console.log('✓ 手機配對、拒絕第二手把、輸入與斷線')
+  }
   // 路由：遊玩入口、畫廊與既有遊戲都還在
   for (const p of ['/ember/play', '/ember/play/play.js', '/ember/play/sim.js', '/ember/kit.js', '/ember', '/ember/art.js', '/island', '/display', '/']) assert.equal((await get(p)).status, 200, p);
   assert.ok((await get('/ember/play')).text.includes('play.js'));
@@ -74,7 +91,12 @@ try {
 
   // 滿房
   const extra = [client(), client(), client()];
-  for (const c of extra) { await c.open; c.send({ type: 'ember_join', room: joined.room, name: '客' }); }
+  for (const [i,c] of extra.entries()) {
+    await c.open
+    c.send({ type: 'ember_join', room: joined.room, name: '客' })
+    if(i<2)await c.wait(()=>c.msgs.some(m=>m.type==='ember_joined'), '第'+(3+i)+'人成功入房')
+  }
+  await b.wait(()=>b.state.players.length===4,'顯示四名玩家')
   await extra[2].wait(() => extra[2].msgs.find((m) => m.type === 'ember_error' && m.code === 'full'), '第五人被擋');
   console.log('✓ 最多四人，第五人收到房間已滿');
   for (const c of [b, a2, ...extra]) c.ws.close();

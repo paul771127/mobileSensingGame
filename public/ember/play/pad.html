@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>燼之旅 · 手機手把</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at top, #71372c, #1e1524 75%);
+      color: #ffedc8;
+      font: 600 15px system-ui;
+      text-align: center;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      padding: max(10px, env(safe-area-inset-top)) 5vw max(16px, env(safe-area-inset-bottom));
+    }
+    header,
+    main,
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    main {
+      flex: 1;
+    }
+    h1 {
+      font-size: 1.25em;
+      letter-spacing: 0.16em;
+    }
+    #link {
+      color: #80ffda;
+    }
+    p {
+      font-size: 0.9em;
+      line-height: 1.5;
+      margin: 8px;
+    }
+    button {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #edc48766;
+      background: #ffffff12;
+      border-radius: 1.5em;
+      padding: 0.65em 1em;
+    }
+    button:active {
+      transform: scale(0.94);
+      filter: brightness(1.3);
+    }
+    #stick {
+      width: min(39vw, 50dvh);
+      aspect-ratio: 1;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      border: 2px solid #f7d6995f;
+      background: radial-gradient(circle, #fff3 2%, #271a27 3% 44%, #ddb98344 45%, #190e20ad 47%);
+    }
+    #nub {
+      width: 40%;
+      height: 40%;
+      border-radius: 50%;
+      background: linear-gradient(#ffd985, #c58347);
+      box-shadow: 0 5px 14px #160d20;
+    }
+    nav {
+      justify-content: center;
+    }
+    section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    section button {
+      width: min(32vw, 31dvh);
+      height: min(32vw, 31dvh);
+      border-radius: 50%;
+      padding: 0;
+      color: #321c21;
+      background: #ffcf76;
+      font-size: 1.25em;
+    }
+    #dodge {
+      width: min(25vw, 21dvh);
+      height: min(25vw, 21dvh);
+      background: #82e8cd;
+    }
+    @media (orientation: landscape) {
+      section {
+        flex-direction: row;
+      }
+      h1 {
+        margin: 0;
+      }
+      p {
+        margin: 2px;
+        font-size: 0.8em;
+      }
+      nav {
+        position: absolute;
+        top: 7px;
+        left: 30%;
+        right: 30%;
+      }
+      button {
+        padding: 0.45em 0.8em;
+      }
+    }
+  </style>
+  <header>
+    <h1>燼之旅</h1>
+    <span id="link">連線中</span>
+  </header>
+  <nav><button id="sense">開啟體感</button><button id="zero">校正</button></nav>
+  <p id="hint">握穩手機，輕微傾斜移動、短揮攻擊。</p>
+  <main>
+    <div id="stick"><i id="nub"></i></div>
+    <section>
+      <button id="dodge">閃身</button><button id="attack">攻擊<br />確認</button>
+    </section>
+  </main>
+  <p>搖桿左右選卡，按攻擊確認。長按可連續攻擊。<br />結算時按攻擊重試或再玩一趟。</p>
+  <script type="module" src="pad.js"></script>
+</html>

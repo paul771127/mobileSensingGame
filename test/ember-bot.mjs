@@ -6,7 +6,12 @@ const wrap = (a) => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI
 
 // 強化偏好：先攻擊與體力
 const PREFER = ['atk', 'hp', 'tech', 'crit', 'leech', 'race', 'cd', 'spd'];
-const botPick = (p) => { let best = 0; p.pick.opts.forEach((o, i) => { if (PREFER.indexOf(o.key) < PREFER.indexOf(p.pick.opts[best].key)) best = i; }); return best; };
+const botPick = (p) => {
+  if(p.pick.kind==='road'){
+    const i=p.pick.opts.findIndex(o=>['battle','vault','hunt','shrine'].includes(o.key))
+    return i<0?0:i
+  }
+  let best = 0; p.pick.opts.forEach((o, i) => { if (PREFER.indexOf(o.key) < PREFER.indexOf(p.pick.opts[best].key)) best = i; }); return best; };
 
 export function botInput(sim, id) {
   const p = sim.players.get(id);

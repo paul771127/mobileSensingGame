@@ -1,3 +1,4 @@
+import * as road from './journey.js'
 // 《燼之旅》玩法模擬。純邏輯，不依賴 DOM 或 three.js：
 // 瀏覽器（單人、同機合作）與伺服器（連線合作）、Node 測試共用同一份。
 // 座標沿用美術：Y 向上、XZ 為地面、零偏航面向 +Z、正偏航轉向 +X、1 單位約 1 公尺。
@@ -575,6 +576,8 @@ export class EmberSim {
   // opts：seed 亂數種子、invincible 玩家不受傷（流程測試用）
   constructor(opts = {}) {
     this.opts = opts
+    this.roadRand=lcg((opts.seed??Math.random()*2**32)^0x7712)
+    this.roundId=0
     this.styleRand=lcg((opts.seed??Math.random()*2**32)^0xbb17)
     this.fieldRand=lcg((opts.seed??Math.random()*2**32)^0x5ea1)
     this.rand = lcg(opts.seed ?? ((Date.now() ^ (Math.random() * 2 ** 32)) >>> 0))
@@ -610,7 +613,7 @@ export class EmberSim {
       haste: 0, homing: false, combo: 0, dragonUsed: false, revive: 0,
       bells:[0,0,0], chime: 0, calm: 0, tideCd: 0, berryUsed: false, bloomUsed: false, guarded: false,
       input: { mx: 0, mz: 0, a: 0, d: 0, ah: false }, seenA: 0, seenD: 0, bufA: 0, bufD: 0,
-      dealt: 0, kills: 0,
+      bag:road.bag(), burstStep:0, relicHits:0, dealt: 0, kills: 0,
       xp: 0, level: 1, pend: 0, up: newUps(), build: newBuild(), pick: null, navSeen: 0,
       perks: cleanPerks(perks), nextPerks: null, wardUsed: false,
       tally: { seq: 0, total: 0 }, // 這位旅人在這趟旅途領到的逐關獎勵（途中加入的人從零算起）
@@ -620,20 +623,28 @@ export class EmberSim {
       if (keep && keep.race >= 0 && keep.job >= 0) {
         Object.assign(p, { race: keep.race, job: keep.job, level: keep.level || 1, xp: keep.xp || 0, pend: keep.pend || 0, up: { ...newUps(), ...keep.up } })
         p.maxHp = keep.maxHp || PLAYER_HP; p.hp=keep.hp??p.maxHp; p.power=keep.power||0; p.lastPath=keep.lastPath; p.wardUsed = !!keep.wardUsed
+        if(keep.bag)p.bag=structuredClone(keep.bag)
+        if(keep.roomStep===this.roomStep){
+          p.burstStep=keep.burstStep||0
+          p.relicHits=keep.relicHits||0
+        }
         if (keep.build) p.build = structuredClone(keep.build)
-        if (this.phase === 'levelup' && p.pend) {
-          p.pick = keep.pick || this.offer(p)
+        if(this.phase==='levelup' && ['fork','camp','reward'].includes(this.afterPick)){
+          if(keep.roundId===this.roundId){p.pick=keep.pick;p.vote=keep.vote}
+        }else if (this.phase === 'levelup' && p.pend) {
+          p.pick = !keep.pick?.kind && keep.pick || this.offer(p)
           if (!p.pick) p.pend = 0
         }
         if (keep.tally) p.tally = { seq: keep.tally.seq | 0, total: keep.tally.total | 0 }
       } else { this.roll(p); p.build=newBuild(this.styleRand); p.maxHp = p.hp = PLAYER_HP + 10 * p.perks.vigor }
       this.place(p)
+      if(keep && keep.roomStep===this.roomStep)p.dodgeCd=keep.dodgeCd||0
     }
     return p
   }
   removePlayer(id) { this.players.delete(id) }
   // 這趟旅途中該旅人的進度，供重新連線時還原
-  seat(p) { return { journey: this.journey, race: p.race, job: p.job, level: p.level, xp: p.xp, pend: p.pend, up: { ...p.up }, build: structuredClone(p.build), pick: p.pick, hp:p.hp, power:p.power, lastPath:p.lastPath, maxHp: p.maxHp, wardUsed: p.wardUsed, tally: { ...p.tally } } }
+  seat(p) { return { roomStep:this.roomStep,burstStep:p.burstStep,relicHits:p.relicHits,dodgeCd:p.dodgeCd,bag:structuredClone(p.bag),roundId:this.roundId,vote:p.vote, journey: this.journey, race: p.race, job: p.job, level: p.level, xp: p.xp, pend: p.pend, up: { ...p.up }, build: structuredClone(p.build), pick: p.pick, hp:p.hp, power:p.power, lastPath:p.lastPath, maxHp: p.maxHp, wardUsed: p.wardUsed, tally: { ...p.tally } } }
   // 選下一趟旅途的難度。只能選到提出的人已開放的級數；開新旅途時生效
   setDifficulty(id, d) {
     const p = this.players.get(id)
@@ -672,6 +683,7 @@ export class EmberSim {
   // 開新旅途：每位玩家各抽一次種族與職業；重試與換關沿用該趟結果
   startJourney() {
     if (!this.players.size) return false
+    this.route=null; this.prize=false; this.deck=[]
     this.journey++
     // 旅途 ID：通關點數以它為憑，同一趟只能領一次
     this.journeyId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + this.journey
@@ -682,7 +694,7 @@ export class EmberSim {
     for (const p of this.players.values()) {
       this.roll(p)
       const hp = PLAYER_HP + 10 * p.perks.vigor // 護身符
-      Object.assign(p, { dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), build: newBuild(this.styleRand), pick: null, maxHp: hp, hp, power:0, lastPath:null, wardUsed: false, tally: { seq: 0, total: 0 } })
+      Object.assign(p, { bag:road.bag(), burstStep:0, relicHits:0, dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), build: newBuild(this.styleRand), pick: null, maxHp: hp, hp, power:0, lastPath:null, wardUsed: false, tally: { seq: 0, total: 0 } })
     }
     this.stage = 0; this.realmIndex = 0
     this.beginStage()
@@ -709,10 +721,16 @@ export class EmberSim {
     this.devices=[]; this.drops=[]
     this.enemies = []; this.shots = []; this.hazards = []; this.zones = []; this.pending = []
     this.wave = -1; this.pt = 0; this.gap = 0; this.phase = 'intro'
+    this.roomStep=(this.roomStep||0)+1
+    this.slowUntil=0
+    this.mission={fire:12,x:0,z:0,next:10,won:false}
     this.fought = false; this.gain = 0
     for (const p of this.players.values()) {
       if (p.hp <= 0) p.hp = round(p.maxHp * 0.5)
       Object.assign(p, { currentPath:null, shield: 0, shieldT: 0, dragonUsed: false, berryUsed: false, bloomUsed: false, guarded: false, bells:[0,0,0], chime: 0, calm: 0, tideCd: 0, haste: 0, homing: false, combo: 0 })
+      p.burstStep=0; p.relicHits=0
+      const guard=p.bag.guard+(road.has(p,'shell')?40:0)
+      if(guard)barrier(p,guard,30)
       if(p.perks.rest)barrier(p,10*p.perks.rest,30)
       if(p.build.gifts.includes('shelter'))barrier(p,20,30)
       this.place(p)
@@ -720,7 +738,7 @@ export class EmberSim {
     const st = this.realm.stages[this.stage]
     this.emit({ k: 'stage', stage: this.stage, realm: this.realmIndex, name: st.name, boss: !!st.boss })
   }
-  spawnWave(w) {
+  spawnWave(w,reinforcement=false) {
     this.wave = w
     const st = this.realm.stages[this.stage]
     const extra = max(0, this.players.size - 1)
@@ -729,6 +747,7 @@ export class EmberSim {
     // 多人：雜兵數量隨人數增加，菁英與首領改為加厚血量
     const grunts = list.filter(([t]) => !ENEMY[t].elite && !ENEMY[t].boss)
     for (let i = 0; i < round(grunts.length * 0.5 * extra); i++) list.push(grunts[i % grunts.length])
+    if(!w&&this.route==='elite')list.push([['guard','tenguGuard','tideGuard','magmaChief','archerChief','prismChief','wispChief','bladeChief'][this.realmIndex],'N'])
     const count = {}
     for (const [type, gate] of list) {
       const def = ENEMY[type], [sx, sz, jx, jz] = SPAWN[gate]
@@ -738,7 +757,11 @@ export class EmberSim {
       resolve(p, def.r)
       this.enemies.push(this.makeEnemy(type, p.x, p.z, atan2(-p.x, 1 - p.z)))
     }
-    if(w===0)populate(this,resolve)
+    if(w===0&&!reinforcement){
+      if(this.route==='hunt')this.mission.target=this.enemies[floor(this.roadRand()*this.enemies.length)].id
+      if(this.route==='shrine')resolve(this.mission,.55)
+      populate(this,resolve)
+    }
     this.emit({ k: 'wave', wave: w, of: st.waves.length })
   }
   makeEnemy(type, x, z, yaw) {
@@ -774,7 +797,8 @@ export class EmberSim {
       if (this.pt >= 2.8) this.afterClear()
       return
     }
-    for (const e of this.enemies) if (e.hp > 0) this.updateEnemy(e, dt) // 這一格已被打倒的不再行動（否則首領會在倒下後才召喚援軍）
+    const enemyDt=this.time<this.slowUntil?dt*.5:dt
+    for (const e of this.enemies) if (e.hp > 0) this.updateEnemy(e, enemyDt) // 這一格已被打倒的不再行動（否則首領會在倒下後才召喚援軍）
     this.separate()
     updateField(this,dt,resolve,segmentBlocked)
     this.updateZones(dt)
@@ -786,6 +810,8 @@ export class EmberSim {
       if (this.fought) this.settle(DEFEAT_POINTS) // 有打傷敵人的落敗才給點數；原地等到全滅不給
       this.emit({ k: 'defeat', points: this.gain }); return
     }
+    road.missionTick(this,dt)
+    if(this.route==='siege'&&this.pt<60)return
     if (!this.enemies.some(e=>!e.def.prop) && !this.pending.length) {
       this.gap += dt
       const st = this.realm.stages[this.stage]
@@ -799,6 +825,7 @@ export class EmberSim {
         if (this.wave + 1 < st.waves.length) this.spawnWave(this.wave + 1)
         else {
           this.shots = []; this.hazards = []; this.zones = []
+          road.rewards(this)
           this.devices=[]; this.enemies=[]
           const realmDone = this.stage + 1 >= this.realm.stages.length // 擊敗這一境的首領
           const last = realmDone && this.realmIndex + 1 >= REALMS.length
@@ -816,7 +843,7 @@ export class EmberSim {
   }
 
   // 小關結束後：有人還有升級沒選就先選強化，否則直接前進
-  afterClear() { if (!this.startPicks('advance')) this.advance() }
+  afterClear() { if (!road.award(this) && !this.startPicks('advance')) this.advance() }
   // 進入強化選擇。next 記下選完之後要做什麼：'advance' 前進到下一關，'retry' 回原關重打。
   // 沒有人有東西可選（沒升級，或強化已全部升滿）就回傳 false，由呼叫端直接往下走
   startPicks(next) {
@@ -834,6 +861,9 @@ export class EmberSim {
   advance() {
     if (this.stage + 1 >= this.realm.stages.length) { this.realmIndex++; this.stage = 0; this.emit({ k: 'realm', index: this.realmIndex, name: this.realm.name }) }
     else this.stage++
+    useWorld(this.realmIndex,this.stage)
+    if(this.stage>0&&this.stage<this.realm.stages.length-1)return road.fork(this)
+    this.route=null
     this.beginStage()
   }
   // 從還沒升滿的強化裡隨機給三項
@@ -855,6 +885,10 @@ export class EmberSim {
     if (this.phase !== 'levelup' || !p || !p.pick) return false
     const o = p.pick.opts[Number.isInteger(idx) ? idx : p.pick.cur]
     if (!o) return false
+    if(p.pick.kind==='road'){
+      p.seenA=p.input.a
+      return road.decide(this,p,o)
+    }
     if (o.choice) p.build = structuredClone(p.build)
     applyChoice(p, p.pick.opts, o.choice)
     p.up[o.key]++
@@ -873,12 +907,13 @@ export class EmberSim {
       const dir = p.input.mx > 0.5 ? 1 : p.input.mx < -0.5 ? -1 : 0
       if (dir !== p.navSeen) { p.navSeen = dir; if (dir) p.pick.cur = clamp(p.pick.cur + dir, 0, p.pick.opts.length - 1) }
       if (p.input.a !== p.seenA) { p.seenA = p.input.a; this.choose(p.id) }
-      else if (!this.opts.manualPicks && this.pt >= PICK_TIME) this.choose(p.id)
+      else if (!this.opts.manualPicks && this.pt >= PICK_TIME) this.choose(p.id,p.pick.kind==='road'&&this.afterPick!=='fork'?0:p.pick.cur)
     }
     if (![...this.players.values()].some((p) => p.pick)) {
       for (const p of this.players.values()) { p.seenA = p.input.a; p.seenD = p.input.d }
-      if (this.afterPick === 'retry') this.restage(); else this.advance()
-      this.afterPick = 'advance'
+      if (this.afterPick === 'retry') this.restage()
+      else if(this.afterPick==='advance')this.advance()
+      else road.finish(this)
     }
   }
   gainXp(p, amount) {
@@ -921,11 +956,14 @@ export class EmberSim {
     }
     // 閃身：可取消攻擊；有方向鍵往該方向，否則向後快退
     if (p.bufD > 0 && p.dodgeCd <= 0 && (p.state === 'idle' || p.state === 'attack')) {
-      p.bufD = 0; p.state = 'dodge'; p.dodgeT = DODGE.start; p.dodgeCd = DODGE.cd * 0.85 ** p.up.cd; p.atkT = -1; p.perfect = false
+      p.bufD = 0; p.state = 'dodge'; p.dodgeT = DODGE.start; p.dodgeCd = DODGE.cd * 0.85 ** p.up.cd * road.cooldown(p);
+      if(road.has(p,'feather'))p.dodgeCd*=++p.burstStep%3===0?2:0
+      p.atkT = -1; p.perfect = false
       if (mx || mz) {
         p.ddx = mx; p.ddz = mz
         if (mx * sin(p.yaw) + mz * cos(p.yaw) > -0.3) p.yaw = atan2(mx, mz) // 向後則保留面向，演出快退
       } else { p.ddx = -sin(p.yaw); p.ddz = -cos(p.yaw) }
+      if(road.has(p,'furnace'))this.fireField(p.id,p.x,p.z,1.45,3)
       if (p.build.gifts.includes('blaze')) this.fireField(p.id, p.x, p.z, 1.25, 2)
       this.emit({ k: 'dodge', id: p.id })
     }
@@ -933,9 +971,10 @@ export class EmberSim {
       const u0 = smooth((p.dodgeT - DODGE.moveFrom) / (DODGE.moveTo - DODGE.moveFrom))
       p.dodgeT += dt
       const u1 = smooth((p.dodgeT - DODGE.moveFrom) / (DODGE.moveTo - DODGE.moveFrom))
-      this.movePlayer(p, p.ddx * (u1 - u0) * DODGE.dist, p.ddz * (u1 - u0) * DODGE.dist)
+      this.movePlayer(p, p.ddx * (u1 - u0) * DODGE.dist*road.reach(p), p.ddz * (u1 - u0) * DODGE.dist*road.reach(p))
       if (p.dodgeT >= DODGE.free) {
         p.state = 'idle'
+        if(road.has(p,"ghost"))this.pulse(p,2,24)
         if (p.job === 0 && learned(p.build).includes(2)) {
           const deep = refined(p.build,2)
           this.pulse(p, deep ? 2.4 : 1.8, deep ? 24 : 14)
@@ -972,7 +1011,7 @@ export class EmberSim {
     // 走動
     if (p.state === 'idle') {
       p.slow = inPool(p.x, p.z) // 潮池拖慢腳步（閃身不受影響）
-      const speed = J.speed * (p.haste > 0 ? 1.35 : 1) * (1 + 0.07 * p.up.spd) * (p.slow ? POOL_SLOW : 1)
+      const speed = J.speed * road.speed(p) * (p.haste > 0 ? 1.35 : 1) * (1 + 0.07 * p.up.spd) * (p.slow ? POOL_SLOW : 1)
       const k = 1 - Math.exp(-18 * dt)
       p.vx += (mx * speed - p.vx) * k; p.vz += (mz * speed - p.vz) * k
       if (mx || mz) p.yaw += clamp(wrap(atan2(mx, mz) - p.yaw), -14 * dt, 14 * dt)
@@ -1025,10 +1064,15 @@ export class EmberSim {
   }
   // A volley reports a single combo result after its last projectile disappears.
   volley(p, kind, count, spec) {
+    const split=road.has(p,'mirror')&&[2,8].includes(p.job)
+    if(split){
+      count*=3
+      spec={...spec,dmg:spec.dmg*.45,next:(spec.next??0)*.45}
+    }
     const volley = { remaining: count, any: false }
     const speed = JOB[kind === 'bolt' ? 2 : 8].boltSpeed
     for (let i = 0; i < count; i++) {
-      const offset = i - (count - 1) / 2, a = p.yaw + offset * 0.28
+      const offset = i - (count - 1) / 2, a = p.yaw + offset * (split ? .11 : .28)
       const dx = sin(a), dz = cos(a), d = kind === 'bolt' ? 0.75 : 0.7
       const x = p.x + dx * d, z = p.z + dz * d
       const blocked = !!segmentBlocked(p.x, p.z, x, z)
@@ -1048,6 +1092,7 @@ export class EmberSim {
     const fx = sin(p.yaw), fz = cos(p.yaw), bonus = p.tracking ? 1.5 + 0.35 * p.up.race : 1, tech = p.up.tech
     const path = active(p), deep = refined(p.build,path)
     const crossed = n0 < J.contact && n1 >= J.contact
+    if(crossed&&![2,8].includes(p.job)&&road.has(p,'mirror')&&++p.relicHits%3===0)this.pulse(p,2.7,38)
     if(crossed && path!=null){
       p.lastPath=path
       this.emit({k:'style',job:p.job,path,deep,x:r3(p.x),z:r3(p.z),yaw:r3(p.yaw)})
@@ -1289,7 +1334,7 @@ export class EmberSim {
       if (p.build.gifts.includes('hunt') && e.hp < .3 * e.maxHp) dmg *= 1.4
       if (p.build.gifts.includes('rush') && e.hp === e.maxHp) dmg *= 1.5
       if (p.build.gifts.includes('gamble')) dmg *= 1.3
-      dmg *= (1+.05*(p.power||0)) * (1 + 0.15 * p.up.atk) * (1 + 0.05 * p.perks.edge) // 磨刀石
+      dmg *= road.outgoing(this,p,e) * (1+.05*(p.power||0)) * (1 + 0.15 * p.up.atk) * (1 + 0.05 * p.perks.edge) // 磨刀石
       if (p.up.crit && this.rand() < 0.12 * p.up.crit) { dmg *= 1.8; crit = true }
     }
     dmg = round(dmg)
@@ -1310,7 +1355,7 @@ export class EmberSim {
     }
     this.emit({ k: 'hit', who: 'e', job: p?.job, id: e.id, x: r3(e.x), z: r3(e.z), dmg, big: dmg >= 40 || crit, crit })
     if (e.hp <= 0) {
-      if (p) { p.kills++; if (p.up.leech && p.state !== 'down') barrier(p,3 * p.up.leech) }
+      if (p) { p.kills++; if(road.has(p,'ember')&&p.state!=='down')barrier(p,9); if (p.up.leech && p.state !== 'down') barrier(p,3 * p.up.leech) }
       // 經驗各自計算：依每位旅人對牠造成的傷害比例分配
       const total = Object.values(e.dmgBy).reduce((a, b) => a + b, 0)
       if (total > 0) for (const [pid, d] of Object.entries(e.dmgBy)) {
@@ -1355,12 +1400,14 @@ export class EmberSim {
         if (p.build.gifts.includes('mend')) barrier(p,round(.1*p.maxHp))
         if (p.race === 1) p.homing = true // 森精靈：下一擊追蹤目標
         if (p.race === 4) p.dodgeCd = max(0, p.dodgeCd - min(0.5, 0.35 + 0.05 * p.up.race)) // 雪兔族：這次閃身的冷卻縮短，每次閃身只算一次
+        if(road.has(p,'clock'))this.slowUntil=this.time+1.5
         this.emit({ k: 'perfect', id: p.id, x: r3(p.x), z: r3(p.z) })
       }
       return 'dodged'
     }
     if (p.inv > 0) return 'none'
     if (this.opts.invincible) return 'none'
+    dmg*=road.incoming(p,this.route)
     dmg *= (1 + 0.25 * this.tier) * diffScale(this.difficulty).dmg // 後面的境、較高的難度，敵人打得更痛
     if (p.build.gifts.includes('gamble')) dmg *= 1.15
     // 盾衛：舉盾期間正面來的攻擊減半，不被打斷也不被擊退；這次出手的盾擊加重
@@ -1385,6 +1432,7 @@ export class EmberSim {
     dmg = round(dmg)
     p.hp -= dmg; p.inv = 0.7; p.combo = 0
     if (dmg > 0) p.calm = 0
+    if(dmg>0&&road.has(p,'bell'))this.pulse(p,2.4,44)
     if (dmg > 0 && p.build.gifts.includes('thorn')) this.pulse(p,2,14)
     const d = hypot(p.x - fromX, p.z - fromZ) || 1, kb = guard ? 0 : heavy ? 7 : 4
     p.kx = ((p.x - fromX) / d) * kb; p.kz = ((p.z - fromZ) / d) * kb
@@ -2135,7 +2183,7 @@ export class EmberSim {
   }
   updateHazards(dt) {
     for (const h of this.hazards) {
-      h.t += dt
+      h.t += h.owner && this.time<this.slowUntil ? dt*.5 : dt
       if (h.owner) {
         const e = this.enemies.find((q) => q.id === h.owner)
         if (e) { h.x = e.x; h.z = e.z; h.yaw = e.yaw }
@@ -2180,6 +2228,7 @@ export class EmberSim {
   snapshot() {
     const st = this.realm.stages[this.stage]
     const out = {
+      timeSlow:this.time<this.slowUntil,route:this.route,objective:road.objective(this),target:this.mission?.target,
       phase: this.phase, time: r3(this.time), pt: r3(this.pt), journey: this.journey, journeyId: this.journeyId, difficulty: this.difficulty, nextDifficulty: this.nextDifficulty, award: this.phase === 'victory' ? this.award : null,
       tally: this.tally, gain: this.gain, pickFor: this.phase === 'levelup' ? this.afterPick : '',
       realm: this.realm.name, realmIndex: this.realmIndex, realms: REALMS.length, pickLeft: this.opts.manualPicks ? null : this.phase === 'levelup' ? r3(max(0, PICK_TIME - this.pt)) : 0,
@@ -2189,15 +2238,15 @@ export class EmberSim {
         id: p.id, slot: p.slot, name: p.name, race: p.race, job: p.job, x: r3(p.x), z: r3(p.z), yaw: r3(p.yaw),
         hp: p.hp, maxHp: p.maxHp, shield: round(p.shield), state: p.state,
         swing: p.atkT < 0 ? -1 : r3(p.atkT / JOB[p.job].scale), dodge: r3(p.dodgeT), gait: r3(p.gait), step: r3(p.step),
-        cd: r3(p.dodgeCd / DODGE.cd), haste: p.haste > 0, homing: p.homing, combo: p.combo, inv: p.inv > 0, revive: r3(p.revive),
-        dealt: p.dealt, kills: p.kills,
+        cd: r3(min(1,p.dodgeCd / DODGE.cd)), haste: p.haste > 0, homing: p.homing, combo: p.combo, inv: p.inv > 0, revive: r3(p.revive),
+        bag:p.bag,vote:p.vote,dealt: p.dealt, kills: p.kills,
         perks: p.perks, slow: !!p.slow, ward: !!p.perks.ward && !p.wardUsed,
         // 新種族與新職業的狀態：舉盾中、鐘聲計數、潮息／藏果／春芽是否可用
         guard: p.job === 9 && p.state === 'attack' && p.atkT / JOB[9].scale >= JOB[9].guardFrom && p.atkT / JOB[9].scale <= JOB[9].guardTo, guarded: !!p.guarded && p.state === 'attack',
         chime: (p.bells[nextPath(p)]??p.chime) % chimePeriod(p,nextPath(p)), chimeEvery: chimePeriod(p,nextPath(p)), tide: p.race === 5 && p.calm >= 5 && p.tideCd <= 0, berry: p.race === 6 && !p.berryUsed, bloom: p.race === 7 && !p.bloomUsed,
         power:p.power||0, currentPath:active(p), nextPath:nextPath(p), level: p.level, xp: round(p.xp), need: xpNeed(p.level), pend: p.pend, up: p.up, build: p.build, pick: p.pick, tally: p.tally,
       })),
-      field:fieldSnapshot(this),
+      field:[...fieldSnapshot(this),...(this.route==='shrine'&&this.phase==='fight'?[{type:'beacon',id:'beacon',x:this.mission.x,z:this.mission.z,fire:this.mission.fire}]:[])],
       enemies: this.enemies.filter(e=>!e.def.prop).map((e) => ({
         id: e.id, type: e.type, x: r3(e.x), z: r3(e.z), yaw: r3(e.yaw), hp: max(0, e.hp), maxHp: e.maxHp,
         state: e.state === 'seq' && e.step ? e.step.show || e.step.kind : e.state, t: r3(e.t), dur: e.step ? e.step.dur : 0,

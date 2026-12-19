@@ -1,3 +1,4 @@
+import {padRelay} from './ember-pad.js'
 // 伺服器：靜態網頁 + WebSocket 房間 + 遊戲主迴圈
 import http from 'node:http';
 import https from 'node:https';
@@ -123,6 +124,7 @@ function safeSend(ws, data) {
 }
 
 // 《燼之旅》連線合作：自成一組房間與主迴圈，不和球拍／島嶼的房間混用
+const pads = padRelay(safeSend);
 const ember = createEmberHub({ newCode: newRoomCode, send: safeSend, info: () => ({ hosts: lanAddresses(), port: PORT, secure: isSecure }) });
 
 // ---------- WebSocket ----------
@@ -138,10 +140,10 @@ wss.on('connection', (ws) => {
     let msg;
     try { msg = JSON.parse(raw.toString()); } catch { return; }
     ws.lastSeen = Date.now();
-    try { if (!ember.handle(ws, msg)) handleMessage(ws, msg); } catch (e) { console.error('message error', e); }
+    try { if (!pads.handle(ws,msg) && !ember.handle(ws, msg)) handleMessage(ws, msg); } catch (e) { console.error('message error', e); }
   });
 
-  ws.on('close', () => { ember.leave(ws); leave(ws); });
+  ws.on('close', () => { pads.leave(ws); ember.leave(ws); leave(ws); });
 });
 
 function handleMessage(ws, msg) {
