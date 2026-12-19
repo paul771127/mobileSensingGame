@@ -263,3 +263,42 @@
     to { opacity: 1; transform: none; }
   }
 }
+#end.on, #shop.on, #levelup.on {
+  justify-content: safe center;
+}
+.rekindle {
+  display: grid;
+  gap: .4em;
+  width: min(86vw, 28rem);
+  padding: .85em 1.4em;
+  border: 1px solid #f3bd6b80;
+  border-radius: 1em;
+  background: linear-gradient(125deg, #5f322f, #291d2e 75%);
+  color: var(--paper);
+}
+.earnings {
+  display: flex;
+  align-items: center;
+  gap: .35em;
+  color: #ffda85;
+  font-size: 1.2em;
+}
+.earnings b { font-size: 1.12em; }
+.earnings span { margin-left: auto; }
+.rekindle strong { color: #98efce; }
+.rekindle progress {
+  appearance: none;
+  width: 100%;
+  height: .5em;
+  border: 0;
+  border-radius: 1em;
+  overflow: hidden;
+  background: #150f1b;
+}
+.rekindle progress::-webkit-progress-bar { background: #150f1b; }
+.rekindle progress::-webkit-progress-value { background: linear-gradient(90deg, #ee7438, #ffdf80); }
+.rekindle progress::-moz-progress-bar { background: #ffbe5c; }
+@media (max-height: 550px) {
+  #end.panel { gap: .5em; }
+  .rekindle { padding: .5em 1em; gap: .25em; }
+}

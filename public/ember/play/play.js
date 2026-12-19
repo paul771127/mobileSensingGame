@@ -1,3 +1,4 @@
+import {retrySummary} from './rekindle.js'
 import {installSound, soundtrack, rewardSound} from './audio/mixer.js'
 import {emblem,icons,JOB_ICONS} from './maple-ui.js'
 import {makeTrail,updateTrail,warning,projectile,arcEffect,disposeFx,gesture,statusFx,updateStatus} from './maple-fx.js'
@@ -469,9 +470,9 @@ function onState() {
     show('end', over)
     if (over) {
       const win = state.phase === 'victory'
-      $('endTitle').textContent = win ? '八境通關' : '旅途中斷'
-      $('endText').textContent = win ? '從落楓劍聖到噬日魔君，八位首領相繼倒下，八境的餘燼歸於平靜。' : `全員倒在${state.realm}「${state.stageName}」。重試會從這一關重新開始，沿用這趟抽到的種族、職業、等級與強化。`
-      $('again').textContent = win ? '再走一趟（重新抽選）' : '再試一次（Enter）'
+      $('endTitle').textContent = win ? '八境通關' : '餘燼未熄'
+      $('endText').textContent = win ? '從落楓劍聖到噬日魔君，八位首領相繼倒下，八境的餘燼歸於平靜。' : `${state.realm}「${state.stageName}」　${state.hint}`
+      $('again').textContent = win ? '再走一趟（重新抽選）' : '原關重試（Enter）'
       $('fresh').style.display = win ? 'none' : ''
       $('endStats').innerHTML = '<tr><th>旅人</th><th>組合</th><th>等級</th><th>造成傷害</th><th>擊倒</th></tr>' + state.players.map((p) => `<tr><td>${esc(p.name)}</td><td>${RACES[p.race]}・${JOBS[p.job]}</td><td>Lv.${p.level}</td><td>${p.dealt}</td><td>${p.kills}</td></tr>`).join('')
       $('banner').classList.remove('on')
@@ -479,7 +480,9 @@ function onState() {
       const was = profile.diff
       const got = win ? claim(profile, state.award) : 0
       if (got) { rewardSound(true); saveProfile(); syncPerks() }
-      $('endPoints').innerHTML = !win ? '' : got
+      const lead = state.players.find(p => p.id === myId)
+      const boss = state.enemies.find(e => ENEMY[e.type]?.boss)
+      $('endPoints').innerHTML = !win ? retrySummary(state, lead, boss) : got
         ? `<span class="award">${emblem("points")}獲得通關點數 <b>+${got}</b></span>${state.award.flawless ? '（含全程未全滅的加成）' : ''}${state.award.difficulty ? `（難度 ${state.award.difficulty}）` : ''}，目前共 <b class="pts"></b> 點${profile.diff > was ? `　·　開放<b>難度 ${profile.diff}</b>` : ''}`
         : '這趟旅途的點數已經領過，目前共 <b class="pts"></b> 點'
       $('endShop').style.display = win ? '' : 'none'
