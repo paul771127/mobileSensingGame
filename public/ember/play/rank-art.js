@@ -18,12 +18,14 @@ function standards(v) {
   const torso = v.body || v.chest
   const flags = []
   for (const side of [-1, 1]) {
-    const plate = group(torso, side * 0.395, 0.18, -0.08)
-    plate.rotation.z = -side * 0.24
-    cone(plate, 0x342738, 0, 0, 0, 0.12, 0.24, 0.22, 6)
-    cone(plate, gold, 0, -0.09, 0, 0.23, 0.247, 0.064, 6)
-    ball(plate, ivory, 0, 0.018, 0.168, 0.06)
-    batch(plate)
+    if (v.body) {
+      const plate = group(torso, side * 0.395, 0.18, -0.08)
+      plate.rotation.z = -side * 0.24
+      cone(plate, 0x342738, 0, 0, 0, 0.12, 0.24, 0.22, 6)
+      cone(plate, gold, 0, -0.09, 0, 0.23, 0.247, 0.064, 6)
+      ball(plate, ivory, 0, 0.018, 0.168, 0.06)
+      batch(plate)
+    }
     const flag = group(torso, side * 0.23, 0.08, -0.29)
     rod(flag, 0x58382a, [0, 0, 0], [0, 1.17, 0], 0.033)
     cone(flag, gold, 0, 1.22, 0, 0, 0.085, 0.19, 4)
@@ -40,7 +42,7 @@ function standards(v) {
     for (const { flag, side } of flags) {
       flag.rotation.z = -side * (0.45 + fall * 0.84 + 0.055 * Math.sin(4 * t + side))
       flag.rotation.x = -0.13 - 0.09 * Math.sin(3 * t + side)
-      flag.scale.setScalar(1 - fall)
+      flag.scale.setScalar((v.body ? 1 : 0.84) * (1 - fall))
       flag.visible = fall < 1
     }
     if (stun) {

@@ -157,7 +157,8 @@ function demon(model, type) {
   const body = group(model),
     face = group(body),
     jaw = group(body, 0, -0.19, 0.403)
-  const shell = guard ? 0x37294d : lamp ? 0xeb6622 : imp ? 0xf47424 : 0x78233e
+  const hooves = []
+  const shell = guard ? 0x7e3540 : lamp ? 0xeb6622 : imp ? 0xf47424 : 0x78233e
   const horns = [],
     arms = [],
     eyes = []
@@ -170,7 +171,12 @@ function demon(model, type) {
     const horn = group(body, s * 0.277, 0.276, 0.05)
     horns.push({ horn, s })
     if (guard) {
-      lock(horn, brass, [0, 0, 0], [s * 0.48, 0.13, 0], [s * 0.26, 0.64, 0.124], 0.123)
+      // 橫向角盔與向上彎的象牙，從高處仍能看見前伸的豬鼻。
+      lock(horn, bone, [0, 0, 0], [s * 0.78, 0.05, 0], [s * 0.66, 0.44, 0.17], 0.154)
+      lock(face, shell, [s*.36,.19,.06], [s*.67,.17,-.04], [s*.71,-.117,.036], .123)
+      lock(jaw,bone,[s*.165,-.06,.137],[s*.417,-.082,.32],[s*.318,.225,.336],.095)
+      ball(jaw,ink,s*.086,.017,.339,.039,.057,.023)
+      box(face,brass,s*.162,.157,.481,.293,.062,.079,.02).rotation.z=s*.3
       box(face, iron, s * 0.374, 0.126, 0.273, 0.202, 0.414, 0.25, 0.04).rotation.z = s * 0.33
     } else if (imp) {
       cone(horn, bone, 0, 0.129, 0, 0, 0.121, 0.388, 7).rotation.z = -s * 0.45
@@ -205,6 +211,16 @@ function demon(model, type) {
     hoop(face, brass, 0.535, 0.364)
     for (let i = -1; i <= 1; i++) rod(face, red, [i * 0.067, -0.414, 0], [i * 0.115, -0.81, 0], 0.044, 0.02)
   } else if (guard) {
+    ball(jaw,0xcb6450,0,0,.18,.23,.145,.174)
+    ball(face, shell, 0,-.06,-.255,.57,.474,.623)
+    for (const side of sides) for (const fore of sides) {
+      const hoof = group(model, side * .303, .36, fore * .28 - .14)
+      ball(hoof, shell, 0, -.06, 0, .158, .226, .173)
+      box(hoof, iron, 0, -.244, .022, .235, .221, .284, .045)
+      box(hoof, brass, 0, -.185, .022, .25, .059, .287)
+      batch(hoof)
+      hooves.push({hoof, fore, side})
+    }
     cone(face, iron, 0, 0.371, 0, 0.22, 0.577, 0.267, 8)
     hoop(face, brass, 0.568, 0.241)
     lock(face, red, [0, 0.49, 0], [0, 0.915, -0.04], [0, 0.466, -0.646], 0.136)
@@ -236,6 +252,7 @@ function demon(model, type) {
   return {
     body,
     horns,
+    hooves,
     arms,
     eyes,
     jaw,
@@ -446,6 +463,16 @@ export function drawFoe(v, e, dt, t, age = 0) {
       0.065 * bounce + 0.304 * dizzy * sin(t * 9) + 0.28 * dead,
     )
     body.scale.set(1 + 0.09 * aim, 1 - 0.116 * aim + 0.057 * cast, 1 + 0.09 * charge)
+    if (v.type === 'guard') {
+      body.position.y -= .147
+      body.scale.x *= 1.13
+      body.rotation.z += .066 * v.gait * sin(v.step)
+      for (const {hoof,fore,side} of v.hooves) {
+        const stride = side * fore * v.gait
+        hoof.position.z = fore * .28 - .14 + .19 * stride * sin(v.step * 2)
+        hoof.position.y = .36 + .117 * max(0, stride * cos(v.step * 2)) - .28 * dead
+      }
+    }
     for (const { horn, s } of horns)
       horn.rotation.set(
         0.58 * aim + 0.084 * sin(idle - 0.35) - 0.24 * hit,

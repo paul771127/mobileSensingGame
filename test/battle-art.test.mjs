@@ -39,6 +39,19 @@ for (const [type, def] of Object.entries(ENEMY)) {
   const v = (maple ? makeFoe : actor)(scene, e, def)
   const pose = maple ? drawFoe : poseActor
   const rank = rankArt(v, def, type)
+  if (def.elite && !def.shade) {
+    assert.ok(maple ? v.hooves.length === 4 : v.joints.length > 0, type + ' 應使用獨立菁英骨架')
+    for (const hz of [30,60]) {
+      for (const state of ['chase', 'fan', 'cast', 'leap', 'broken']) {
+        for (let j=0;j<=hz;j++){
+          const frame = { ...e, state, t:j/hz, dur:1, x:Math.sin(j/hz), broken:state==='broken' }
+          pose(v,frame,1/hz,j/hz)
+          rank(frame,j/hz,1/hz)
+          check()
+        }
+      }
+    }
+  }
   const states = def.boss || def.shade ? ['spawn','chase','roar','dead'] : ['spawn','chase','broken','dead']
   for (const state of states) {
     const frame = { ...e, state, t: .26, p2: state === 'roar', broken: state === 'broken' }

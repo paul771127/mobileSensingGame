@@ -1,3 +1,4 @@
+import { elite, poseElite } from './elite-cast.js'
 import {
   T,
   ball,
@@ -36,9 +37,8 @@ export function actor(scene, e, def = {}) {
     r = types[type],
     [bossId, , , , , ink, col, , , ,] = atlas[r],
     shine = atlas[r][9]
-  const boss = type === bossId,
-    guard = type.endsWith('Guard'),
-    big = boss || guard
+  if (def.elite && !def.shade) return elite(scene, e, def, r, shine)
+  const boss = type === bossId
   const root = group(scene),
     pivot = group(root),
     chest = group(pivot),
@@ -51,7 +51,7 @@ export function actor(scene, e, def = {}) {
   const light = new T.MeshBasicMaterial({ color: shine })
   const scale = def.scale ?? (boss ? 1.62 : 0.85)
   root.scale.setScalar(scale)
-  shadow(root, 0, 0, big ? 0.56 : 0.42, 0.35)
+  shadow(root, 0, 0, boss ? 0.56 : 0.42, 0.35)
   const swim = r === 2,
     float = swim || [5, 7].includes(r) || type === 'wisp'
   const face = swim ? 0x2568a8 : r === 3 ? 0xa22a24 : r === 6 ? ivory : ink
@@ -59,8 +59,8 @@ export function actor(scene, e, def = {}) {
   const wide = r === 3 ? 1.34 : 1
   ball(chest, mantle, 0, 0.065, 0, 0.351 * wide, 0.453, 0.29)
   if (!swim) {
-    cone(chest, col, 0, -0.137, 0, 0.28 * wide, big ? 0.48 : 0.38, 0.361, 10)
-    cone(chest, gold, 0, -0.312, 0, big ? 0.47 : 0.372, big ? 0.49 : 0.39, 0.046, 10)
+    cone(chest, col, 0, -0.137, 0, 0.28 * wide, boss ? 0.48 : 0.38, 0.361, 10)
+    cone(chest, gold, 0, -0.312, 0, boss ? 0.47 : 0.372, boss ? 0.49 : 0.39, 0.046, 10)
   }
   ball(chest, gold, 0, 0.014, 0, 0.36 * wide, 0.081, 0.297)
   ball(head, face, 0, 0, 0, 0.444, 0.401, 0.383)
@@ -96,13 +96,7 @@ export function actor(scene, e, def = {}) {
     const wing = group(chest, s * 0.243, 0.264, -0.171)
     wings.push(wing)
     if (r === 1) {
-      if (guard) {
-        // 天狗衛持雙短刃，長鼻、扇與展翼留給青竹天狗。
-        rod(hand, dark, [0, -.16, 0], [0, .16, 0], .047)
-        box(hand, gold, 0, .16, 0, .27, .05, .105)
-        lock(hand, ivory, [0, .18, 0], [s*.08, .61, .04], [s*.23, .91, .09], .084)
-        lock(wing, ink, [0,0,0], [s*.24,-.17,-.29], [s*.38,-.5,-.35], .12)
-      } else if (boss) {
+      if (boss) {
         for (let j = 0; j < 5; j++)
           lock(
             wing,
@@ -144,18 +138,7 @@ export function actor(scene, e, def = {}) {
           [s * (0.85 - 0.17 * i), 0.17 - 0.27 * i, -0.34],
           0.102,
         )
-      if (guard) {
-        // 潮衛是帶盾的短尾水兵。
-        ball(head, col, s*.41,.04,-.04,.105,.23,.17)
-        if (s === -1) {
-          ball(hand, gold, 0, 0, .16, .363, .423, .124)
-          ball(hand, ink, 0, 0, .199, .317, .37, .127)
-          jewel(hand, light, 0, 0, .34, .218, .116)
-        } else {
-          rod(hand, gold, [0,-.37,0],[0,.69,0],.042)
-          jewel(hand, col,0,.79,0,.275,.105)
-        }
-      } else if (boss) {
+      if (boss) {
         lock(
           head,
           gold,
@@ -254,15 +237,10 @@ export function actor(scene, e, def = {}) {
       jewel(hand, light, 0, 0.423, 0, 0.558, 0.068)
     }
   }
-  if (guard) {
-    ball(head, ink, 0,.24,-.045,.47,.283,.431)
-    cone(head,gold,0,.204,0,.458,.479,.057,10)
-    lock(head, r===1 ? 0xd73428 : col, [0,.4,0],[0,.86,-.17],[0,.42,-.71],.147)
-    jewel(head, gold,0,.267,.399,.133,.079)
-  } else if (r === 1) {
-    cone(head, type === 'sprout' ? mainGreen : dark, 0, 0.352, 0, 0.079, 0.56, 0.301, big ? 8 : 12)
+  if (r === 1) {
+    cone(head, type === 'sprout' ? mainGreen : dark, 0, 0.352, 0, 0.079, 0.56, 0.301, boss ? 8 : 12)
     cone(head, gold, 0, 0.213, 0, 0.55, 0.56, 0.033, 12)
-    if (big) {
+    if (boss) {
       rod(head, 0xd83122, [0, -0.047, 0.34], [0, -0.033, 0.781], 0.093, 0.055)
       for (let i = -1; i <= 1; i++) ball(head, ivory, i * 0.18, 0.31, 0.332, 0.071)
     } else if (type === 'ninja') ball(head, mainGreen, 0, -0.206, 0, 0.46, 0.149, 0.401)
@@ -270,9 +248,9 @@ export function actor(scene, e, def = {}) {
   if (swim) {
     ball(head, col, 0, -0.162, 0.332, 0.271, 0.132, 0.266)
     ball(head, ivory, 0, -0.247, 0.316, 0.257, 0.088, 0.254)
-    if (big) {
+    if (boss) {
       let joint = group(chest, 0, -0.04, -0.15)
-      for (let i = 0; i < (guard ? 3 : 8); i++) {
+      for (let i = 0; i < 8; i++) {
         joint = group(joint, 0, 0, -0.231)
         tails.push(joint)
         ball(joint, face, 0, 0, 0, 0.31 - 0.024 * i, 0.295 - 0.023 * i, 0.28)
@@ -543,53 +521,6 @@ export function actor(scene, e, def = {}) {
       jewel(head, gold, 0, -0.179, 0.365, 0.193, 0.056)
     }
   }
-  // 配件直接掛在關節上，沿用肩、手與披風的慣性。
-  const lamps = []
-  if (def.elite && !boss && r >= 3) {
-    for (const { s, hand, shoulder } of limbs) {
-      if (r === 3) {
-        cone(shoulder, gold, s * 0.1, 0, 0, 0.34, 0.28, 0.13, 8)
-        cone(hand, dark, 0, 0.23, 0, 0.31, 0.26, 0.46, 8)
-        for (const h of [0.08, 0.25, 0.41])
-          cone(hand, h === 0.25 ? light : gold, 0, h, 0, 0.32, 0.32, 0.05, 8)
-        for (let i = -1; i <= 1; i++) jewel(hand, light, i * 0.14, 0.49, 0, 0.18, 0.075)
-      } else if (r === 4) {
-        for (let i = 0; i < 3; i++) {
-          const shaft = group(chest, s * (0.28 + i * 0.12), 0.55, -0.32)
-          shaft.rotation.z = -s * (0.28 + i * 0.22)
-          rod(shaft, gold, [0, -0.6, 0], [0, 0.65, 0], 0.027)
-          jewel(shaft, i === 1 ? light : ivory, 0, 0.67, 0, 0.26, 0.083)
-        }
-        jewel(head, light, s * 0.13, 0.45, 0.23, 0.32, 0.09).rotation.z = -s * 0.45
-      } else if (r === 5) {
-        const crown = group(chest)
-        halo(crown, 0.29, gold, 0, 0)
-        jewel(crown, ink, 0, 0, 0, 0.37, 0.21)
-        jewel(crown, light, 0, 0, 0.11, 0.24, 0.13)
-        orbit.push(crown)
-      } else if (r === 6) {
-        rod(chest, dark, [0, 0.17, -0.3], [s * 0.84, 1, -0.3], 0.044)
-        rod(chest, gold, [0, 1, -0.3], [s * 0.94, 1, -0.3], 0.036)
-        const lamp = group(chest, s * 0.83, 1, -0.3)
-        lamps.push(lamp)
-        ball(lamp, light, 0, -0.34, 0, 0.19, 0.26, 0.19)
-        for (const y of [-0.11, -0.57]) cone(lamp, dark, 0, y, 0, 0.14, 0.14, 0.08, 8)
-        cone(lamp, 0xe14230, 0, -0.75, 0, 0.025, 0.066, 0.33, 6)
-      } else {
-        const crescent = mesh(
-          hand,
-          new T.TorusGeometry(0.46, 0.081, 6, 24, PI * 1.23),
-          gold,
-          0,
-          0.42,
-          0,
-        )
-        crescent.rotation.z = s > 0 ? -0.615 * PI : 0.385 * PI
-        jewel(hand, col, s * 0.46, 0.42, 0, 0.32, 0.11)
-        lock(shoulder, light, [0, 0, 0], [s * 0.63, 0.1, -0.26], [s * 0.78, 0.64, -0.39], 0.12)
-      }
-    }
-  }
   let ward, veil
   if (type === 'oracle') {
     ward = group(pivot, 0, 0.35, 0)
@@ -625,7 +556,6 @@ export function actor(scene, e, def = {}) {
     pool.material.opacity = 0.64
   }
   return {
-    lamps,
     arrival: 0,
     ward,
     veil,
@@ -716,6 +646,7 @@ export function poseActor(v, e, dt, t, age = 0) {
     0,
     0.039 * sin(w) * g,
   )
+  if (v.joints) return poseElite(v, { a, b, w, g, step }, dead)
   chest.rotation.y = (r === 2 ? 0.22 : 0.68) * (b - a) + 0.094 * sin(step) * g
   head.rotation.set(
     -0.115 - 0.38 * pivot.rotation.x + 0.045 * sin(w),
@@ -756,9 +687,6 @@ export function poseActor(v, e, dt, t, age = 0) {
     o.position.set(1.055 * cos(angle), 0.47 + 0.91 * sin(angle), -0.33 + 0.2 * sin(w + i))
     o.rotation.y = angle
     o.scale.setScalar(0.79 + 0.29 * a + 0.11 * cos(w + i))
-  })
-  v.lamps.forEach((lamp, i) => {
-    lamp.rotation.z = 0.15 * sin(w * 1.2 + i) + 0.36 * (a - b)
   })
   if (v.ward) {
     v.ward.visible = !!e.warded && !dead

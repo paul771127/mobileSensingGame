@@ -1,3 +1,4 @@
+import { rankArt } from './rank-art.js'
 import { T, lightRig, themes } from '../kit.js'
 import { realmCourt, atlas, stageTitle } from './realms.js'
 import { makeCore, drawCore } from './battle-fx.js'
@@ -98,6 +99,7 @@ function change(i, j) {
       shade: boss && n > 0,
       scale: boss ? 1.85 : k === 4 ? 1.45 : 1.12,
     })
+    v.rank = rankArt(v, {boss, elite:k===4}, type)
     return v
   })
   fx = (r === 7 && boss ? [7, 0, 1, 2, 3, 4, 5, 6] : [r]).map((q) => sigil(scene, q, !boss))
@@ -170,6 +172,7 @@ function render(now) {
     if (r === 6 && i && k === 5) v.root.visible = at > -0.3 && at < 2.96
     if (v.core) drawCore(v, e, dt, t)
     else poseActor(v, e, dt, t)
+    v.rank?.(e,t,dt)
   }
   view = T.MathUtils.damp(view, +wide, 6, 0.04)
   const dist = (11.8 + 19.3 * view) * Math.max(1, 1.24 / camera.aspect)

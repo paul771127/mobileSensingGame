@@ -1,3 +1,4 @@
+import { rankArt } from './rank-art.js'
 import { arcEffect, disposeFx, projectile } from './maple-fx.js'
 // Isolated viewer. Same rig and seconds as play.js, no writes to the live simulation.
 import { T, V, lightRig } from '../kit.js'
@@ -135,6 +136,7 @@ function reset() {
   }
   if (v) disposeFoe(v)
   v = makeFoe(scene, { id: 1, type, x: 0, z: 0, yaw: 0 }, ENEMY[type])
+  v.rank = rankArt(v, ENEMY[type], type)
   now = 0
   prior = 0
   index = -1
@@ -205,6 +207,7 @@ function sample(time) {
     }
   }
   drawFoe(v, e, dt, time)
+  v.rank?.(e,time,dt)
   prior = time
 }
 function render(t) {
