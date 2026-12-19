@@ -330,7 +330,7 @@ test('多人合作：敵人數量與血量隨人數增加；倒地可被隊友�
   sim.removePlayer('late'); assert.equal(sim.players.size, 2);
 });
 
-test('經驗各自獨立：依傷害比例分給出手的人，沒出手的人拿不到；升級加體力上限但不補血', () => {
+test('經驗各自獨立：依傷害比例分給出手的人，沒出手的人拿不到；升級加體力上限並回復兩成體力', () => {
   const sim = sandbox({ players: 2, job: 0 });
   const a = P(sim, 0), b = P(sim, 1);
   put(a, 0, 1.5); put(b, 4, 3.5);
@@ -348,7 +348,11 @@ test('經驗各自獨立：依傷害比例分給出手的人，沒出手的人�
   a.hp = 50; const before = a.maxHp;
   sim.gainXp(a, xpNeed(1));
   assert.equal(a.level, 2); assert.equal(b.level, 1, '隊友等級不受影響'); assert.equal(a.pend, 1);
-  assert.equal(a.maxHp,before+5); assert.equal(a.hp,50)
+  assert.equal(a.maxHp, before + 5); assert.equal(a.hp, 50 + Math.round(a.maxHp * 0.2), '升級回復兩成體力');
+  { // 回復不超過上限；倒地的人升級不會站起來，也不回血
+    const s2 = sandbox(); const q = P(s2); q.hp = q.maxHp - 3; s2.gainXp(q, xpNeed(1)); assert.equal(q.hp, q.maxHp);
+    q.hp = 0; q.state = 'down'; s2.gainXp(q, xpNeed(2)); assert.equal(q.hp, 0); assert.equal(q.state, 'down'); assert.equal(q.level, 3);
+  }
   near(a.xp, ENEMY.charger.xp * 1.25, 1e-9, '多出的經驗留到下一級');
   sim.gainXp(b, xpNeed(1) + xpNeed(2)); assert.equal(b.level, 3, '一次可連升'); assert.equal(b.pend, 2);
   const snap = sim.snapshot().players;

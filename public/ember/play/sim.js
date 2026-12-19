@@ -568,6 +568,7 @@ const RACE_UP = [
   '連擊護身的護盾量 +4', '靜心追擊的傷害倍率 +0.35', '狐步的加速時間 +0.8 秒', '龍鱗的護盾 +15',
   '踏雪縮短的冷卻再 +0.05 秒', '潮息的護盾量 +1', '藏果的護盾量 +3%', '春芽的護盾 +3',
 ]
+export const LEVEL_HEAL = 0.2 // 升級時回復的體力，占體力上限的比例
 export const PICK_TIME = 15 // 選強化的時限，逾時自動選游標所在的那一項
 function barrier(p,amt,duration=10) {
   p.shield = min(p.maxHp,p.shield+amt)
@@ -989,6 +990,8 @@ export class EmberSim {
     p.xp += amount
     while (p.xp >= xpNeed(p.level)) {
       p.xp -= xpNeed(p.level); p.level++; p.pend++; p.maxHp += 5
+      // 升級回復兩成體力（使用者指定）；倒地的人不會因此站起
+      if (p.state !== 'down' && p.hp > 0) p.hp = min(p.maxHp, p.hp + round(p.maxHp * LEVEL_HEAL))
       this.emit({ k: 'level', id: p.id, level: p.level, x: r3(p.x), z: r3(p.z) })
     }
   }
