@@ -1,7 +1,7 @@
 // 《燼之旅》玩法模擬的回歸測試：移動、碰撞、攻擊時機、隔柱判定、尋路、種族被動、合作、升級、通關點數與商店、三境流程
 import assert from 'node:assert/strict';
 import * as meta from '../public/ember/play/meta.js';
-import { worldAt, PLAYER_R, PLAYER_SCALE, MAP_SCALE, JOBS, RACES, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
+import { PICK_TIME, worldAt, PLAYER_R, PLAYER_SCALE, MAP_SCALE, JOBS, RACES, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
 import { botInput } from './ember-bot.mjs';
 
 const t0 = Date.now();
@@ -716,7 +716,10 @@ test('八境流程：每境五小關加首領，打完噬日魔君才通關並�
   assert.equal(early, null, '通關前沒有點數');
   assert.deepEqual(sim.snapshot().award, { id: id1, points: meta.CLEAR_POINTS + meta.FLAWLESS_BONUS, flawless: true, difficulty: 0 });
   const p = sim.players.get('p0');
-  assert.equal(picks + p.pend, p.level - 1, '每升一級選一次強化（打倒最後首領才升的那級已無關可用）');
+  const cap = Object.values(UPGRADES).reduce((n, u) => n + u.max, 0); // 強化全部升滿後，多出來的升級沒有東西可選，不再留著待選
+  assert.ok(picks > 0);
+  const chosen = Object.values(p.up).reduce((n, x) => n + x, 0);
+  assert.equal(chosen < cap ? chosen + p.pend : chosen, Math.min(p.level - 1, cap), '每升一級選一次強化，直到全部升滿（打倒最後首領才升的那級已無關可用）');
   assert.equal(REALMS.length, 8); for (const r of REALMS) assert.equal(r.stages.length, 6);
   console.log(`    通關時等級 ${p.level}，強化 ${JSON.stringify(p.up)}，用時 ${Math.round(sim.time)} 秒`);
   // 領點數：同一趟只領一次；再開一趟是新的 ID
@@ -1125,6 +1128,141 @@ test('公平對戰：電腦操作的十二種職業在不作弊下能推進，�
     const where = best >= 48 ? '八境通關' : `${REALMS[Math.floor(best / 6)].name}第 ${(best % 6) + 1} 關`;
     console.log(`    ${JOBS[job]}：${job < 4 ? '三' : '兩'}趟最遠 ${where}，共受傷 ${hurt}`);
   }
+});
+
+// ----- 落敗後的成長（docs/ember-rekindle.md） -----
+const wipe = (sim) => { for (const p of sim.players.values()) { p.hp = 0; p.state = 'down'; } sim.tick(); };
+const clearStage = (sim) => { sim.enemies = []; sim.pending = []; sim.wave = sim.realm.stages[sim.stage].waves.length - 1; run(sim, 1); };
+const tallyOf = (sim, id = 'p0') => ({ id: sim.journeyId, ...sim.snapshot().players.find((p) => p.id === id).tally });
+
+test('逐關獎勵：過小關 4 點、境主 10 點、有交戰的落敗 8 點、空打不給；每場只結算一次，重複快照不多領', () => {
+  const sim = sandbox(); const p = P(sim); const pf = meta.emptyProfile();
+  // 原地等到全滅：不給
+  wipe(sim);
+  assert.equal(sim.phase, 'defeat'); assert.equal(sim.snapshot().gain, 0); assert.equal(sim.snapshot().tally.seq, 0);
+  assert.equal(meta.claimStage(pf, { id: sim.journeyId, ...sim.snapshot().tally }), 0);
+  // 打不進去（出場中的敵人）不算交戰；打進去才算
+  sim.retry(); sim.phase = 'fight'; sim.wave = 0; sim.pending = [{}];
+  const e = foe(sim, 'imp', 0, 0, { hp: 500 });
+  e.state = 'spawn'; assert.equal(sim.hurtEnemy(e, 10, p), false); assert.equal(sim.fought, false);
+  e.state = 'chase'; sim.hurtEnemy(e, 10, p); assert.equal(sim.fought, true);
+  wipe(sim);
+  assert.equal(sim.snapshot().gain, meta.DEFEAT_POINTS); assert.deepEqual(sim.snapshot().tally, { seq: 1, total: 8 });
+  // 落敗畫面停著不動：累計不再變；每幀都領也只入帳一次
+  run(sim, 3);
+  for (let i = 0; i < 5; i++) meta.claimStage(pf, tallyOf(sim));
+  assert.equal(pf.points, 8); assert.equal(pf.clears, 0, '逐關獎勵不算通關次數'); assert.equal(pf.diff, 0, '也不開放難度');
+  // 重試後上一場的交戰記號清掉：這次空打就沒有點數
+  sim.retry(); assert.equal(sim.fought, false); sim.phase = 'fight';
+  wipe(sim); assert.equal(sim.snapshot().gain, 0); assert.deepEqual(sim.snapshot().tally, { seq: 1, total: 8 });
+  // 過小關
+  sim.retry(); sim.phase = 'fight'; clearStage(sim);
+  assert.equal(sim.phase, 'clear'); assert.equal(sim.snapshot().gain, meta.STAGE_POINTS); assert.deepEqual(sim.snapshot().tally, { seq: 2, total: 12 });
+  assert.equal(meta.claimStage(pf, tallyOf(sim)), 4); assert.equal(pf.points, 12);
+  // 境主
+  sim.stage = 5; sim.beginStage(); sim.phase = 'fight'; clearStage(sim);
+  assert.equal(sim.snapshot().gain, meta.BOSS_POINTS); assert.equal(meta.claimStage(pf, tallyOf(sim)), 10); assert.equal(pf.points, 22); assert.equal(pf.earned, 22);
+});
+
+test('逐關獎勵的領取：序號去重、漏收用累計補齊、換新旅途重新起算、舊存檔可用、紀錄有上限', () => {
+  const pf = meta.emptyProfile();
+  assert.equal(meta.claimStage(pf, { id: 'a', seq: 1, total: 4 }), 4);
+  assert.equal(meta.claimStage(pf, { id: 'a', seq: 1, total: 4 }), 0, '同一序號');
+  assert.equal(meta.claimStage(pf, { id: 'a', seq: 4, total: 24 }), 20, '中間漏收兩次，一次補齊');
+  assert.equal(meta.claimStage(pf, { id: 'a', seq: 3, total: 16 }), 0, '舊的快照晚到');
+  assert.equal(meta.claimStage(pf, { id: 'a', seq: 9, total: 10 }), 0, '累計不會倒退');
+  assert.equal(meta.claimStage(pf, { id: 'b', seq: 1, total: 8 }), 8, '另一趟旅途從頭算');
+  for (const bad of [null, {}, { id: '', seq: 1, total: 5 }, { id: 'c', seq: 0, total: 5 }, { id: 'c', seq: 1, total: -3 }, { id: 'c', seq: 'x', total: 5 }, { id: 7, seq: 1, total: 5 }]) assert.equal(meta.claimStage(pf, bad), 0);
+  assert.equal(pf.points, 32); assert.equal(pf.clears, 0); assert.equal(pf.diff, 0);
+  // 存檔來回一趟後仍擋得住重複
+  const back = meta.cleanProfile(JSON.parse(JSON.stringify(pf)));
+  assert.equal(meta.claimStage(back, { id: 'a', seq: 4, total: 24 }), 0); assert.equal(back.points, 32);
+  // 舊版存檔沒有 stages 欄位
+  const old = meta.cleanProfile({ v: 1, points: 30, earned: 30, clears: 0, perks: { vigor: 1 }, jobs: [0, 1], claimed: ['z'] });
+  assert.deepEqual(old.stages, {}); assert.equal(meta.claimStage(old, { id: 'n', seq: 1, total: 8 }), 8); assert.equal(old.points, 38); assert.equal(old.perks.vigor, 1);
+  assert.deepEqual(meta.cleanProfile({ stages: { q: 'bad', r: { seq: -2, total: 'x' } } }).stages, { r: { seq: 0, total: 0 } });
+  // 只留最近二十趟
+  for (let i = 0; i < 30; i++) meta.claimStage(pf, { id: 'j' + i, seq: 1, total: 4 });
+  assert.equal(Object.keys(pf.stages).length, 20); assert.ok(pf.stages.j29 && !pf.stages.a);
+  // 全破獎勵走 claim，不受逐關紀錄影響
+  assert.equal(meta.claim(pf, { id: 'j29', points: 120, difficulty: 0 }), 120); assert.equal(pf.clears, 1); assert.equal(pf.diff, 1);
+});
+
+test('連敗十次：每次都有交戰，十次落敗的點數足以解鎖一個職業', () => {
+  const sim = sandbox(); const p = P(sim); const pf = meta.emptyProfile();
+  for (let i = 0; i < 10; i++) {
+    sim.phase = 'fight'; sim.wave = 0; sim.pending = [{}];
+    sim.hurtEnemy(foe(sim, 'imp', 0, 0, { hp: 500 }), 5, p);
+    wipe(sim); assert.equal(sim.phase, 'defeat');
+    meta.claimStage(pf, tallyOf(sim)); meta.claimStage(pf, tallyOf(sim));
+    assert.equal(sim.retry(), true); assert.equal(sim.stage, 0, '原關重試不跳關');
+    if (sim.phase === 'levelup') run(sim, PICK_TIME + 0.1);
+  }
+  assert.equal(pf.points, 80);
+  assert.equal(meta.unlockJob(pf, 2).ok, true); assert.equal(pf.points, 0);
+});
+
+test('重試前選強化：有升級待選先三選一再回原關；不重抽、不跳關、不補還魂符；沒得選就直接重試', () => {
+  const sim = sandbox({ players: 2 }); const a = P(sim, 0), b = P(sim, 1);
+  sim.stage = 3; sim.beginStage(); sim.phase = 'fight';
+  const who = [a.race, a.job, b.race, b.job];
+  sim.gainXp(a, xpNeed(1) + xpNeed(2) + 3); a.wardUsed = true; // 甲升兩級，乙沒升
+  assert.equal(a.pend, 2);
+  wipe(sim); assert.equal(sim.phase, 'defeat');
+  assert.equal(sim.snapshot().players[0].pend, 2, '落敗畫面看得到還有幾次可選');
+  assert.equal(sim.retry(), true);
+  assert.equal(sim.phase, 'levelup'); assert.equal(sim.snapshot().pickFor, 'retry');
+  assert.equal(a.pick.opts.length, 3); assert.equal(b.pick, null);
+  assert.equal(sim.choose('p1', 0), false, '乙沒有升級可選');
+  const k1 = a.pick.opts[0].key; assert.equal(sim.choose('p0', 0), true); assert.equal(a.up[k1], 1);
+  sim.tick(); assert.equal(sim.phase, 'levelup', '還有一次沒選');
+  sim.choose('p0', 1); sim.tick();
+  assert.equal(sim.phase, 'intro'); assert.equal(sim.stage, 3); assert.equal(sim.realmIndex, 0);
+  assert.deepEqual([a.race, a.job, b.race, b.job], who); assert.equal(a.level, 3); assert.equal(a.xp, 3); assert.equal(a.pend, 0);
+  assert.equal(a.hp, a.maxHp); assert.equal(b.hp, b.maxHp); assert.equal(a.state, 'idle'); assert.equal(a.wardUsed, true, '已用掉的還魂符不補');
+  assert.equal(sim.snapshot().pickFor, '');
+  // 逾時：自動選定後照樣回原關
+  sim.phase = 'fight'; sim.gainXp(b, xpNeed(1)); wipe(sim); sim.retry();
+  assert.equal(sim.phase, 'levelup'); run(sim, PICK_TIME + 0.1);
+  assert.equal(sim.phase, 'intro'); assert.equal(sim.stage, 3); assert.equal(b.pend, 0); assert.equal(Object.values(b.up).reduce((n, x) => n + x, 0), 1);
+  // 要選的隊友中途離開：流程照樣結束
+  sim.phase = 'fight'; sim.gainXp(b, xpNeed(2)); wipe(sim); sim.retry(); assert.equal(sim.phase, 'levelup');
+  sim.removePlayer('p1'); sim.tick(); assert.equal(sim.phase, 'intro'); assert.equal(sim.stage, 3);
+  // 強化全部升滿：沒得選，直接重試
+  for (const k of Object.keys(a.up)) a.up[k] = UPGRADES[k].max;
+  a.pend = 2; sim.phase = 'fight'; wipe(sim);
+  assert.equal(sim.retry(), true); assert.equal(sim.phase, 'intro'); assert.equal(a.pend, 0);
+  // 過關後的強化選擇仍是前進到下一關
+  const solo = sandbox(); const p = P(solo); solo.gainXp(p, xpNeed(1)); clearStage(solo); run(solo, 3);
+  assert.equal(solo.phase, 'levelup'); assert.equal(solo.snapshot().pickFor, 'advance');
+  solo.choose('p0', 0); solo.tick(); assert.equal(solo.stage, 1);
+});
+
+test('逐關獎勵與多人：同機看整場累計只入帳一次；途中加入從零算起；重連沿用；換新旅途歸零；最後一關境主與全破獎勵各領各的', () => {
+  const sim = sandbox({ players: 2 });
+  clearStage(sim);
+  const snap = sim.snapshot();
+  assert.deepEqual(snap.tally, { seq: 1, total: 4 }); assert.deepEqual(snap.players.map((p) => p.tally.total), [4, 4]);
+  const wallet = meta.emptyProfile(); // 同機兩人共用一份
+  meta.claimStage(wallet, { id: snap.journeyId, ...snap.tally }); meta.claimStage(wallet, { id: snap.journeyId, ...snap.tally });
+  assert.equal(wallet.points, 4, '兩位旅人不會各領一次');
+  // 途中加入
+  const late = sim.addPlayer('late');
+  sim.stage = 1; sim.beginStage(); sim.phase = 'fight'; clearStage(sim);
+  assert.deepEqual(late.tally, { seq: 1, total: 4 }); assert.deepEqual(P(sim).tally, { seq: 2, total: 8 });
+  // 斷線重連：帶回 seat，已領的不會再領
+  const mine = meta.emptyProfile(); meta.claimStage(mine, tallyOf(sim));
+  const seat = sim.seat(P(sim)); sim.removePlayer('p0'); sim.addPlayer('p0', '', seat);
+  assert.deepEqual(P(sim).tally, { seq: 2, total: 8 }); assert.equal(meta.claimStage(mine, tallyOf(sim)), 0); assert.equal(mine.points, 8);
+  // 換新旅途
+  const oldId = sim.journeyId; sim.phase = 'defeat'; sim.startJourney();
+  assert.notEqual(sim.journeyId, oldId); assert.deepEqual(sim.snapshot().tally, { seq: 0, total: 0 }); assert.deepEqual(P(sim).tally, { seq: 0, total: 0 });
+  // 最後一關
+  sim.realmIndex = 7; sim.stage = 5; sim.beginStage(); sim.phase = 'fight'; clearStage(sim);
+  const end = sim.snapshot(); assert.equal(end.phase, 'victory'); assert.equal(end.gain, meta.BOSS_POINTS);
+  assert.equal(meta.claimStage(mine, tallyOf(sim)), 10); assert.equal(meta.claim(mine, end.award), 120);
+  assert.equal(meta.claimStage(mine, tallyOf(sim)), 0); assert.equal(meta.claim(mine, end.award), 0);
+  assert.equal(mine.points, 138); assert.equal(mine.clears, 1); assert.equal(mine.diff, 1);
 });
 
 console.log(`燼之旅模擬：${passed} 項通過（${Date.now() - t0} ms）`);

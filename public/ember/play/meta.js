@@ -26,8 +26,13 @@ export const diffScale = (d) => ({ hp: 1 + 0.25 * d, dmg: 1 + 0.2 * d, points: 1
 // 通關獎勵：擊敗最後一位首領才發。全程沒有全員倒下過再加一筆。
 export const CLEAR_POINTS = 100
 export const FLAWLESS_BONUS = 20
+// 逐關獎勵：每過一小關、每擊敗一名境主各發一筆；有打傷敵人的落敗也發一筆（原地等到全滅不發）
+// 這些和上面的通關獎勵分開算，不增加通關次數，也不開放難度
+export const STAGE_POINTS = 4
+export const BOSS_POINTS = 10
+export const DEFEAT_POINTS = 8
 
-export const emptyProfile = () => ({ v: 1, points: 0, earned: 0, clears: 0, perks: cleanItems(null), jobs: [...START_JOBS], diff: 0, claimed: [] })
+export const emptyProfile = () => ({ v: 1, points: 0, earned: 0, clears: 0, perks: cleanItems(null), jobs: [...START_JOBS], diff: 0, claimed: [], stages: {} })
 
 function cleanItems(raw) {
   const out = {}
@@ -54,6 +59,10 @@ export function cleanProfile(raw) {
   p.points = num(raw.points); p.earned = num(raw.earned); p.clears = num(raw.clears)
   p.perks = cleanItems(raw.perks); p.jobs = cleanJobs(raw.jobs); p.diff = cleanDiff(raw.diff)
   p.claimed = Array.isArray(raw.claimed) ? raw.claimed.filter((x) => typeof x === 'string').slice(-60) : []
+  // 逐關獎勵的領取紀錄：旅途 ID → 已領到第幾次結算、累計幾點。舊存檔沒有這一欄，從零開始
+  if (raw.stages && typeof raw.stages === 'object') for (const [id, t] of Object.entries(raw.stages).slice(-STAGE_KEEP)) {
+    if (t && typeof t === 'object') p.stages[id] = { seq: num(t.seq), total: num(t.total) }
+  }
   return p
 }
 // 下一級的價格；已買滿回傳 null
@@ -93,4 +102,24 @@ export function claim(profile, award) {
   profile.points += pts; profile.earned += pts; profile.clears++
   profile.diff = Math.max(profile.diff, cleanDiff((award.difficulty | 0) + 1))
   return pts
+}
+
+// 領取逐關獎勵（過關、擊敗境主、有交戰的落敗）。tally 是模擬端給的這趟旅途累計：{ id 旅途 ID, seq 第幾次結算, total 累計點數 }。
+// 以旅途 ID 加結算序號去重：同一個序號重複收到（每幀快照、重新整理、重新連線）不會多領；中間漏收幾次則用累計值一次補齊。
+// 和 claim 分開：這裡不動通關次數與難度。回傳這次實際入帳的點數
+const STAGE_KEEP = 20
+export function claimStage(profile, tally) {
+  if (!tally || typeof tally.id !== 'string' || !tally.id) return 0
+  const seq = Math.floor(Number(tally.seq)), total = Math.floor(Number(tally.total))
+  if (!(seq > 0) || !(total > 0)) return 0
+  if (!profile.stages) profile.stages = {}
+  const had = profile.stages[tally.id] || { seq: 0, total: 0 }
+  if (seq <= had.seq || total <= had.total) return 0
+  const gain = total - had.total
+  delete profile.stages[tally.id] // 重新插入，讓最近的旅途排在最後
+  profile.stages[tally.id] = { seq, total }
+  const ids = Object.keys(profile.stages)
+  for (const id of ids.slice(0, Math.max(0, ids.length - STAGE_KEEP))) delete profile.stages[id]
+  profile.points += gain; profile.earned += gain
+  return gain
 }

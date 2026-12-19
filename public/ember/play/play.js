@@ -1,4 +1,4 @@
-import {retrySummary} from './rekindle.js'
+import {retrySummary, progressCard} from './rekindle.js'
 import {installSound, soundtrack, rewardSound} from './audio/mixer.js'
 import {emblem,icons,JOB_ICONS} from './maple-ui.js'
 import {makeTrail,updateTrail,warning,projectile,arcEffect,disposeFx,gesture,statusFx,updateStatus} from './maple-fx.js'
@@ -8,7 +8,7 @@ import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
 import { PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
-import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, priceOf, unlockJob, carry } from './meta.js'
+import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, claimStage, priceOf, unlockJob, carry } from './meta.js'
 import {impact} from './realm-fx.js'
 import {atlas,realmCourt} from './realms.js'
 import {hasCast,actor,poseActor,releaseActor} from './realm-cast.js'
@@ -172,7 +172,8 @@ function ringDecal(h) {
 // ---------- 永久資料：通關點數與商店物品，存在這台裝置的瀏覽器裡 ----------
 let profile = cleanProfile(null)
 try { profile = cleanProfile(JSON.parse(localStorage.getItem('ember-profile'))) } catch { /* 沒有存檔或無痕模式 */ }
-function saveProfile() { try { localStorage.setItem('ember-profile', JSON.stringify(profile)) } catch { /* 無痕模式：這次開著還能用，關掉就沒了 */ } }
+let savedOk = true // 存檔寫不進去（無痕模式等）時，結算卡會提醒點數只留到關閉頁面
+function saveProfile() { try { localStorage.setItem('ember-profile', JSON.stringify(profile)); savedOk = true } catch { savedOk = false } }
 
 // ---------- 輸入 ----------
 const held = new Set()
@@ -335,7 +336,7 @@ function drawPoints() { for (const el of document.querySelectorAll('.pts')) el.t
 function drawShop(msg = '') {
   drawPoints()
   $('shopMsg').textContent = msg
-  $('shopNote').textContent = `累計通關 ${profile.clears} 次、共得 ${profile.earned} 點。擊敗最後一位首領才會拿到點數；買下的物品永久保留，從下一趟旅途開始生效。`
+  $('shopNote').textContent = `累計通關 ${profile.clears} 次、共得 ${profile.earned} 點。每過一小關 4 點、擊敗境主 10 點、有交戰的落敗 8 點，八境全破另有通關獎勵；買下的物品永久保留，從下一趟旅途開始生效。`
   $('shopItems').innerHTML = PERK_KEYS.map((k) => {
     const it = SHOP[k], n = profile.perks[k] || 0, price = priceOf(profile, k)
     return `<div class="item"><b>${emblem(k)}${it.name}</b><i>${'●'.repeat(n)}${'○'.repeat(it.cost.length - n)}</i><span>${it.desc}</span>
@@ -379,7 +380,7 @@ $('shopItems').addEventListener('click', (e) => {
   drawShop(r.ok ? (job ? `解鎖「${JOBS[job]}」` : `買下「${SHOP[b.dataset.buy].name}」`) : r.why)
 })
 $('openShop').onclick = $('endShop').onclick = () => { drawShop(); show('shop', true) }
-$('shopBack').onclick = () => show('shop', false)
+$('shopBack').onclick = () => { show('shop', false); drawDefeatCard() } // 重畫餘額與下一個目標；重畫不會再領點數
 drawPoints(); drawDiff()
 $('levelup').addEventListener('click', (e) => {
   const b = e.target.closest('[data-pick]')
@@ -414,8 +415,25 @@ const BUFF_TEXT = { // 飄字、地面圈顏色、字色
   heal: ['回復', 0x84ff91, '#7fe07a'], ward: ['還魂符', 0xffe28a, '#ffe28a'], shield: ['護盾', 0x73ffff, '#7ce6ff'],
   tide: ['潮息', 0x7fd8ff, '#8fdcff'], berry: ['藏果', 0xffb86a, '#ffc98a'], guard: ['格擋', 0xffe28a, '#ffe28a'],
 }
+// 逐關獎勵入帳：模擬端每次結算把累計值與序號放進快照，這裡憑旅途 ID 與序號領一次。
+// 同機共用一份錢包，看整場的累計；連線各自存檔，看自己那一份（途中加入的人從加入後算起）
+function creditStage() {
+  const mine = mode === 'net' ? state.players.find((p) => p.id === myId)?.tally : state.tally
+  if (!mine || !state.journeyId) return 0
+  const got = claimStage(profile, { id: state.journeyId, seq: mine.seq, total: mine.total })
+  if (got) { saveProfile(); syncPerks(); drawPoints() }
+  return got
+}
+let defeatGain = 0
+function drawDefeatCard() {
+  if (!state || state.phase !== 'defeat') return
+  const mine = state.players.filter((p) => mode !== 'net' || p.id === myId)
+  const boss = state.enemies.find(e => ENEMY[e.type]?.boss)
+  $('endPoints').innerHTML = progressCard(profile, defeatGain, mine.reduce((n, p) => n + p.pend, 0), savedOk) + retrySummary(state, mine[0], boss)
+}
 function onState() {
   soundtrack(state)
+  const credited = creditStage()
   for (const e of state.events) {
     const art=burst(scene,e.beam?clipBeam(e,env.map?.obstacles):e,state)
     if(art)bursts.push(art)
@@ -457,13 +475,15 @@ function onState() {
     else if (e.k === 'stage') {
       const head = e.boss ? '首領' : `小關 ${e.stage + 1}／${state.stages - 1}`
       banner(`<h2><small>第${'一二三四五六七八'[state.realmIndex]}境　${state.realm}　${head}</small>${esc(e.name)}</h2><p>${esc(state.hint)}</p>${e.stage === 0 && state.realmIndex === 0 ? rollCards() : ''}`, e.stage === 0 ? 4.2 : 3)
-    } else if (e.k === 'clear') banner(e.realmDone
-      ? `<h2><small>${esc(e.realm)}　通關</small>餘燼歸於平靜</h2><p>全員體力回滿，啟程前往下一境</p>`
-      : '<h2><small>小關完成</small>餘燼暫熄</h2><p>全員回復體力，倒下的旅人重新站起</p>', 2.4)
+    } else if (e.k === 'clear') { const pts = e.points ? `<p><span class="award">${emblem('points')}餘燼點數 <b>+${e.points}</b></span>　持有 ${profile.points} 點</p>` : ''; banner(e.realmDone
+      ? `<h2><small>${esc(e.realm)}　通關</small>餘燼歸於平靜</h2><p>全員體力回滿，啟程前往下一境</p>${pts}`
+      : `<h2><small>小關完成</small>餘燼暫熄</h2><p>全員回復體力，倒下的旅人重新站起</p>${pts}`, 2.4) }
   }
   if (state.phase !== phaseSeen) {
     phaseSeen = state.phase
     show('levelup', state.phase === 'levelup'); pickKey = ''
+    $('pickTitle').textContent = state.pickFor === 'retry' ? '重試前選擇強化' : '選擇強化'
+    if (state.phase !== 'defeat' && state.phase !== 'victory') show('shop', false) // 隊友按了重試或開新旅途：收起商店
     if (state.phase === 'levelup') $('banner').classList.remove('on')
     show('lobby', state.phase === 'lobby')
     const over = state.phase === 'defeat' || state.phase === 'victory'
@@ -480,12 +500,12 @@ function onState() {
       const was = profile.diff
       const got = win ? claim(profile, state.award) : 0
       if (got) { rewardSound(true); saveProfile(); syncPerks() }
-      const lead = state.players.find(p => p.id === myId)
-      const boss = state.enemies.find(e => ENEMY[e.type]?.boss)
-      $('endPoints').innerHTML = !win ? retrySummary(state, lead, boss) : got
+      if (credited && !win) rewardSound()
+      defeatGain = win ? 0 : state.gain // 這一場結算的點數（重連後再看到同一份結算，顯示不變、也不會再入帳）
+      drawDefeatCard()
+      if (win) $('endPoints').innerHTML = got
         ? `<span class="award">${emblem("points")}獲得通關點數 <b>+${got}</b></span>${state.award.flawless ? '（含全程未全滅的加成）' : ''}${state.award.difficulty ? `（難度 ${state.award.difficulty}）` : ''}，目前共 <b class="pts"></b> 點${profile.diff > was ? `　·　開放<b>難度 ${profile.diff}</b>` : ''}`
         : '這趟旅途的點數已經領過，目前共 <b class="pts"></b> 點'
-      $('endShop').style.display = win ? '' : 'none'
       drawPoints()
     }
     drawDiff()

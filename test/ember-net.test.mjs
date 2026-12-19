@@ -132,6 +132,42 @@ try {
     console.log('✓ 連線房間：商店物品各自生效、通關時附上旅途 ID 與點數、新旅途換新 ID');
     hub.leave(w2); hub.leave(w3);
     console.log('✓ 連線房間：經驗各自獨立、只能替自己選強化、重連保留等級與強化');
+    // 落敗後的成長：逐關獎勵各自一份、重連沿用；有升級待選時重試先進強化選擇，選完回原關
+    {
+      const meta = await import('../public/ember/play/meta.js');
+      const u1 = {}, u2 = {};
+      hub.handle(u1, { type: 'ember_join', room: '', name: '戊', cid: 'y1' });
+      hub.handle(u2, { type: 'ember_join', room: u1.ember.room, name: '己', cid: 'y2' });
+      hub.handle(u1, { type: 'ember_cmd', cmd: 'start' });
+      const room = hub.rooms.get(u1.ember.room), s2 = room.sim;
+      const q1 = s2.players.get(u1.ember.id), q2 = s2.players.get(u2.ember.id);
+      const mine = (id) => { const st = s2.snapshot(); return { id: st.journeyId, ...st.players.find((p) => p.id === id).tally }; };
+      const who = [q1.race, q1.job];
+      s2.stage = 2; s2.beginStage(); s2.phase = 'fight'; s2.wave = 0; s2.pending = [{}];
+      const e = s2.makeEnemy('imp', 0, 0, 0); Object.assign(e, { hp: 999, state: 'chase' }); s2.enemies.push(e);
+      s2.hurtEnemy(e, 5, q1); s2.gainXp(q1, 30);
+      for (const p of s2.players.values()) { p.hp = 0; p.state = 'down'; }
+      s2.tick();
+      assert.equal(s2.phase, 'defeat'); assert.equal(s2.snapshot().gain, meta.DEFEAT_POINTS);
+      const f1 = meta.emptyProfile(), f2 = meta.emptyProfile();
+      for (let i = 0; i < 3; i++) { meta.claimStage(f1, mine(u1.ember.id)); meta.claimStage(f2, mine(u2.ember.id)); }
+      assert.deepEqual([f1.points, f2.points], [8, 8], '各自存檔各領一次');
+      // 落敗畫面斷線重連：座位帶回累計，不會再領
+      hub.leave(u1);
+      const u3 = {};
+      hub.handle(u3, { type: 'ember_join', room: u2.ember.room, name: '戊', cid: 'y1' });
+      assert.equal(meta.claimStage(f1, mine(u3.ember.id)), 0); assert.equal(f1.points, 8);
+      const q3 = s2.players.get(u3.ember.id); assert.equal(q3.pend, 1, '重連後待選的升級還在');
+      // 任一人按重試：先選強化，只能替自己選，選完回原關
+      hub.handle(u2, { type: 'ember_cmd', cmd: 'retry' });
+      assert.equal(s2.phase, 'levelup'); assert.equal(s2.snapshot().pickFor, 'retry'); assert.ok(q3.pick && !q2.pick);
+      hub.handle(u2, { type: 'ember_cmd', cmd: 'retry' }); assert.equal(s2.phase, 'levelup', '選強化期間再按重試沒有作用');
+      hub.handle(u2, { type: 'ember_cmd', cmd: 'pick', idx: 0 }); assert.equal(q3.pend, 1);
+      hub.handle(u3, { type: 'ember_cmd', cmd: 'pick', idx: 1 }); s2.tick();
+      assert.equal(s2.phase, 'intro'); assert.equal(s2.stage, 2); assert.deepEqual([q3.race, q3.job, q3.level], [...who, 2]); assert.equal(q3.hp, q3.maxHp);
+      hub.leave(u2); hub.leave(u3);
+      console.log('✓ 連線房間：逐關獎勵各領一次、重連不重領；重試前先選強化再回原關');
+    }
   }
   console.log('燼之旅連線：全部通過');
 } finally {

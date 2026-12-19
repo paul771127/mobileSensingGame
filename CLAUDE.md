@@ -24,4 +24,4 @@
 
 ## 落敗後的進度
 
-請讀 [原關重試與永久成長](docs/ember-rekindle.md)。結算提示與經驗條已接入，永久點數和重試前選強化仍待玩法端實作。請沿用 rekindle.js 的結算元件。
+請讀 [原關重試與永久成長](docs/ember-rekindle.md)。逐關獎勵（小關 4、境主 10、有交戰的落敗 8）、落敗畫面的商店與重試前選強化都已接入：模擬端 `sim.settle` 每場結算一次，存檔端 `meta.claimStage` 以旅途 ID 加序號去重，和全破的 `claim` 分開。結算畫面沿用 rekindle.js 的元件。

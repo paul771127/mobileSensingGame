@@ -2,7 +2,7 @@
 // 瀏覽器（單人、同機合作）與伺服器（連線合作）、Node 測試共用同一份。
 // 座標沿用美術：Y 向上、XZ 為地面、零偏航面向 +Z、正偏航轉向 +X、1 單位約 1 公尺。
 
-import { cleanPerks, CLEAR_POINTS, FLAWLESS_BONUS, MAX_DIFF, diffScale } from './meta.js'
+import { cleanPerks, CLEAR_POINTS, FLAWLESS_BONUS, STAGE_POINTS, BOSS_POINTS, DEFEAT_POINTS, MAX_DIFF, diffScale } from './meta.js'
 
 const { PI, sin, cos, atan2, hypot, min, max, abs, floor, round } = Math
 const TAU = PI * 2
@@ -554,7 +554,7 @@ const RACE_UP = [
   '連擊回氣的回復量 +4', '靜心追擊的傷害倍率 +0.35', '狐步的加速時間 +0.8 秒', '龍鱗的護盾 +15',
   '踏雪縮短的冷卻再 +0.05 秒', '潮息的回復量 +1', '藏果的回復量 +3%', '春芽的護盾 +3',
 ]
-const PICK_TIME = 15 // 選強化的時限，逾時自動選游標所在的那一項
+export const PICK_TIME = 15 // 選強化的時限，逾時自動選游標所在的那一項
 const newUps = () => ({ atk: 0, hp: 0, spd: 0, cd: 0, crit: 0, leech: 0, tech: 0, race: 0 })
 
 const SPAWN = { N: [0, -7.4, 0.7, 0.9], S: [0, 3.9, 3.6, 0.3], E: [5.5, 0.4, 0.3, 2.2], W: [-5.5, 0.6, 0.3, 2.0] }
@@ -574,6 +574,8 @@ export class EmberSim {
     this.stage = 0; this.wave = -1; this.pt = 0; this.time = 0; this.acc = 0; this.journey = 0; this.gap = 0
     this.realmIndex = 0
     this.journeyId = ''; this.defeats = 0; this.award = null
+    // 逐關獎勵：fought 這一場有沒有打傷敵人；tally 這趟旅途累計結算了幾次、幾點；gain 這一場剛結算的點數；afterPick 選完強化後要做什麼
+    this.fought = false; this.tally = { seq: 0, total: 0 }; this.gain = 0; this.afterPick = 'advance'
     this.difficulty = 0; this.nextDifficulty = 0
   }
   get realm() { return REALMS[this.realmIndex] }
@@ -599,12 +601,14 @@ export class EmberSim {
       dealt: 0, kills: 0,
       xp: 0, level: 1, pend: 0, up: newUps(), pick: null, navSeen: 0,
       perks: cleanPerks(perks), nextPerks: null, wardUsed: false,
+      tally: { seq: 0, total: 0 }, // 這位旅人在這趟旅途領到的逐關獎勵（途中加入的人從零算起）
     }
     this.players.set(id, p)
     if (this.phase !== 'lobby') { // 途中加入：當場抽選並落在起點
       if (keep && keep.race >= 0 && keep.job >= 0) {
         Object.assign(p, { race: keep.race, job: keep.job, level: keep.level || 1, xp: keep.xp || 0, pend: keep.pend || 0, up: { ...newUps(), ...keep.up } })
         p.maxHp = p.hp = keep.maxHp || PLAYER_HP; p.wardUsed = !!keep.wardUsed
+        if (keep.tally) p.tally = { seq: keep.tally.seq | 0, total: keep.tally.total | 0 }
       } else { this.roll(p); p.maxHp = p.hp = PLAYER_HP + 10 * p.perks.vigor }
       this.place(p)
     }
@@ -612,7 +616,7 @@ export class EmberSim {
   }
   removePlayer(id) { this.players.delete(id) }
   // 這趟旅途中該旅人的進度，供重新連線時還原
-  seat(p) { return { journey: this.journey, race: p.race, job: p.job, level: p.level, xp: p.xp, pend: p.pend, up: { ...p.up }, maxHp: p.maxHp, wardUsed: p.wardUsed } }
+  seat(p) { return { journey: this.journey, race: p.race, job: p.job, level: p.level, xp: p.xp, pend: p.pend, up: { ...p.up }, maxHp: p.maxHp, wardUsed: p.wardUsed, tally: { ...p.tally } } }
   // 選下一趟旅途的難度。只能選到提出的人已開放的級數；開新旅途時生效
   setDifficulty(id, d) {
     const p = this.players.get(id)
@@ -654,29 +658,40 @@ export class EmberSim {
     this.journey++
     // 旅途 ID：通關點數以它為憑，同一趟只能領一次
     this.journeyId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + this.journey
-    this.defeats = 0; this.award = null
+    this.defeats = 0; this.award = null; this.tally = { seq: 0, total: 0 }; this.gain = 0
     for (const p of this.players.values()) if (p.nextPerks) { p.perks = p.nextPerks; p.nextPerks = null }
     // 難度不超過在場旅人中開放得最高的那一位（選難度的人可能已經離開）
     this.difficulty = min(this.nextDifficulty, max(0, ...[...this.players.values()].map((p) => p.perks.diff)))
     for (const p of this.players.values()) {
       this.roll(p)
       const hp = PLAYER_HP + 10 * p.perks.vigor // 護身符
-      Object.assign(p, { dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), pick: null, maxHp: hp, hp, wardUsed: false })
+      Object.assign(p, { dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), pick: null, maxHp: hp, hp, wardUsed: false, tally: { seq: 0, total: 0 } })
     }
     this.stage = 0; this.realmIndex = 0
     this.beginStage()
     return true
   }
+  // 原關重試：保留角色、等級、經驗與強化。有人還有升級沒選就先選，選完再回原關
   retry() {
     if (this.phase !== 'defeat') return false
+    if (!this.startPicks('retry')) this.restage()
+    return true
+  }
+  restage() {
     for (const p of this.players.values()) p.hp = p.maxHp
     this.beginStage()
-    return true
+  }
+  // 結算一筆逐關獎勵。整場只在過關或落敗的那一格呼叫一次；之後快照裡的累計值不再變動，客戶端憑序號去重
+  settle(points) {
+    this.gain = points
+    this.tally = { seq: this.tally.seq + 1, total: this.tally.total + points }
+    for (const p of this.players.values()) p.tally = { seq: p.tally.seq + 1, total: p.tally.total + points }
   }
   beginStage() {
     useWorld(this.realmIndex, this.stage)
     this.enemies = []; this.shots = []; this.hazards = []; this.zones = []; this.pending = []
     this.wave = -1; this.pt = 0; this.gap = 0; this.phase = 'intro'
+    this.fought = false; this.gain = 0
     for (const p of this.players.values()) {
       if (p.hp <= 0) p.hp = round(p.maxHp * 0.5)
       Object.assign(p, { shield: 0, shieldT: 0, dragonUsed: false, berryUsed: false, bloomUsed: false, guarded: false, chime: 0, calm: 0, tideCd: 0, haste: 0, homing: false, combo: 0 })
@@ -743,7 +758,11 @@ export class EmberSim {
     this.updateShots(dt)
     this.updateHazards(dt)
     this.enemies = this.enemies.filter((e) => e.hp > 0)
-    if (this.players.size && !this.alive().length) { this.phase = 'defeat'; this.pt = 0; this.defeats++; this.emit({ k: 'defeat' }); return }
+    if (this.players.size && !this.alive().length) {
+      this.phase = 'defeat'; this.pt = 0; this.defeats++
+      if (this.fought) this.settle(DEFEAT_POINTS) // 有打傷敵人的落敗才給點數；原地等到全滅不給
+      this.emit({ k: 'defeat', points: this.gain }); return
+    }
     if (!this.enemies.length && !this.pending.length) {
       this.gap += dt
       const st = this.realm.stages[this.stage]
@@ -762,18 +781,27 @@ export class EmberSim {
           }
           // 通關點數：最後一位首領倒下才發；全程沒有全員倒下過再加一筆。每位旅人各自領進自己的存檔
           if (last) this.award = { id: this.journeyId, points: round((CLEAR_POINTS + (this.defeats ? 0 : FLAWLESS_BONUS)) * diffScale(this.difficulty).points), flawless: !this.defeats, difficulty: this.difficulty }
-          this.emit({ k: last ? 'victory' : 'clear', stage: this.stage, realmDone, realm: this.realm.name })
+          this.settle(realmDone ? BOSS_POINTS : STAGE_POINTS) // 逐關獎勵；最後一位首領另外還有上面的通關獎勵
+          this.emit({ k: last ? 'victory' : 'clear', stage: this.stage, realmDone, realm: this.realm.name, points: this.gain })
         }
       }
     } else this.gap = 0
   }
 
   // 小關結束後：有人還有升級沒選就先選強化，否則直接前進
-  afterClear() {
-    if (![...this.players.values()].some((p) => p.pend > 0)) return this.advance()
-    this.phase = 'levelup'; this.pt = 0
-    for (const p of this.players.values()) { p.pick = p.pend > 0 ? this.offer(p) : null; p.navSeen = 0; p.seenA = p.input.a; p.seenD = p.input.d }
-    this.emit({ k: 'levelup' })
+  afterClear() { if (!this.startPicks('advance')) this.advance() }
+  // 進入強化選擇。next 記下選完之後要做什麼：'advance' 前進到下一關，'retry' 回原關重打。
+  // 沒有人有東西可選（沒升級，或強化已全部升滿）就回傳 false，由呼叫端直接往下走
+  startPicks(next) {
+    for (const p of this.players.values()) {
+      p.pick = p.pend > 0 ? this.offer(p) : null
+      if (!p.pick) p.pend = 0
+      p.navSeen = 0; p.seenA = p.input.a; p.seenD = p.input.d
+    }
+    if (![...this.players.values()].some((p) => p.pick)) return false
+    this.phase = 'levelup'; this.pt = 0; this.afterPick = next
+    this.emit({ k: 'levelup', retry: next === 'retry' })
+    return true
   }
   // 前進到下一小關；打完首領則進入下一境
   advance() {
@@ -817,7 +845,8 @@ export class EmberSim {
     }
     if (![...this.players.values()].some((p) => p.pick)) {
       for (const p of this.players.values()) { p.seenA = p.input.a; p.seenD = p.input.d }
-      this.advance()
+      if (this.afterPick === 'retry') this.restage(); else this.advance()
+      this.afterPick = 'advance'
     }
   }
   gainXp(p, amount) {
@@ -1142,6 +1171,7 @@ export class EmberSim {
       if (p.up.crit && this.rand() < 0.12 * p.up.crit) { dmg *= 1.8; crit = true }
     }
     dmg = round(dmg)
+    if (p && dmg > 0) this.fought = true // 這一場有交戰（無敵、晶核護體等沒打進去的不算）
     if (p) { p.dealt += dmg; if (!quiet) p.landed = true; e.dmgBy[p.id] = (e.dmgBy[p.id] || 0) + min(dmg, e.hp) }
     if (p && p.race === 5 && p.calm >= 5 && p.tideCd <= 0 && p.state !== 'down') this.tide(p)
     if (p && p.race === 7 && !p.bloomUsed) this.bloom(p, e)
@@ -2005,6 +2035,7 @@ export class EmberSim {
     const st = this.realm.stages[this.stage]
     const out = {
       phase: this.phase, time: r3(this.time), pt: r3(this.pt), journey: this.journey, journeyId: this.journeyId, difficulty: this.difficulty, nextDifficulty: this.nextDifficulty, award: this.phase === 'victory' ? this.award : null,
+      tally: this.tally, gain: this.gain, pickFor: this.phase === 'levelup' ? this.afterPick : '',
       realm: this.realm.name, realmIndex: this.realmIndex, realms: REALMS.length, pickLeft: this.phase === 'levelup' ? r3(max(0, PICK_TIME - this.pt)) : 0,
       stage: this.stage, stages: this.realm.stages.length, stageName: st.name, hint: st.hint, boss: !!st.boss,
       wave: this.wave, waves: st.waves.length,
@@ -2018,7 +2049,7 @@ export class EmberSim {
         // 新種族與新職業的狀態：舉盾中、鐘聲計數、潮息／藏果／春芽是否可用
         guard: p.job === 9 && p.state === 'attack' && p.atkT / JOB[9].scale >= JOB[9].guardFrom && p.atkT / JOB[9].scale <= JOB[9].guardTo, guarded: !!p.guarded && p.state === 'attack',
         chime: p.chime % 3, tide: p.race === 5 && p.calm >= 5 && p.tideCd <= 0, berry: p.race === 6 && !p.berryUsed, bloom: p.race === 7 && !p.bloomUsed,
-        level: p.level, xp: round(p.xp), need: xpNeed(p.level), pend: p.pend, up: p.up, pick: p.pick,
+        level: p.level, xp: round(p.xp), need: xpNeed(p.level), pend: p.pend, up: p.up, pick: p.pick, tally: p.tally,
       })),
       enemies: this.enemies.map((e) => ({
         id: e.id, type: e.type, x: r3(e.x), z: r3(e.z), yaw: r3(e.yaw), hp: max(0, e.hp), maxHp: e.maxHp,
