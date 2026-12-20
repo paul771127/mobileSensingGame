@@ -79,6 +79,9 @@ function show(m) {
   el('battle').hidden = picking || !!m.paused
   el('pick').hidden = !picking || !!m.paused
   el('seat').textContent = '旅人 ' + m.seat
+  const over = { defeat: '全隊倒下 · 稍候按攻擊原關重試', victory: '通關 · 稍候按攻擊再走一趟' }[m.phase]
+  if (over || el('hint').dataset.over) el('hint').textContent = over || (enabled ? '傾斜移動，長按連攻' : '按校正啟用傾斜操控')
+  el('hint').dataset.over = over ? 1 : ''
   const cards = el('cards'),
     pass = el('pass')
   cards.replaceChildren()

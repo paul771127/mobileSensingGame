@@ -215,7 +215,7 @@ addEventListener('keydown', (e) => {
   }
   if (state?.paused) return
   if (playing() && /^(Arrow|Space|Slash|Period)/.test(e.code)) e.preventDefault()
-  if (e.code === 'Enter' && $('end').classList.contains('on') && !$('shop').classList.contains('on')) $('again').click()
+  if (e.code === 'Enter' && !e.repeat && endReady()) $('again').click()
   keyDown(e.code)
 })
 addEventListener('keyup', (e) => held.delete(e.code))
@@ -260,7 +260,9 @@ function readPads() {
   return out
 }
 // 回傳各本機座位這一格的輸入（pads 為這一格讀到的手把，每格只讀一次以免漏掉按下瞬間）
-const phone=pairPad(press,pick,()=>{if(!$('shop').classList.contains('on'))$('again').click()},requestPause)
+// 結算畫面要先停留一下才接受按鍵或手機的攻擊鍵：連按攻擊時全隊倒下，不能一閃就原關重試（落敗 1.5 秒、通關 3 秒）
+const endReady=()=>!!state&&$('end').classList.contains('on')&&!$('shop').classList.contains('on')&&(state.phase==='defeat'?state.pt>=1.5:state.phase==='victory'&&state.pt>=3)
+const phone=pairPad(press,pick,()=>{if(endReady())$('again').click()},requestPause)
 function localInputs(seats, pads) {
   const maps = keymap(), out = []
   for (let i = 0; i < seats; i++) {
