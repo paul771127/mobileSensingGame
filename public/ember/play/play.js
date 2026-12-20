@@ -1,3 +1,5 @@
+import {ultimateArt,castPose} from './ultimate-art.js'
+import {crest,paintRing} from './ultimate-ui.js'
 import {rankArt} from './rank-art.js'
 import {dress} from './heritage.js'
 import {relics,routes,terms} from './journey.js'
@@ -35,6 +37,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // ---------- 場景：沿用畫廊的燈光、各境場景與斜上方鏡頭 ----------
 const scene = new T.Scene()
+const ultArt = ultimateArt(scene)
 const camera = new T.PerspectiveCamera(34, 1, 0.1, 85)
 const renderer = new T.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65))
@@ -364,6 +367,7 @@ function connect(room) {
   ws.onclose = () => { if (mode === 'net') leaveToMenu('連線中斷') }
 }
 function leaveToMenu(text = '') {
+  ultArt.clear()
   soundtrack(null)
   if (ws) { const w = ws; ws = null; w.onclose = null; try { w.close() } catch { /* 已關閉 */ } }
   mode = null; sim = null; state = null; pauseUI()
@@ -499,6 +503,7 @@ function onState() {
   soundtrack(state)
   const credited = creditStage()
   for (const e of state.events) {
+    ultArt.event(e)
     if(e.k==='wild'){
       if(e.text)floatText(e.x,1.55,e.z,e.text,'#ffdf79',1.08)
       if(e.r)shock(e.x,e.z,e.r,0xff5727)
@@ -534,15 +539,14 @@ function onState() {
       puff(e.x,e.z,color,12,.35)
       floatText(e.x,1.6,e.z,name,css(color),1.1)
     }
-    else if (e.k === 'ult') { // 種族大招：暫用地面圈、粒子與飄字，正式演出待 Codex
+    else if (e.k === 'ult') {
       const U = ULTS[e.race]
-      shock(e.x,e.z,e.r,U.color); shock(e.x,e.z,e.r*.6,0xffffff); shock(e.x,e.z,e.r*.3,U.color)
-      puff(e.x,e.z,U.color,26,.5); shake=max(shake,.22)
+      shake=max(shake,.13)
       floatText(e.x,2.5,e.z,U.name,css(U.color),1.6)
     }
     else if (e.k === 'chant') {
-      if (e.what === 'start') { shock(e.x,e.z,1.1,ULTS[e.race].color); floatText(e.x,2.2,e.z,'詠唱 '+ULTS[e.race].name,css(ULTS[e.race].color),1) }
-      else if (e.what === 'break') { spark(e.x,1,e.z,1); floatText(e.x,2.2,e.z,'詠唱中斷','#ff8a7a',1.1) }
+      if (e.what === 'start') { floatText(e.x,2.2,e.z,'詠唱 '+ULTS[e.race].name,css(ULTS[e.race].color),1) }
+      else if (e.what === 'break') { floatText(e.x,2.2,e.z,'詠唱中斷','#ff8a7a',1.1) }
     }
     else if (e.k === 'perfect'){shock(e.x,e.z,1.04,0x7ce6ff);floatText(e.x,2.1,e.z,'完美閃避','#7ce6ff',1.1)}
     else if(e.k==='buff'&&e.x!=null) {const [text,hex,color]=BUFF_TEXT[e.what]||BUFF_TEXT.shield;shock(e.x,e.z,.85,hex);floatText(e.x, 2.1, e.z, text, color, 1.05)}
@@ -663,7 +667,7 @@ function updateHud(now) {
   if (key !== hudKey) {
     hudKey = key
     $('cards').innerHTML = state.players.map((p) => {const [race,job,tech,trait]=icons(p);return `<div class="card" id="card-${p.id}" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
-      <h3><span>${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
+      <h3><span>${crest(p.race,ULTS[p.race]?.color)}${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
       ${buildNames(p).length ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
       <div class="gearLine">◆ ${p.bag.gold}　${p.bag.items.map(id=>relics[id][0]).join(' · ')}</div>
       <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}<br>衝刺・${DASH_TRAITS[p.race]?.slice(0,2).join('　') || ''}<br>大招・${ULTS[p.race] ? ULTS[p.race].name+'　'+ULTS[p.race].desc+'（冷卻 '+ULTS[p.race].cd+' 秒）' : ''}</p>
@@ -682,6 +686,7 @@ function updateHud(now) {
     const c = $('card-' + p.id)
     if (!c) continue
     c.classList.toggle('down', p.state === 'down')
+    paintRing(c.querySelector('.ultCrest'),p)
     const bar = c.querySelector('.bar')
     bar.classList.toggle('low', p.hp <= p.maxHp * 0.3)
     bar.children[0].style.width = (100 * p.hp) / p.maxHp + '%'
@@ -693,9 +698,8 @@ function updateHud(now) {
     const ups = UP_ORDER.filter((k) => p.up[k]).map((k) => `${k === 'tech' ? TECHNIQUES[p.job] : k === 'race' ? RACES[p.race] : UPGRADES[k].name}×${p.up[k]}`).join('　')
     const upEl = c.querySelector('.ups'); if (upEl.textContent !== ups) upEl.textContent = ups
     const tags = []
-    if (p.race >= 0) tags.push(p.chant ? `詠唱 ${ULTS[p.race].name} ${Math.round(p.chant*100)}%` : '大招・'+ULTS[p.race].name + (p.ultCd ? ' '+Math.ceil(p.ultCd)+'秒' : ' 就緒'))
+    if (p.race >= 0) tags.push(p.chant ? `詠唱 ${ULTS[p.race].name} ${Math.round(p.chant*100)}%` : '大招・'+ULTS[p.race].name + (p.ultCd ? (p.ultBroken?' 中斷 ':' ')+Math.ceil(p.ultCd)+'秒' : ' 就緒'))
     if (p.rally) tags.push('號令 傷害 +30%')
-    if (p.chant) { const v = heroes.get(p.id); if (v && ((v.chantFx = (v.chantFx || 0) + 1) % 14 === 0)) { shock(p.x,p.z,.5+p.chant*1.1,ULTS[p.race].color); puff(p.x,p.z,ULTS[p.race].color,4,.3+p.chant) } }
     if (p.race >= 0) tags.push(DASH_TRAITS[p.race][0] + (p.dashCd ? ' '+Math.ceil(p.dashCd)+'秒' : '就緒'))
     if (p.valor) tags.push('下一擊 +45%')
     if (p.state === 'down') tags.push(p.revive > 0 ? `扶起中 ${Math.round(p.revive * 100)}%` : '倒地——等待同伴扶起')
@@ -761,6 +765,7 @@ function drawHero(v, p, dt, t, age) {
   hero.sway(t,p.gait * (1-v.down))
   gesture(v,p,state,t,dt,dodge,swing)
   stylePose(hero,p,swing)
+  castPose(hero,p,t,ultArt.releases.get(p.id))
   hero.root.position.y *= PLAYER_SCALE
   updateStatus(v.status,p,t)
   if (v.mix < 1) { v.mix = min(1, v.mix + dt / 0.1); kit.blendPose(hero, v.from, kit.smooth(v.mix)) }
@@ -772,6 +777,7 @@ function drawHero(v, p, dt, t, age) {
   v.ring.material.opacity = p.state === 'down' ? 0.35 : 0.85
 }
 function drawWorld(dt, t) {
+  ultArt.draw(state.players,dt)
   setCourt(state.realmIndex, state.stage)
   env.update?.(t)
   drawField(scene,fieldViews,state.field||[],t,dt)
@@ -969,7 +975,6 @@ let last = performance.now()
 function frame(now) {
   const dt = min(0.1, (now - last) / 1000), t = (now - frozenTime) / 1000
   last = now
-  phone.sync(state,mode,myId)
   const pads = readPads()
   if (mode === 'solo' || mode === 'duo') {
     const want = mode === 'duo' ? min(MAX_PLAYERS, max(phone.count(),2 + pads.length)) : 1
@@ -983,6 +988,7 @@ function frame(now) {
     const inp = localInputs(1, pads)[0], s = JSON.stringify(inp)
     if (s !== lastSent || now - sentAt > 250) { lastSent = s; sentAt = now; ws.send(JSON.stringify({ type: 'ember_input', ...inp })) }
   }
+  phone.sync(state,mode,myId)
   if (state?.paused) {
     requestAnimationFrame(frame)
     return

@@ -144,14 +144,28 @@ export function pairPad(press, choose, retry, pause) {
         const phase = p ? state.phase : 'menu',
           pick = phase === 'levelup' ? p.pick : null
         const ultReady = !!p && p.race >= 0 && !p.ultCd
-        const key = [id, phase, state?.journeyId, state?.pauseVersion, pick && p.pickId, ultReady].join('/')
-        if (s.signature === key) return
+        const key = [id, phase, state?.journeyId, state?.pauseVersion, pick && p.pickId, p?.race].join('/')
+        // Update only the gauge. A full view resets held buttons and motion input.
+        const battle = p && p.race >= 0 && ['intro','fight','clear'].includes(phase)
+        const gauge = battle ? {
+          race:p.race, color:ULTS[p.race].color, ult:ULTS[p.race].name, ultReady,
+          chant:Math.floor(p.chant*25)/25, ultCd:Math.ceil(p.ultCd), ultMax:p.ultMax, ultBroken:p.ultBroken
+        } : null
+        const tick = gauge && [gauge.chant,gauge.ultCd,gauge.ultMax,gauge.ultBroken].join('/')
+        if (s.signature === key) {
+          if (gauge && s.tick !== tick) {
+            s.tick = tick
+            s.ws.send(JSON.stringify({type:'pad_view',token:s.view.token,gauge}))
+          }
+          return
+        }
+        s.tick = tick
         s.signature = key
         const view = (s.view = { type: 'pad_view', token: ++s.serial, id, phase, seat: index + 1 })
         view.canPause = ['intro','fight','clear','levelup'].includes(phase)
         view.paused = view.canPause && state.paused
         view.version = state?.pauseVersion
-        if (p && p.race >= 0 && ['intro', 'fight', 'clear'].includes(phase)) Object.assign(view, { ult: ULTS[p.race].name, ultReady })
+        if (battle) Object.assign(view,gauge)
         if (pick && !view.paused) {
           Object.assign(view, {
             pickId: p.pickId,

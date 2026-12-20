@@ -1,3 +1,4 @@
+import {crest,paintRing} from './ultimate-ui.js'
 import { HOLD_NAME, cleanHold, nextHold, gravity, toHold, settleHold, stageBox, toStage, shaker, vertical } from './pad-hold.js'
 const el = (id) => document.getElementById(id)
 const key = location.hash.slice(1)
@@ -86,6 +87,12 @@ function neutral() {
   move(0, 0)
   write({ type: 'pad_input', x, z, hold: false })
 }
+function showGauge(m) {
+  const label = el('ult').querySelector('span')
+  if (!label) return
+  paintRing(el('ult').querySelector('svg'),m)
+  label.textContent = m.ult + (m.chant ? ' 詠唱 '+Math.round(m.chant*100)+'%' : m.ultReady ? ' 就緒 · 上下搖晃手機詠唱' : (m.ultBroken?' 中斷 ':' 冷卻 ')+m.ultCd+' 秒')
+}
 function show(m) {
   neutral()
   view = m
@@ -95,7 +102,8 @@ function show(m) {
   el('battle').hidden = picking || !!m.paused
   el('pick').hidden = !picking || !!m.paused
   el('seat').textContent = '旅人 ' + m.seat
-  el('ult').textContent = m.ult ? (m.ultReady ? '◆ ' + m.ult + ' 就緒 · 上下搖晃手機詠唱' : m.ult + ' 冷卻中') : ''
+  el('ult').innerHTML = m.ult ? crest(m.race,m.color)+'<span></span>' : ''
+  if (m.ult) showGauge(m)
   const over = { defeat: '全隊倒下 · 稍候按攻擊開新旅途', victory: '通關 · 稍候按攻擊再走一趟' }[m.phase]
   if (over || el('hint').dataset.over) el('hint').textContent = over || (enabled ? '傾斜移動，長按連攻' : '按校正啟用傾斜操控')
   el('hint').dataset.over = over ? 1 : ''
@@ -132,7 +140,10 @@ function connect() {
   ws.onopen = () => ws.send(JSON.stringify({ type: 'pad_join', key }))
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data)
-    if (m.type === 'pad_view') show(m)
+    if (m.type === 'pad_view') {
+      if (!m.gauge) show(m)
+      else if (view?.token === m.token) showGauge(m.gauge)
+    }
     if (m.type === 'online') {
       online = true
       el('link').textContent = '已連線'

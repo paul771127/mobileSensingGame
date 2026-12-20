@@ -692,6 +692,7 @@ export class EmberSim {
         Object.assign(p, { race: keep.race, job: keep.job, level: keep.level || 1, xp: keep.xp || 0, pend: keep.pend || 0, up: { ...newUps(), ...keep.up } })
         p.maxHp = keep.maxHp || PLAYER_HP; p.hp=keep.hp??p.maxHp; p.power=keep.power||0; p.lastPath=keep.lastPath; p.wardUsed = !!keep.wardUsed
         if(keep.bag)p.bag=structuredClone(keep.bag)
+        p.ultBroken=keep.ultBroken
         p.ultReady=this.time+(keep.ultLeft||0) // 重連不會讓大招冷卻歸零
         if(keep.roomStep===this.roomStep){
           p.dashReady=keep.dashReady||0;p.valor=keep.valor||0
@@ -735,7 +736,7 @@ export class EmberSim {
     return this.pickIds.get(p.pick)
   }
   // 這趟旅途中該旅人的進度，供重新連線時還原
-  seat(p) { return { ultLeft:max(0,(p.ultReady||0)-this.time),dashReady:p.dashReady,valor:p.valor,roomStep:this.roomStep,burstStep:p.burstStep,relicHits:p.relicHits,dodgeCd:p.dodgeCd,bag:structuredClone(p.bag),roundId:this.roundId,vote:p.vote, journey: this.journey, race: p.race, job: p.job, level: p.level, xp: p.xp, pend: p.pend, up: { ...p.up }, build: structuredClone(p.build), pick: p.pick, hp:p.hp, power:p.power, lastPath:p.lastPath, maxHp: p.maxHp, wardUsed: p.wardUsed, tally: { ...p.tally } } }
+  seat(p) { return { ultBroken:p.ultBroken, ultLeft:max(0,(p.ultReady||0)-this.time),dashReady:p.dashReady,valor:p.valor,roomStep:this.roomStep,burstStep:p.burstStep,relicHits:p.relicHits,dodgeCd:p.dodgeCd,bag:structuredClone(p.bag),roundId:this.roundId,vote:p.vote, journey: this.journey, race: p.race, job: p.job, level: p.level, xp: p.xp, pend: p.pend, up: { ...p.up }, build: structuredClone(p.build), pick: p.pick, hp:p.hp, power:p.power, lastPath:p.lastPath, maxHp: p.maxHp, wardUsed: p.wardUsed, tally: { ...p.tally } } }
   // 選下一趟旅途的難度。只能選到提出的人已開放的級數；開新旅途時生效
   setDifficulty(id, d) {
     const p = this.players.get(id)
@@ -791,7 +792,7 @@ export class EmberSim {
     for (const p of this.players.values()) {
       this.roll(p)
       const hp = PLAYER_HP + 10 * p.perks.vigor // 護身符
-      Object.assign(p, { bag:road.bag(), burstStep:0, relicHits:0, dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), build: newBuild(this.styleRand), pick: null, maxHp: hp, hp, ultReady: 0, rally: 0, chant: 0, power:0, lastPath:null, wardUsed: false, tally: { seq: 0, total: 0 } })
+      Object.assign(p, { bag:road.bag(), burstStep:0, relicHits:0, dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), build: newBuild(this.styleRand), pick: null, maxHp: hp, hp, ultReady: 0, ultBroken:false, rally: 0, chant: 0, power:0, lastPath:null, wardUsed: false, tally: { seq: 0, total: 0 } })
     }
     this.stage = 0; this.realmIndex = 0
     this.beginStage()
@@ -1185,10 +1186,15 @@ export class EmberSim {
   ultCd(p) { return ULTS[p.race].cd * 0.85 ** p.up.cd * (road.has(p, 'feather') ? 0.65 : 1) }
   ultimate(p) {
     const U = ULTS[p.race], k = 1 + ULT_TIER * this.tier, party = this.alive()
+    p.ultBroken = false
     p.ultReady = this.time + this.ultCd(p)
     const foes = this.enemies.filter((e) => !e.def.prop && e.hp > 0 && e.state !== 'spawn' && !e.invuln)
     const mob = (e) => !e.def.boss && !e.def.elite && !e.def.still
-    this.emit({ k: 'ult', id: p.id, race: p.race, x: r3(p.x), z: r3(p.z), r: U.r })
+    // Capture positions before damage, knockback and pickup processing.
+    const flowers = p.race === 7 ? [0,1,2].map(i=>({x:p.x+sin(i*TAU/3)*.8,z:p.z+cos(i*TAU/3)*.8})) : []
+    const focus = [1,4].includes(p.race) ? foes : p.race === 0 ? party : p.race === 6 ? [...this.players.values()] : flowers
+    const targets = focus.map(q=>({x:r3(q.x),z:r3(q.z),...(p.race===4?{frozen:mob(q)}:{})}))
+    this.emit({ k: 'ult', id: p.id, race: p.race, x: r3(p.x), z: r3(p.z), r: U.r, targets })
     switch (p.race) {
       case 0: for (const q of party) { q.rally = this.time + 8; barrier(q, 20) } break
       case 1: for (const e of foes) { this.hurtEnemy(e, 45 * k, p, { quiet: true }); e.markUntil = this.time + 8 } break
@@ -1207,7 +1213,7 @@ export class EmberSim {
         }
         break
       case 7:
-        for (let i = 0; i < 3; i++) this.drops.push({ id: this.nextId++, type: 'heart', x: p.x + sin(i * TAU / 3) * 0.8, z: p.z + cos(i * TAU / 3) * 0.8 })
+        for (const point of flowers) this.drops.push({ id: this.nextId++, type: 'heart', ...point })
         for (const q of party) q.haste = max(q.haste, 6)
         break
     }
@@ -1629,7 +1635,7 @@ export class EmberSim {
     if (p.inv > 0) return 'none'
     if (this.opts.invincible) return 'none'
     if (p.state === 'chant') { // 詠唱中被打中就中斷，隔一會才能再詠唱
-      p.state = 'idle'; p.chant = 0; p.ultReady = max(p.ultReady || 0, this.time + CHANT_BREAK)
+      p.state = 'idle'; p.chant = 0; p.ultBroken = true; p.ultReady = max(p.ultReady || 0, this.time + CHANT_BREAK)
       this.emit({ k: 'chant', id: p.id, what: 'break', x: r3(p.x), z: r3(p.z) })
     }
     if(enemy)dmg*=this.partyFactor
@@ -2476,7 +2482,7 @@ export class EmberSim {
         hp: p.hp, maxHp: p.maxHp, shield: round(p.shield), state: p.state,
         swing: p.atkT < 0 ? -1 : r3(p.atkT / JOB[p.job].scale), dodge: r3(p.dodgeT), gait: r3(p.gait), step: r3(p.step),
         cd: r3(min(1,p.dodgeCd / DODGE.cd)), haste: p.haste > 0, homing: p.homing, combo: p.combo, inv: p.inv > 0, revive: r3(p.revive),
-        ultCd:r3(max(0,(p.ultReady||0)-this.time)),ultMax:p.race>=0?r3(this.ultCd(p)):0,chant:p.state==='chant'?r3(p.chant/CHANT_TIME):0,rally:p.rally>this.time,pickId:this.pickId(p),dashCd:r3(max(0,(p.dashReady||0)-this.time)),valor:p.valor>this.time,bag:p.bag,vote:p.vote,dealt: p.dealt, kills: p.kills,
+        ultCd:r3(max(0,(p.ultReady||0)-this.time)),ultBroken:!!p.ultBroken && p.ultReady>this.time,ultMax:p.ultBroken && p.ultReady>this.time?CHANT_BREAK:p.race>=0?r3(this.ultCd(p)):0,chant:p.state==='chant'?r3(p.chant/CHANT_TIME):0,rally:p.rally>this.time,pickId:this.pickId(p),dashCd:r3(max(0,(p.dashReady||0)-this.time)),valor:p.valor>this.time,bag:p.bag,vote:p.vote,dealt: p.dealt, kills: p.kills,
         perks: p.perks, slow: !!p.slow, ward: !!p.perks.ward && !p.wardUsed,
         // 新種族與新職業的狀態：舉盾中、鐘聲計數、潮息／藏果／春芽是否可用
         guard: p.job === 9 && p.state === 'attack' && p.atkT / JOB[9].scale >= JOB[9].guardFrom && p.atkT / JOB[9].scale <= JOB[9].guardTo, guarded: !!p.guarded && p.state === 'attack',

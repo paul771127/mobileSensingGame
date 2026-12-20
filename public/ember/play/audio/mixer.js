@@ -34,7 +34,7 @@ const priorities = new Set([
 ])
 function load(id) {
   if (!ctx || pending.has(id) || buffers.has(id)) return
-  const url = new URL(id === 'cues' ? 'cues.wav' : id + '.mp3', import.meta.url)
+  const url = new URL(id === 'cues' || id === 'ultimates' ? id + '.wav' : id + '.mp3', import.meta.url)
   const request = fetch(url)
     .then((r) => {
       if (!r.ok) throw new Error(r.statusText)
@@ -44,7 +44,7 @@ function load(id) {
     .then((buf) => {
       // Bound decoded PCM memory on phones. A playing source retains its own buffer.
       buffers.set(id, buf)
-      const songs = [...buffers.keys()].filter((k) => k !== 'cues')
+      const songs = [...buffers.keys()].filter((k) => k !== 'cues' && k !== 'ultimates')
       if (songs.length > 2) buffers.delete(songs.find((k) => k !== wanted && k !== id))
       if (id === wanted) switchTrack()
     })
@@ -84,6 +84,7 @@ function unlock() {
   if (ctx.state !== 'running') ctx.resume().catch(() => {})
   if (!levels.muted) {
     load('cues')
+    load('ultimates')
     load(wanted || 'courtyard')
   }
 }
@@ -186,12 +187,49 @@ function burning(active) {
   source.start(now, offset)
   fire = { source, gain }
 }
+// One shared two-second loop. Follow snapshots so reconnects and dodge cancels also work.
+let chorus
+function ultimateSound(s) {
+  const bank = buffers.get('ultimates')
+  if (!ctx || !bank) return
+  const now = ctx.currentTime
+  const charge = s?.phase === 'fight' ? Math.max(0, ...s.players.map(p => p.chant || 0)) : 0
+  function voice(slot, level) {
+    const source = ctx.createBufferSource(), node = gainNode(fx, level)
+    source.buffer = bank
+    source.connect(node)
+    source.onended = () => { source.disconnect(); node.disconnect() }
+    if (slot === 0) {
+      source.loop = true
+      source.loopEnd = 2
+      source.start(now)
+    } else source.start(now, slot * 2, 2)
+    return {source,node}
+  }
+  if (charge) {
+    chorus ??= voice(0, 0)
+    chorus.source.playbackRate.setTargetAtTime(.9 + charge * .36, now, .06)
+    chorus.node.gain.setTargetAtTime(.16 + charge * .23, now, .05)
+  } else if (chorus) {
+    chorus.node.gain.setTargetAtTime(0, now, .018)
+    chorus.source.stop(now + .1)
+    chorus = null
+  }
+  if (levels.muted || document.hidden) return
+  const slots = new Set()
+  for (const e of s?.events || []) {
+    if (e.k === 'ult') slots.add(2 + e.race)
+    if (e.k === 'chant' && e.what === 'break') slots.add(1)
+  }
+  for (const slot of slots) voice(slot, .78 / Math.sqrt(slots.size))
+}
 export function soundtrack(s) {
   if (paused !== !!s?.paused) {
     paused = !!s?.paused
     if (ctx && !document.hidden) (paused ? ctx.suspend() : ctx.resume()).catch(() => {})
   }
   if (paused) return
+  ultimateSound(s)
   burning(s?.phase === 'fight' && !!s.zones?.some((z) => z.kind === 'fire'))
   if (s && s.stage === s.stages - 2 && !levels.muted && !failed) load(trackFor(s.realmIndex, true))
   direct(s)

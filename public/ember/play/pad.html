@@ -15,10 +15,12 @@
         display: none !important;
       }
       body {
+        min-height: 100dvh;
+        background-color: #191526;
         margin: 0;
         color: #ffecc9;
         font: 600 15px system-ui;
-        background: radial-gradient(ellipse at 70% 0, #623533 0, #281929 55%, #131421);
+        background-image: radial-gradient(ellipse at 70% 0, #623533 0, #281929 55%, #131421);
         overscroll-behavior: none;
         overflow: hidden;
         --w: 100vw;
@@ -128,7 +130,7 @@
           0 7px #1e686b,
           0 0 0 9px #77e6c118;
       }
-      svg {
+      button svg {
         width: 1.45em;
         height: 1.45em;
         fill: currentColor;
@@ -141,7 +143,7 @@
       }
       #chant { padding: .5em .9em; font-size: 13px; border-color: #c9a6ff88; }
       #chant.on { background: #c9a6ff; color: #2a1a3a; }
-      #ult { min-height: 1.4em; font-size: 13px; color: #d9c2ff; letter-spacing: .04em; }
+      #ult { min-height: 30px; font-size: 13px; color: #d9c2ff; letter-spacing: .04em; }
       #dot {
         width: 20px;
         height: 20px;
