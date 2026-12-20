@@ -33,20 +33,19 @@ export const DASH_TRAITS = [
   ['石甲','落地獲得 12 點護盾',0xffaa5c],
   ['花徑','附近隊友與自己加速 3 秒',0xff92cc],
 ]
-// 種族大招：按住詠唱鍵（手機上下搖晃）詠唱 CHANT_TIME 秒後施放；詠唱中不能移動與出手，被打中就中斷。
-// cd 依強度而定，全部在 30 秒內（使用者指定）；傷害隨境數提高（ULT_TIER）。名稱與數值是程式端暫定的。
-export const CHANT_TIME = 2.5
+// 種族大招：按住詠唱鍵（手機上下搖晃）詠唱各招的 chant 秒後施放；詠唱中不能移動與出手，被打中就中斷。
+// cd 與詠唱時間 chant 都依強度而定（越強越久），cd 全部在 30 秒內（使用者指定）；傷害隨境數提高（ULT_TIER）。名稱與數值是程式端暫定的。
 export const CHANT_BREAK = 3 // 被打斷後要等幾秒才能再詠唱
 export const ULT_TIER = 0.35
 export const ULTS = [
-  { name: '破陣號令', desc: '全隊 8 秒內傷害 +30%，並獲得 20 點護盾', cd: 20, color: 0xffcf59, r: 4 },
-  { name: '萬葉追獵', desc: '標記場上所有敵人 8 秒（全隊對它增傷 25%），各受 45 傷害', cd: 18, color: 0x70ff94, r: 6 },
-  { name: '九尾狐焰', desc: '身邊 5 公尺爆出 130 傷害並擊退', cd: 16, color: 0xff672a, r: 5 },
-  { name: '龍息焚野', desc: '身邊 4 公尺 60 傷害，留下 6 秒大火場', cd: 20, color: 0xff4537, r: 4 },
-  { name: '霜天凍地', desc: '凍住場上所有雜兵 4 秒，所有敵人受 30 傷害', cd: 24, color: 0xb4e8ff, r: 7 },
-  { name: '怒潮漩渦', desc: '7 公尺內雜兵被捲到身邊並受 70 傷害，全隊獲得 15 點護盾', cd: 18, color: 0x39dfff, r: 7 },
-  { name: '磐石守護', desc: '全隊獲得體力上限 40% 的護盾，倒地的旅人立刻起身', cd: 30, color: 0xffaa5c, r: 5 },
-  { name: '百花春祭', desc: '身邊開出 3 個補血品，全隊加速 6 秒', cd: 26, color: 0xff92cc, r: 4 },
+  { name: '破陣號令', desc: '全隊 8 秒內傷害 +30%，並獲得 20 點護盾', cd: 20, chant: 2.0, color: 0xffcf59, r: 4 },
+  { name: '萬葉追獵', desc: '標記場上所有敵人 8 秒（全隊對它增傷 25%），各受 45 傷害', cd: 18, chant: 1.8, color: 0x70ff94, r: 6 },
+  { name: '九尾狐焰', desc: '身邊 5 公尺爆出 130 傷害並擊退', cd: 16, chant: 1.5, color: 0xff672a, r: 5 },
+  { name: '龍息焚野', desc: '身邊 4 公尺 60 傷害，留下 6 秒大火場', cd: 20, chant: 2.0, color: 0xff4537, r: 4 },
+  { name: '霜天凍地', desc: '凍住場上所有雜兵 4 秒，所有敵人受 30 傷害', cd: 24, chant: 2.4, color: 0xb4e8ff, r: 7 },
+  { name: '怒潮漩渦', desc: '7 公尺內雜兵被捲到身邊並受 70 傷害，全隊獲得 15 點護盾', cd: 18, chant: 1.8, color: 0x39dfff, r: 7 },
+  { name: '磐石守護', desc: '全隊獲得體力上限 40% 的護盾，倒地的旅人立刻起身', cd: 30, chant: 3.0, color: 0xffaa5c, r: 5 },
+  { name: '百花春祭', desc: '身邊開出 3 個補血品，全隊加速 6 秒', cd: 26, chant: 2.6, color: 0xff92cc, r: 4 },
 ]
 export const RACE_PASSIVES = [
   '連擊護身：連續第三次命中獲得護盾',
@@ -1129,7 +1128,7 @@ export class EmberSim {
     if (p.state === 'idle' && inp.c && canUlt) { p.state = 'chant'; p.chant = 0; this.emit({ k: 'chant', id: p.id, what: 'start', race: p.race, x: r3(p.x), z: r3(p.z) }) }
     if (p.state === 'chant') {
       if (!inp.c || !canUlt) { p.state = 'idle'; p.chant = 0; this.emit({ k: 'chant', id: p.id, what: 'stop' }) }
-      else if ((p.chant += dt) >= CHANT_TIME) { p.state = 'idle'; p.chant = 0; this.ultimate(p) }
+      else if ((p.chant += dt) >= ULTS[p.race].chant) { p.state = 'idle'; p.chant = 0; this.ultimate(p) }
     }
     // 出手
     // 輪刃使：輪刃還沒回到手上不能再擲
@@ -2476,7 +2475,7 @@ export class EmberSim {
         hp: p.hp, maxHp: p.maxHp, shield: round(p.shield), state: p.state,
         swing: p.atkT < 0 ? -1 : r3(p.atkT / JOB[p.job].scale), dodge: r3(p.dodgeT), gait: r3(p.gait), step: r3(p.step),
         cd: r3(min(1,p.dodgeCd / DODGE.cd)), haste: p.haste > 0, homing: p.homing, combo: p.combo, inv: p.inv > 0, revive: r3(p.revive),
-        ultCd:r3(max(0,(p.ultReady||0)-this.time)),ultMax:p.race>=0?r3(this.ultCd(p)):0,chant:p.state==='chant'?r3(p.chant/CHANT_TIME):0,rally:p.rally>this.time,pickId:this.pickId(p),dashCd:r3(max(0,(p.dashReady||0)-this.time)),valor:p.valor>this.time,bag:p.bag,vote:p.vote,dealt: p.dealt, kills: p.kills,
+        ultCd:r3(max(0,(p.ultReady||0)-this.time)),ultMax:p.race>=0?r3(this.ultCd(p)):0,chant:p.state==='chant'?r3(p.chant/ULTS[p.race].chant):0,rally:p.rally>this.time,pickId:this.pickId(p),dashCd:r3(max(0,(p.dashReady||0)-this.time)),valor:p.valor>this.time,bag:p.bag,vote:p.vote,dealt: p.dealt, kills: p.kills,
         perks: p.perks, slow: !!p.slow, ward: !!p.perks.ward && !p.wardUsed,
         // 新種族與新職業的狀態：舉盾中、鐘聲計數、潮息／藏果／春芽是否可用
         guard: p.job === 9 && p.state === 'attack' && p.atkT / JOB[9].scale >= JOB[9].guardFrom && p.atkT / JOB[9].scale <= JOB[9].guardTo, guarded: !!p.guarded && p.state === 'attack',

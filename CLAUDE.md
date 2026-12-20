@@ -36,4 +36,4 @@
 
 ## 種族大招與詠唱
 
-每族一招大招（`sim.js` 的 `ULTS`，規格見 docs/ember-travelers.md 的「種族大招」）：手機上下搖晃或按住詠唱鍵 2.5 秒後施放，被打中就中斷，冷卻依強度而定且全部在 30 秒內——這是使用者指定的。閃身冷卻不能被任何卡片、裝備或被動縮短，原本縮短閃身冷卻的（凝神、流雲、風神之羽、踏雪）一律改成縮短大招冷卻——也是使用者指定的。輸入欄位是 `c`，前後端與手把（pad.js、pair-pad.js、server/ember-pad.js、server/ember.js）一起更新。大招目前只有暫用特效，沒有音效與專屬動作。更新時一起部署 server/ember-pad.js、server/ember.js 和網頁。
+每族一招大招（`sim.js` 的 `ULTS`，規格見 docs/ember-travelers.md 的「種族大招」）：手機上下搖晃或按住詠唱鍵到詠唱時間後施放，被打中就中斷，詠唱時間（1.5–3 秒）與冷卻（30 秒內）都依強度而定——這是使用者指定的。閃身冷卻不能被任何卡片、裝備或被動縮短，原本縮短閃身冷卻的（凝神、流雲、風神之羽、踏雪）一律改成縮短大招冷卻——也是使用者指定的。輸入欄位是 `c`，前後端與手把（pad.js、pair-pad.js、server/ember-pad.js、server/ember.js）一起更新。大招目前只有暫用特效，沒有音效與專屬動作。更新時一起部署 server/ember-pad.js、server/ember.js 和網頁。

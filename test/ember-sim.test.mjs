@@ -1389,7 +1389,9 @@ test('煉金師調藥：隊上有站著的煉金師時木箱陶瓶更常掉補�
 });
 
 test('種族大招：詠唱滿才施放；放開就停、被打中斷並鎖 3 秒、閃身可取消；冷卻依強度並可用凝神縮短', async () => {
-  const { ULTS, CHANT_TIME, CHANT_BREAK } = await import('../public/ember/play/sim.js');
+  const { ULTS, CHANT_BREAK } = await import('../public/ember/play/sim.js'); const CHANT_TIME = ULTS[2].chant;
+  for (const u of ULTS) assert.ok(u.chant >= 1.5 && u.chant <= 3);
+  { const by = [...ULTS].sort((a, b) => a.cd - b.cd); for (let i = 1; i < by.length; i++) assert.ok(by[i].chant >= by[i - 1].chant, '冷卻越長的招詠唱越久'); }
   assert.equal(ULTS.length, RACES.length); for (const u of ULTS) assert.ok(u.name && u.desc && u.cd >= 10 && u.cd <= 30, '冷卻都在 30 秒內');
   const chant = (sim, p, sec) => run(sim, sec, () => { p.input.c = true; });
   { // 詠唱中不能移動、不能出手；時間到才施放，之後進入冷卻
@@ -1397,6 +1399,7 @@ test('種族大招：詠唱滿才施放；放開就停、被打中斷並鎖 3 �
     p.input.c = true; p.input.mx = 1; sim.tick(); assert.equal(p.state, 'chant'); press(p, 'a');
     chant(sim, p, CHANT_TIME - 0.2); assert.equal(p.state, 'chant'); near(p.x, 0, 1e-9, '詠唱中不移動'); assert.equal(e.hp, e.maxHp, '還沒施放');
     assert.ok(sim.snapshot().players[0].chant > 0.8);
+    { const s4 = sandbox({ race: 6 }); const q = P(s4); chant(s4, q, 2.8); assert.equal(q.state, 'chant', '山狸族要詠唱 3 秒'); chant(s4, q, 0.3); assert.ok(s4.snapshot().players[0].ultCd > 20); }
     chant(sim, p, 0.3); assert.ok(e.hp < e.maxHp, '施放後命中'); assert.notEqual(p.state, 'chant');
     near(sim.snapshot().players[0].ultCd, ULTS[2].cd, 0.3, '進入冷卻'); assert.equal(sim.snapshot().players[0].ultMax, ULTS[2].cd);
     const hp = e.hp; chant(sim, p, CHANT_TIME + 0.5); assert.equal(e.hp, hp, '冷卻中不能再詠唱');
@@ -1404,8 +1407,8 @@ test('種族大招：詠唱滿才施放；放開就停、被打中斷並鎖 3 �
   }
   { // 放開就停，進度歸零，不進冷卻
     const sim = sandbox({ race: 2 }); const p = P(sim); const e = foe(sim, 'charger', 0, 2);
-    chant(sim, p, 2); p.input.c = false; sim.tick(); assert.equal(p.state, 'idle'); assert.equal(sim.snapshot().players[0].ultCd, 0);
-    chant(sim, p, 2); assert.equal(e.hp, e.maxHp, '要從頭詠唱');
+    chant(sim, p, 1.2); p.input.c = false; sim.tick(); assert.equal(p.state, 'idle'); assert.equal(sim.snapshot().players[0].ultCd, 0);
+    chant(sim, p, 1.2); assert.equal(e.hp, e.maxHp, '要從頭詠唱');
   }
   { // 被打中：中斷並鎖一會；被護盾全吸收的攻擊也算；閃過不算
     const sim = sandbox({ race: 2 }); const p = P(sim); put(p, 0, 0, 0);
