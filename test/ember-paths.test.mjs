@@ -277,7 +277,7 @@ for (const manualPicks of [true, false]) {
   const enemy = foe(p.x, p.z - 0.6)
   for (let i = 0; i < 3; i++) sim.comboResult(p, true)
   assert.equal(p.dodgeCd, 1) // 流雲不再縮短閃身冷卻
-  assert.equal(p.ultReady, -1.5) // 每次有效出招大招冷卻 -0.5 秒
+  assert.equal(p.ultReady, -0.75) // 每次有效出招大招冷卻 -0.25 秒
   assert.equal(p.haste, 2)
   assert.equal(enemy.hp, 974)
 }

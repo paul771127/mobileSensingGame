@@ -34,26 +34,26 @@ export const DASH_TRAITS = [
   ['花徑','附近隊友與自己加速 3 秒',0xff92cc],
 ]
 // 種族大招：按住詠唱鍵（手機上下搖晃）詠唱 CHANT_TIME 秒後施放；詠唱中不能移動與出手，被打中就中斷。
-// cd 依強度而定；傷害隨境數提高（ULT_TIER）。名稱與數值是程式端暫定的。
+// cd 依強度而定，全部在 30 秒內（使用者指定）；傷害隨境數提高（ULT_TIER）。名稱與數值是程式端暫定的。
 export const CHANT_TIME = 2.5
 export const CHANT_BREAK = 3 // 被打斷後要等幾秒才能再詠唱
 export const ULT_TIER = 0.35
 export const ULTS = [
-  { name: '破陣號令', desc: '全隊 8 秒內傷害 +30%，並獲得 20 點護盾', cd: 60, color: 0xffcf59, r: 4 },
-  { name: '萬葉追獵', desc: '標記場上所有敵人 8 秒（全隊對它增傷 25%），各受 45 傷害', cd: 55, color: 0x70ff94, r: 6 },
-  { name: '九尾狐焰', desc: '身邊 5 公尺爆出 130 傷害並擊退', cd: 50, color: 0xff672a, r: 5 },
-  { name: '龍息焚野', desc: '身邊 4 公尺 60 傷害，留下 6 秒大火場', cd: 60, color: 0xff4537, r: 4 },
-  { name: '霜天凍地', desc: '凍住場上所有雜兵 4 秒，所有敵人受 30 傷害', cd: 70, color: 0xb4e8ff, r: 7 },
-  { name: '怒潮漩渦', desc: '7 公尺內雜兵被捲到身邊並受 70 傷害，全隊獲得 15 點護盾', cd: 55, color: 0x39dfff, r: 7 },
-  { name: '磐石守護', desc: '全隊獲得體力上限 40% 的護盾，倒地的旅人立刻起身', cd: 90, color: 0xffaa5c, r: 5 },
-  { name: '百花春祭', desc: '身邊開出 3 個補血品，全隊加速 6 秒', cd: 75, color: 0xff92cc, r: 4 },
+  { name: '破陣號令', desc: '全隊 8 秒內傷害 +30%，並獲得 20 點護盾', cd: 20, color: 0xffcf59, r: 4 },
+  { name: '萬葉追獵', desc: '標記場上所有敵人 8 秒（全隊對它增傷 25%），各受 45 傷害', cd: 18, color: 0x70ff94, r: 6 },
+  { name: '九尾狐焰', desc: '身邊 5 公尺爆出 130 傷害並擊退', cd: 16, color: 0xff672a, r: 5 },
+  { name: '龍息焚野', desc: '身邊 4 公尺 60 傷害，留下 6 秒大火場', cd: 20, color: 0xff4537, r: 4 },
+  { name: '霜天凍地', desc: '凍住場上所有雜兵 4 秒，所有敵人受 30 傷害', cd: 24, color: 0xb4e8ff, r: 7 },
+  { name: '怒潮漩渦', desc: '7 公尺內雜兵被捲到身邊並受 70 傷害，全隊獲得 15 點護盾', cd: 18, color: 0x39dfff, r: 7 },
+  { name: '磐石守護', desc: '全隊獲得體力上限 40% 的護盾，倒地的旅人立刻起身', cd: 30, color: 0xffaa5c, r: 5 },
+  { name: '百花春祭', desc: '身邊開出 3 個補血品，全隊加速 6 秒', cd: 26, color: 0xff92cc, r: 4 },
 ]
 export const RACE_PASSIVES = [
   '連擊護身：連續第三次命中獲得護盾',
   '靜心追擊：完美閃避後，下一擊自動追蹤並加重',
   '狐步：閃避後短暫加速',
   '龍鱗：每小關首次受到重擊時減傷並獲得護盾',
-  '踏雪：完美閃避後，大招冷卻縮短 2 秒',
+  '踏雪：完美閃避後，大招冷卻縮短 1 秒',
   '潮息：一陣子沒受傷後，下一次命中讓自己與身旁的旅人獲得護盾',
   '藏果：每小關首次體力見底時獲得護盾',
   '春芽：每小關首次命中在敵人腳下留花，走近的旅人獲得護盾',
@@ -617,7 +617,7 @@ const TECH_UP = [
 ]
 const RACE_UP = [
   '連擊護身的護盾量 +4', '靜心追擊的傷害倍率 +0.35', '狐步的加速時間 +0.8 秒', '龍鱗的護盾 +15',
-  '踏雪縮短的大招冷卻再 +0.5 秒', '潮息的護盾量 +1', '藏果的護盾量 +3%', '春芽的護盾 +3',
+  '踏雪縮短的大招冷卻再 +0.25 秒', '潮息的護盾量 +1', '藏果的護盾量 +3%', '春芽的護盾 +3',
 ]
 export const LEVEL_HEAL = 0.2 // 升級時回復的體力，占體力上限的比例
 export const PICK_TIME = 15 // 選強化的時限，逾時自動選游標所在的那一項
@@ -1521,7 +1521,7 @@ export class EmberSim {
     if (!landed) { p.combo = 0; return }
     p.combo++
     if (p.build.gifts.includes('haste') && p.combo % 2 === 0) p.haste = 2
-    if (p.build.gifts.includes('evade')) p.ultReady = (p.ultReady || 0) - .5
+    if (p.build.gifts.includes('evade')) p.ultReady = (p.ultReady || 0) - .25
     if (p.build.mastery === 'rhythm' && p.combo % 3 === 0) this.pulse(p,2.5,26)
     if (p.race === 0 && p.combo % 3 === 0 && p.state !== 'down') { // 人族：連續第三次命中獲得護盾
       barrier(p,6 + 4 * p.up.race)
@@ -1620,7 +1620,7 @@ export class EmberSim {
         if (p.build.mastery === 'riposte') this.pulse(p,3,42)
         if (p.build.gifts.includes('mend')) barrier(p,round(.1*p.maxHp))
         if (p.race === 1) p.homing = true // 森精靈：下一擊追蹤目標
-        if (p.race === 4) p.ultReady = (p.ultReady || 0) - (2 + 0.5 * p.up.race) // 雪兔族：大招冷卻縮短，每次閃身只算一次
+        if (p.race === 4) p.ultReady = (p.ultReady || 0) - (1 + 0.25 * p.up.race) // 雪兔族：大招冷卻縮短，每次閃身只算一次
         if(road.has(p,'clock'))this.slowUntil=this.time+1.5
         this.emit({ k: 'perfect', id: p.id, x: r3(p.x), z: r3(p.z) })
       }

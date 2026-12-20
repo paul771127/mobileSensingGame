@@ -973,9 +973,9 @@ test('輪刃使：去程與回程各 13，回程再中同一敵人 +5；輪刃�
 });
 
 test('新種族被動：踏雪、潮息、藏果、春芽', () => {
-  // 雪兔族：完美閃避縮短大招冷卻 2 秒，每次閃身只算一次；閃身冷卻不變
+  // 雪兔族：完美閃避縮短大招冷卻 1 秒，每次閃身只算一次；閃身冷卻不變
   const cdAfter = (race, up = 0, hits = 1) => { const sim = sandbox({ race }); const p = P(sim); p.up.race = up; p.ultReady = 50; put(p, 0, 2, 0); press(p, 'd'); run(sim, 0.1); const cd = p.dodgeCd; for (let i = 0; i < hits; i++) sim.hurtPlayer(p, 10, 0, 4); assert.equal(p.dodgeCd, cd); return 50 - p.ultReady; };
-  near(cdAfter(4), 2, 1e-6, '踏雪'); near(cdAfter(4, 0, 3), 2, 1e-6, '同一次閃身不重複'); near(cdAfter(4, 2), 3, 1e-6, '每級再減 0.5'); assert.equal(cdAfter(0), 0);
+  near(cdAfter(4), 1, 1e-6, '踏雪'); near(cdAfter(4, 0, 3), 1, 1e-6, '同一次閃身不重複'); near(cdAfter(4, 2), 1.5, 1e-6, '每級再減 0.25'); assert.equal(cdAfter(0), 0);
   // 潮鰓族
   let sim = sandbox({ race: 5, players: 2 }), p = P(sim), q = P(sim, 1); put(p, 0, 2, 0); put(q, 2, 2, 0); p.hp = 50; q.hp = 40;
   let e = foe(sim, 'guard', 0, 3.2, big);
@@ -1390,7 +1390,7 @@ test('煉金師調藥：隊上有站著的煉金師時木箱陶瓶更常掉補�
 
 test('種族大招：詠唱滿才施放；放開就停、被打中斷並鎖 3 秒、閃身可取消；冷卻依強度並可用凝神縮短', async () => {
   const { ULTS, CHANT_TIME, CHANT_BREAK } = await import('../public/ember/play/sim.js');
-  assert.equal(ULTS.length, RACES.length); for (const u of ULTS) assert.ok(u.name && u.desc && u.cd >= 30);
+  assert.equal(ULTS.length, RACES.length); for (const u of ULTS) assert.ok(u.name && u.desc && u.cd >= 10 && u.cd <= 30, '冷卻都在 30 秒內');
   const chant = (sim, p, sec) => run(sim, sec, () => { p.input.c = true; });
   { // 詠唱中不能移動、不能出手；時間到才施放，之後進入冷卻
     const sim = sandbox({ race: 2 }); const p = P(sim); put(p, 0, 0, 0); const e = foe(sim, 'charger', 0, 2);
