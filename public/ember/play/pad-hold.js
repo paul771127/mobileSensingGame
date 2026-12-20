@@ -31,5 +31,28 @@ export function stageBox(vw, vh, hold, screenAngle = 0) {
     side = rel === 90 || rel === 270
   return { rel, w: side ? vh : vw, h: side ? vw : vh }
 }
+// 上下搖晃偵測（詠唱大招）。餵入沿重力方向的線性加速度（m/s²）與時間（毫秒）：
+// 一上一下交替超過門檻、連續 need 次且間隔不超過 gap 才算在搖；停下 gap 毫秒後結束。
+// 傾斜移動幾乎沒有線性加速度，不會誤觸。
+export function shaker({ peak = 4, gap = 450, need = 3 } = {}) {
+  let last = -Infinity,
+    count = 0,
+    sign = 0
+  return (a, t) => {
+    if (t - last > gap) count = sign = 0
+    if (Math.abs(a) >= peak && Math.sign(a) !== sign) {
+      count++
+      last = t
+      sign = Math.sign(a)
+    }
+    return count >= need
+  }
+}
+// 重力方向用低通估計，回傳加速度扣掉重力後沿重力方向的分量。
+export function vertical(prev, g, keep = 0.96) {
+  const grav = prev ? prev.map((v, i) => v * keep + g[i] * (1 - keep)) : [...g],
+    n = Math.hypot(...grav) || 1
+  return { grav, a: g.reduce((s, v, i) => s + (v - grav[i]) * grav[i], 0) / n }
+}
 // 螢幕上的拖曳位移轉成內容座標。
 export const toStage = (dx, dy, rel) => turn(dx, dy, rel)

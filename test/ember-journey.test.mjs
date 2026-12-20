@@ -151,10 +151,12 @@ for (const event of road.encounters)
   }
   p.bag.items = ['feather']
   p.job = 0
+  { const withFeather = s.ultCd(p); p.bag.items = []; assert.ok(Math.abs(withFeather - 0.65 * s.ultCd(p)) < 1e-9); p.bag.items = ['feather'] }
   for (let i = 1; i <= 3; i++) {
     p.input.d++
     s.updatePlayer(p, TICK)
-    assert.equal(p.dodgeCd > 0, i === 3)
+    assert.equal(p.dodgeCd, 0.85) // 風神之羽不再縮短閃身冷卻，改為縮短大招冷卻
+    p.dodgeCd = 0
     p.state = 'idle'
   }
 }

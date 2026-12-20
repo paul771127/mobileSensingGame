@@ -16,7 +16,7 @@ import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
 // 《燼之旅》遊玩入口：渲染、輸入、介面與連線。玩法規則全在 sim.js，這裡只把狀態畫出來。
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
-import { PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, DASH_TRAITS, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
+import { PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, DASH_TRAITS, ULTS, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
 import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, claimStage, priceOf, unlockJob, carry } from './meta.js'
 import {impact} from './realm-fx.js'
 import {atlas,realmCourt} from './realms.js'
@@ -194,10 +194,10 @@ function saveProfile() { try { localStorage.setItem('ember-profile', JSON.string
 const held = new Set()
 const press = [{ a: 0, d: 0 }, { a: 0, d: 0 }, { a: 0, d: 0 }, { a: 0, d: 0 }] // 各本機座位的累計按下次數
 const KEYMAP = {
-  solo: [{ up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], atk: ['KeyJ', 'KeyZ', 'Mouse0'], dodge: ['KeyK', 'KeyX', 'Space', 'ShiftLeft', 'ShiftRight'] }],
+  solo: [{ up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], atk: ['KeyJ', 'KeyZ', 'Mouse0'], dodge: ['KeyK', 'KeyX', 'Space', 'ShiftLeft', 'ShiftRight'], ult: ['KeyL', 'KeyC'] }],
   duo: [
-    { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], atk: ['KeyJ', 'KeyF'], dodge: ['KeyK', 'KeyG', 'Space'] },
-    { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], atk: ['Period', 'Numpad1', 'Numpad0'], dodge: ['Slash', 'Numpad2', 'NumpadDecimal'] },
+    { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], atk: ['KeyJ', 'KeyF'], dodge: ['KeyK', 'KeyG', 'Space'], ult: ['KeyL', 'KeyH'] },
+    { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], atk: ['Period', 'Numpad1', 'Numpad0'], dodge: ['Slash', 'Numpad2', 'NumpadDecimal'], ult: ['Comma', 'Numpad3'] },
   ],
 }
 let mode = null // solo | duo | net
@@ -224,7 +224,7 @@ renderer.domElement.addEventListener('mousedown', (e) => { if (e.button === 0) k
 addEventListener('mouseup', (e) => { if (e.button === 0) held.delete('Mouse0') })
 addEventListener('contextmenu', (e) => e.preventDefault())
 // 觸控：虛擬搖桿與兩顆按鈕，對應一號座位
-const touch = { x: 0, z: 0, atk: false }
+const touch = { x: 0, z: 0, atk: false, ult: false }
 if (matchMedia('(pointer:coarse)').matches) $('touch').classList.add('on')
 {
   const stick = $('stick'), knob = stick.firstElementChild
@@ -241,6 +241,8 @@ if (matchMedia('(pointer:coarse)').matches) $('touch').classList.add('on')
   $('tAtk').addEventListener('pointerdown', () => { press[0].a++; touch.atk = true })
   $('tAtk').addEventListener('pointerup', () => { touch.atk = false })
   $('tDodge').addEventListener('pointerdown', () => { press[0].d++ })
+  $('tUlt').addEventListener('pointerdown', (e) => { $('tUlt').setPointerCapture(e.pointerId); touch.ult = true })
+  $('tUlt').addEventListener('lostpointercapture', () => { touch.ult = false })
 }
 const padPrev = new Map()
 function readPads() {
@@ -251,9 +253,9 @@ function readPads() {
     let mx = g.axes[0] || 0, mz = g.axes[1] || 0
     if (hypot(mx, mz) < 0.35) mx = mz = 0
     if (b(14)) mx = -1; if (b(15)) mx = 1; if (b(12)) mz = -1; if (b(13)) mz = 1
-    const atk = b(0) || b(2), dodge = b(1) || b(5) || b(7)
+    const atk = b(0) || b(2), dodge = b(1) || b(5) || b(7), ult = b(3) || b(4) // Y 或 LB 按住詠唱
     const prev = padPrev.get(g.index) || {}
-    out.push({ index: g.index, mx, mz, atk, atkDown: atk && !prev.atk, dodgeDown: dodge && !prev.dodge })
+    out.push({ index: g.index, mx, mz, atk, ult, atkDown: atk && !prev.atk, dodgeDown: dodge && !prev.dodge })
     if (b(9) && !prev.start) togglePause()
     padPrev.set(g.index, { atk, dodge, start: b(9) })
   }
@@ -267,11 +269,12 @@ function localInputs(seats, pads) {
   const maps = keymap(), out = []
   for (let i = 0; i < seats; i++) {
     const k = maps[i]
-    let mx = 0, mz = 0, ah = false
+    let mx = 0, mz = 0, ah = false, c = false
     if (k) {
       const on = (list) => list.some((c) => held.has(c))
-      mx = (on(k.right) ? 1 : 0) - (on(k.left) ? 1 : 0); mz = (on(k.down) ? 1 : 0) - (on(k.up) ? 1 : 0); ah = on(k.atk)
+      mx = (on(k.right) ? 1 : 0) - (on(k.left) ? 1 : 0); mz = (on(k.down) ? 1 : 0) - (on(k.up) ? 1 : 0); ah = on(k.atk); c = on(k.ult)
     }
+    if (i === 0 && touch.ult) c = true
     if (i === 0 && (touch.x || touch.z || touch.atk)) { mx = mx || touch.x; mz = mz || touch.z; ah = ah || touch.atk }
     // 單人與連線：第一支手把併入一號；同機合作：手把依序當第三、四位
     const pad = mode === 'duo' ? pads[i - 2] : i === 0 ? pads[0] : null
@@ -279,12 +282,12 @@ function localInputs(seats, pads) {
       if (pad.mx || pad.mz) { mx = pad.mx; mz = pad.mz }
       if (pad.atkDown) press[i].a++
       if (pad.dodgeDown) press[i].d++
-      ah = ah || pad.atk
+      ah = ah || pad.atk; c = c || pad.ult
     }
     const remote=phone.input(i)
     const tilt=!!remote&&!mx&&!mz
     if(tilt){mx=remote.x||0;mz=remote.z||0}
-    out.push({ mx, mz, a: press[i].a, d: press[i].d, ah:ah||!!remote?.hold, tilt,zero:remote?.zero })
+    out.push({ mx, mz, a: press[i].a, d: press[i].d, ah:ah||!!remote?.hold, c:c||!!remote?.chant, tilt,zero:remote?.zero })
   }
   return out
 }
@@ -531,6 +534,16 @@ function onState() {
       puff(e.x,e.z,color,12,.35)
       floatText(e.x,1.6,e.z,name,css(color),1.1)
     }
+    else if (e.k === 'ult') { // 種族大招：暫用地面圈、粒子與飄字，正式演出待 Codex
+      const U = ULTS[e.race]
+      shock(e.x,e.z,e.r,U.color); shock(e.x,e.z,e.r*.6,0xffffff); shock(e.x,e.z,e.r*.3,U.color)
+      puff(e.x,e.z,U.color,26,.5); shake=max(shake,.22)
+      floatText(e.x,2.5,e.z,U.name,css(U.color),1.6)
+    }
+    else if (e.k === 'chant') {
+      if (e.what === 'start') { shock(e.x,e.z,1.1,ULTS[e.race].color); floatText(e.x,2.2,e.z,'詠唱 '+ULTS[e.race].name,css(ULTS[e.race].color),1) }
+      else if (e.what === 'break') { spark(e.x,1,e.z,1); floatText(e.x,2.2,e.z,'詠唱中斷','#ff8a7a',1.1) }
+    }
     else if (e.k === 'perfect'){shock(e.x,e.z,1.04,0x7ce6ff);floatText(e.x,2.1,e.z,'完美閃避','#7ce6ff',1.1)}
     else if(e.k==='buff'&&e.x!=null) {const [text,hex,color]=BUFF_TEXT[e.what]||BUFF_TEXT.shield;shock(e.x,e.z,.85,hex);floatText(e.x, 2.1, e.z, text, color, 1.05)}
     // 新職業：位置與範圍都來自模擬事件
@@ -653,15 +666,15 @@ function updateHud(now) {
       <h3><span>${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
       ${buildNames(p).length ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
       <div class="gearLine">◆ ${p.bag.gold}　${p.bag.items.map(id=>relics[id][0]).join(' · ')}</div>
-      <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}<br>衝刺・${DASH_TRAITS[p.race]?.slice(0,2).join('　') || ''}</p>
+      <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}<br>衝刺・${DASH_TRAITS[p.race]?.slice(0,2).join('　') || ''}<br>大招・${ULTS[p.race] ? ULTS[p.race].name+'　'+ULTS[p.race].desc+'（冷卻 '+ULTS[p.race].cd+' 秒）' : ''}</p>
       <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div>
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : i === 3 ? 'elite' : ''}"></i>`).join('')
     document.title = `燼之旅　｜　${state.realm}`
     $('stage').innerHTML = `<b>${state.realm}</b>${stageLabel(state, state.stages)}　${esc(state.stageName)}${state.difficulty ? `　難度 ${state.difficulty}` : ''}<span id="pips">${pips}</span><small id="wave"></small>`
     $('help').innerHTML = mode === 'duo'
-      ? '一號 <kbd>WASD</kbd> 移動 <kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身<br>二號 方向鍵 移動 <kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身<br>倒地的同伴：靠近 2.5 秒可扶起'
-      : `<kbd>WASD</kbd>／方向鍵 移動　<kbd>J</kbd> 攻擊　<kbd>K</kbd>／<kbd>空白</kbd> 閃身${mode === 'net' ? '<br>倒地的同伴：靠近 2.5 秒可扶起' : ''}`
+      ? '一號 <kbd>WASD</kbd> 移動 <kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身 <kbd>L</kbd> 按住詠唱<br>二號 方向鍵 移動 <kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身 <kbd>,</kbd> 按住詠唱<br>倒地的同伴：靠近 2.5 秒可扶起'
+      : `<kbd>WASD</kbd>／方向鍵 移動　<kbd>J</kbd> 攻擊　<kbd>K</kbd>／<kbd>空白</kbd> 閃身　<kbd>L</kbd> 按住詠唱大招${mode === 'net' ? '<br>倒地的同伴：靠近 2.5 秒可扶起' : ''}`
   }
   const w = $('wave')
   if (w) w.textContent = state.phase === 'fight' && !state.boss ? state.objective+' '+(state.route==='siege'?'':`第 ${state.wave + 1}／${state.waves} 波　剩餘 ${state.enemies.length}`) : ''
@@ -680,6 +693,9 @@ function updateHud(now) {
     const ups = UP_ORDER.filter((k) => p.up[k]).map((k) => `${k === 'tech' ? TECHNIQUES[p.job] : k === 'race' ? RACES[p.race] : UPGRADES[k].name}×${p.up[k]}`).join('　')
     const upEl = c.querySelector('.ups'); if (upEl.textContent !== ups) upEl.textContent = ups
     const tags = []
+    if (p.race >= 0) tags.push(p.chant ? `詠唱 ${ULTS[p.race].name} ${Math.round(p.chant*100)}%` : '大招・'+ULTS[p.race].name + (p.ultCd ? ' '+Math.ceil(p.ultCd)+'秒' : ' 就緒'))
+    if (p.rally) tags.push('號令 傷害 +30%')
+    if (p.chant) { const v = heroes.get(p.id); if (v && ((v.chantFx = (v.chantFx || 0) + 1) % 14 === 0)) { shock(p.x,p.z,.5+p.chant*1.1,ULTS[p.race].color); puff(p.x,p.z,ULTS[p.race].color,4,.3+p.chant) } }
     if (p.race >= 0) tags.push(DASH_TRAITS[p.race][0] + (p.dashCd ? ' '+Math.ceil(p.dashCd)+'秒' : '就緒'))
     if (p.valor) tags.push('下一擊 +45%')
     if (p.state === 'down') tags.push(p.revive > 0 ? `扶起中 ${Math.round(p.revive * 100)}%` : '倒地——等待同伴扶起')
@@ -688,7 +704,7 @@ function updateHud(now) {
     if (p.ward) tags.push('還魂符')
     if (p.haste) tags.push('移動加速')
     if (p.homing) tags.push('追擊就緒')
-    if (p.pend > 0 && state.phase !== 'levelup') tags.push('過關或重試可強化')
+    if (p.pend > 0 && state.phase !== 'levelup') tags.push('過關可強化')
     if (p.shield > 0) tags.push(`護盾 ${p.shield}`)
     if (p.build?.mastery === 'rhythm' && p.combo % 3 === 2) tags.push('下一擊震波')
     if(p.nextPath!=null)tags.unshift('下招 '+PATHS[p.job][p.nextPath][0]+(refined(p.build,p.nextPath)?'✦':''))

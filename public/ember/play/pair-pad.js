@@ -1,5 +1,6 @@
 import { relics, terms } from './journey.js'
 import { buildNames } from './paths.js'
+import { ULTS } from './sim.js'
 const el = (id) => document.getElementById(id)
 function card(o, idx) {
   const c = o.choice
@@ -43,7 +44,7 @@ export function pairPad(press, choose, retry, pause) {
     s.at = -Infinity
     s.signature = null
     s.view = null
-    s.hold = false
+    s.hold = s.chant = false
     draw()
   }
   function open() {
@@ -102,7 +103,7 @@ export function pairPad(press, choose, retry, pause) {
       }
       if (m.type === 'pad_input') {
         const v = s.view
-        Object.assign(s, { x: m.x, z: m.z, hold: m.hold, at: performance.now() })
+        Object.assign(s, { x: m.x, z: m.z, hold: m.hold, chant: m.c, at: performance.now() })
         if (!v || v.phase === 'levelup') return
         if (m.a) {
           if (['defeat', 'victory'].includes(v.phase)) retry()
@@ -142,13 +143,15 @@ export function pairPad(press, choose, retry, pause) {
         const p = state?.players.find((q) => q.id === id)
         const phase = p ? state.phase : 'menu',
           pick = phase === 'levelup' ? p.pick : null
-        const key = [id, phase, state?.journeyId, state?.pauseVersion, pick && p.pickId].join('/')
+        const ultReady = !!p && p.race >= 0 && !p.ultCd
+        const key = [id, phase, state?.journeyId, state?.pauseVersion, pick && p.pickId, ultReady].join('/')
         if (s.signature === key) return
         s.signature = key
         const view = (s.view = { type: 'pad_view', token: ++s.serial, id, phase, seat: index + 1 })
         view.canPause = ['intro','fight','clear','levelup'].includes(phase)
         view.paused = view.canPause && state.paused
         view.version = state?.pauseVersion
+        if (p && p.race >= 0 && ['intro', 'fight', 'clear'].includes(phase)) Object.assign(view, { ult: ULTS[p.race].name, ultReady })
         if (pick && !view.paused) {
           Object.assign(view, {
             pickId: p.pickId,

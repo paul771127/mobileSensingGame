@@ -1,4 +1,4 @@
-import { HOLD_NAME, cleanHold, nextHold, gravity, toHold, settleHold, stageBox, toStage } from './pad-hold.js'
+import { HOLD_NAME, cleanHold, nextHold, gravity, toHold, settleHold, stageBox, toStage, shaker, vertical } from './pad-hold.js'
 const el = (id) => document.getElementById(id)
 const key = location.hash.slice(1)
 let ws,
@@ -61,11 +61,27 @@ function move(dx, dz) {
   z = dz * gain
   el('dot').firstElementChild.style.transform = 'translate(' + x * 7 + 'px,' + z * 7 + 'px)'
 }
+// 詠唱大招：上下搖晃手機（或按住「詠唱」鈕）。搖晃時傾斜讀數不可靠，送出的移動歸零。
+const shake = shaker()
+let grav = null,
+  shaking = false,
+  chantKey = false
+const chanting = () => (shaking = shaking && shake(0, performance.now())) || chantKey
 function send(a = false, d = false) {
-  if (!document.hidden && !el('battle').hidden) write({ type: 'pad_input', x, z, a, d, hold })
+  const c = chanting()
+  el('chant').classList.toggle('on', c)
+  if (!document.hidden && !el('battle').hidden) write({ type: 'pad_input', x: c ? 0 : x, z: c ? 0 : z, a, d, hold, c })
 }
+window.addEventListener('devicemotion', (e) => {
+  const g = e.accelerationIncludingGravity
+  if (document.hidden || !g || !Number.isFinite(g.x)) return
+  const v = vertical(grav, [g.x, g.y, g.z])
+  grav = v.grav
+  shaking = shake(v.a, performance.now())
+})
 function neutral() {
   hold = false
+  chantKey = false
   drag = null
   move(0, 0)
   write({ type: 'pad_input', x, z, hold: false })
@@ -79,6 +95,7 @@ function show(m) {
   el('battle').hidden = picking || !!m.paused
   el('pick').hidden = !picking || !!m.paused
   el('seat').textContent = '旅人 ' + m.seat
+  el('ult').textContent = m.ult ? (m.ultReady ? '◆ ' + m.ult + ' 就緒 · 上下搖晃手機詠唱' : m.ult + ' 冷卻中') : ''
   const over = { defeat: '全隊倒下 · 稍候按攻擊開新旅途', victory: '通關 · 稍候按攻擊再走一趟' }[m.phase]
   if (over || el('hint').dataset.over) el('hint').textContent = over || (enabled ? '傾斜移動，長按連攻' : '按校正啟用傾斜操控')
   el('hint').dataset.over = over ? 1 : ''
@@ -152,6 +169,19 @@ el('attack').onlostpointercapture = () => {
   send()
 }
 el('dodge').onpointerdown = () => send(false, true)
+el('chant').onpointerdown = (e) => {
+  chantKey = true
+  send()
+  e.currentTarget.setPointerCapture(e.pointerId)
+}
+el('chant').onpointerup = el('chant').onpointercancel = () => {
+  chantKey = false
+  send()
+}
+el('chant').onlostpointercapture = () => {
+  chantKey = false
+  send()
+}
 document.addEventListener('visibilitychange', neutral)
 window.addEventListener('blur', neutral)
 const hint = (t) => (el('hint').textContent = t)
@@ -181,6 +211,8 @@ el('zero').onclick = async () => {
       (await DeviceOrientationEvent.requestPermission()) !== 'granted'
     )
       throw Error()
+    // iPhone 的搖晃感測要另外授權；拒絕時仍可按住「詠唱」鈕
+    if (!enabled) await window.DeviceMotionEvent?.requestPermission?.().catch(() => {})
     enabled = true
     calibrate()
   } catch {

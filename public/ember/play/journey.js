@@ -2,7 +2,7 @@
 import { learned, refined, PATHS, specialPool, applyChoice } from './paths.js'
 export const relics = {
   heart: ['狂戰之心', '傷害 +80%，受到傷害 +50%'],
-  feather: ['風神之羽', '可連閃三次，第三閃後冷卻加倍'],
+  feather: ['風神之羽', '種族大招冷卻縮短 35%'],
   ghost: ['幽靈披風', '閃身落點震出 24 基礎傷害，所有傷害 −15%'],
   furnace: ['熔岩核心', '每次閃身留下 3 秒火場，承受傷害 +20%'],
   dice: ['命運骰子', '每次傷害在 50% 至 200% 間浮動'],

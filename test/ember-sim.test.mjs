@@ -398,7 +398,7 @@ test('升級選擇：過關後有待選的人各自三選一，其他人等待�
   assert.equal(s3.afterPick,'fork'); assert.equal(s3.stage,1); assert.equal(P(s3).pick.kind,'road');
 });
 
-test('強化效果：利刃、厚實、疾步、輕身、會心、餘燼回流、招式與種族強化；升滿後不再出現', () => {
+test('強化效果：利刃、厚實、疾步、凝神、會心、餘燼回流、招式與種族強化；升滿後不再出現', () => {
   const dmgOf = (up, job = 0) => { const sim = sandbox({ job }); const p = P(sim); Object.assign(p.up, up); const e = foe(sim, 'guard', 0, 3); sim.hurtEnemy(e, 20, p, {}); return e.maxHp - e.hp; };
   assert.equal(dmgOf({}), 20); assert.equal(dmgOf({ atk: 2 }), 26);
   { // 會心：機率約 36%，傷害 1.8 倍
@@ -415,8 +415,8 @@ test('強化效果：利刃、厚實、疾步、輕身、會心、餘燼回流�
     const speed = (n) => { const sim = sandbox(); const p = P(sim); p.up.spd = n; put(p, -1, 3.6); sim.setInput('p0', { mx: 1, mz: 0, a: 0, d: 0 }); run(sim, 0.5); const x = p.x; run(sim, 0.5); return (p.x - x) / 0.5; };
     near(speed(2) / speed(0), 1.14, 0.01, '疾步兩級');
   }
-  { // 輕身
-    const sim = sandbox(); const p = P(sim); p.up.cd = 2; press(p, 'd'); sim.tick(); near(p.dodgeCd, 0.85 * 0.85 * 0.85, 0.02, '閃身冷卻');
+  { // 凝神：縮短大招冷卻；閃身冷卻不會縮短
+    const sim = sandbox(); const p = P(sim); const base = sim.ultCd(p); p.up.cd = 2; near(sim.ultCd(p), base * 0.85 * 0.85, 1e-9, '大招冷卻'); press(p, 'd'); sim.tick(); near(p.dodgeCd, 0.85, 0.02, '閃身冷卻不變');
   }
   { // 餘燼回流
     const sim = sandbox(); const p = P(sim); p.up.leech = 2; p.hp = 40; const e = foe(sim, 'imp', 0, 3); sim.hurtEnemy(e, 99, p, {}); assert.equal(p.hp, 40); assert.equal(p.shield,6);
@@ -973,9 +973,9 @@ test('輪刃使：去程與回程各 13，回程再中同一敵人 +5；輪刃�
 });
 
 test('新種族被動：踏雪、潮息、藏果、春芽', () => {
-  // 雪兔族：完美閃避縮短這次閃身的冷卻 0.35 秒，每次閃身只算一次
-  const cdAfter = (race, up = 0, hits = 1) => { const sim = sandbox({ race }); const p = P(sim); p.up.race = up; put(p, 0, 2, 0); press(p, 'd'); run(sim, 0.1); const cd = p.dodgeCd; for (let i = 0; i < hits; i++) sim.hurtPlayer(p, 10, 0, 4); return cd - p.dodgeCd; };
-  near(cdAfter(4), 0.35, 1e-6, '踏雪'); near(cdAfter(4, 0, 3), 0.35, 1e-6, '同一次閃身不重複'); near(cdAfter(4, 2), 0.45, 1e-6, '每級再減 0.05'); near(cdAfter(4, 3), 0.5, 1e-6, '上限 0.5'); assert.equal(cdAfter(0), 0);
+  // 雪兔族：完美閃避縮短大招冷卻 2 秒，每次閃身只算一次；閃身冷卻不變
+  const cdAfter = (race, up = 0, hits = 1) => { const sim = sandbox({ race }); const p = P(sim); p.up.race = up; p.ultReady = 50; put(p, 0, 2, 0); press(p, 'd'); run(sim, 0.1); const cd = p.dodgeCd; for (let i = 0; i < hits; i++) sim.hurtPlayer(p, 10, 0, 4); assert.equal(p.dodgeCd, cd); return 50 - p.ultReady; };
+  near(cdAfter(4), 2, 1e-6, '踏雪'); near(cdAfter(4, 0, 3), 2, 1e-6, '同一次閃身不重複'); near(cdAfter(4, 2), 3, 1e-6, '每級再減 0.5'); assert.equal(cdAfter(0), 0);
   // 潮鰓族
   let sim = sandbox({ race: 5, players: 2 }), p = P(sim), q = P(sim, 1); put(p, 0, 2, 0); put(q, 2, 2, 0); p.hp = 50; q.hp = 40;
   let e = foe(sim, 'guard', 0, 3.2, big);
@@ -1386,6 +1386,65 @@ test('煉金師調藥：隊上有站著的煉金師時木箱陶瓶更常掉補�
   // 掉出來的補血品照一般規則撿
   const sim = sandbox({ job: 10 }); const p = P(sim); p.hp = 40; put(p, 0, 0, 0); sim.drops.push({ id: 999, type: 'heart', x: 0.3, z: 0 });
   wild.collect(sim, () => false); assert.equal(p.hp, 50); assert.equal(sim.drops.length, 0);
+});
+
+test('種族大招：詠唱滿才施放；放開就停、被打中斷並鎖 3 秒、閃身可取消；冷卻依強度並可用凝神縮短', async () => {
+  const { ULTS, CHANT_TIME, CHANT_BREAK } = await import('../public/ember/play/sim.js');
+  assert.equal(ULTS.length, RACES.length); for (const u of ULTS) assert.ok(u.name && u.desc && u.cd >= 30);
+  const chant = (sim, p, sec) => run(sim, sec, () => { p.input.c = true; });
+  { // 詠唱中不能移動、不能出手；時間到才施放，之後進入冷卻
+    const sim = sandbox({ race: 2 }); const p = P(sim); put(p, 0, 0, 0); const e = foe(sim, 'charger', 0, 2);
+    p.input.c = true; p.input.mx = 1; sim.tick(); assert.equal(p.state, 'chant'); press(p, 'a');
+    chant(sim, p, CHANT_TIME - 0.2); assert.equal(p.state, 'chant'); near(p.x, 0, 1e-9, '詠唱中不移動'); assert.equal(e.hp, e.maxHp, '還沒施放');
+    assert.ok(sim.snapshot().players[0].chant > 0.8);
+    chant(sim, p, 0.3); assert.ok(e.hp < e.maxHp, '施放後命中'); assert.notEqual(p.state, 'chant');
+    near(sim.snapshot().players[0].ultCd, ULTS[2].cd, 0.3, '進入冷卻'); assert.equal(sim.snapshot().players[0].ultMax, ULTS[2].cd);
+    const hp = e.hp; chant(sim, p, CHANT_TIME + 0.5); assert.equal(e.hp, hp, '冷卻中不能再詠唱');
+    p.up.cd = 3; near(sim.ultCd(p), ULTS[2].cd * 0.85 ** 3, 1e-9, '凝神');
+  }
+  { // 放開就停，進度歸零，不進冷卻
+    const sim = sandbox({ race: 2 }); const p = P(sim); const e = foe(sim, 'charger', 0, 2);
+    chant(sim, p, 2); p.input.c = false; sim.tick(); assert.equal(p.state, 'idle'); assert.equal(sim.snapshot().players[0].ultCd, 0);
+    chant(sim, p, 2); assert.equal(e.hp, e.maxHp, '要從頭詠唱');
+  }
+  { // 被打中：中斷並鎖一會；被護盾全吸收的攻擊也算；閃過不算
+    const sim = sandbox({ race: 2 }); const p = P(sim); put(p, 0, 0, 0);
+    chant(sim, p, 1); sim.events.length = 0; sim.hurtPlayer(p, 10, 0, 4);
+    assert.notEqual(p.state, 'chant'); assert.ok(sim.events.some((ev) => ev.k === 'chant' && ev.what === 'break'));
+    near(sim.snapshot().players[0].ultCd, CHANT_BREAK, 0.05, '中斷後鎖住');
+    const s2 = sandbox({ race: 2 }); const q = P(s2); q.shield = 50; q.shieldT = 10; chant(s2, q, 1); s2.hurtPlayer(q, 10, 0, 4); assert.notEqual(q.state, 'chant'); assert.equal(q.hp, q.maxHp);
+    const s3 = sandbox({ race: 2 }); const r = P(s3); chant(s3, r, 1); press(r, 'd'); s3.tick(); assert.equal(r.state, 'dodge', '閃身取消詠唱'); assert.equal(s3.snapshot().players[0].ultCd, 0);
+  }
+  { // 非戰鬥階段不能詠唱
+    const sim = sandbox({ race: 2 }); const p = P(sim); sim.phase = 'clear'; p.input.c = true; sim.tick(); assert.equal(p.state, 'idle');
+  }
+});
+
+test('八族大招效果：號令、追獵、狐焰、龍息、凍地、漩渦、守護、春祭；傷害隨境數提高；重連保留冷卻', async () => {
+  const { ULTS, ULT_TIER } = await import('../public/ember/play/sim.js');
+  const cast = (race, opts = {}) => { const sim = sandbox({ race, players: opts.players || 1, realm: opts.realm || 0 }); const p = P(sim); put(p, 0, 0, 0); return { sim, p }; };
+  { const { sim, p } = cast(0, { players: 2 }); const q = P(sim, 1); const e = foe(sim, 'saint', 0, 1.2); sim.ultimate(p);
+    assert.deepEqual([p.shield, q.shield], [20, 20]); const a = e.hp; sim.hurtEnemy(e, 100, q); sim.hurtEnemy(e, 100, q); assert.equal(a - e.hp, 260, '全隊 +30%，不只一擊');
+    sim.time += 9; const b = e.hp; sim.hurtEnemy(e, 100, q); assert.equal(b - e.hp, 100); }
+  { const { sim, p } = cast(1); const far = foe(sim, 'saint', 12, 9), e2 = foe(sim, 'charger', -8, 3); sim.ultimate(p);
+    assert.equal(far.maxHp - far.hp, 45); assert.ok(e2.hp < e2.maxHp); assert.ok(far.markUntil > sim.time + 7 && sim.snapshot().enemies[0].marked); }
+  { const { sim, p } = cast(2); const inR = foe(sim, 'saint', 0, 4), out = foe(sim, 'saint', 0, 7); sim.ultimate(p); assert.equal(inR.maxHp - inR.hp, 130); assert.equal(out.hp, out.maxHp); }
+  { const { sim, p } = cast(3); const e = foe(sim, 'saint', 0, 3); sim.ultimate(p); assert.equal(e.maxHp - e.hp, 60); const z = sim.zones.find((z) => z.kind === 'fire'); assert.ok(z && z.r === 4 && z.dur === 6);
+    const a = e.hp; run(sim, 2); assert.ok(e.hp < a, '火場持續燒'); }
+  { const { sim, p } = cast(4); const m = foe(sim, 'charger', 9, 5), boss = foe(sim, 'saint', -6, 0); sim.ultimate(p); assert.equal(m.stag, 4); assert.equal(boss.stag, 0, '首領不被凍住'); assert.equal(boss.maxHp - boss.hp, 30); assert.equal(m.maxHp - m.hp, 30); }
+  { const { sim, p } = cast(5, { players: 2 }); const m = foe(sim, 'charger', 0, 5, { hp: 500, maxHp: 500 }), boss = foe(sim, 'saint', 0, -5); sim.ultimate(p);
+    assert.equal(500 - m.hp, 70); assert.ok(m.kz < 0, '拉向自己'); assert.ok(!(boss.kz > 0), '首領拉不動'); assert.deepEqual([p.shield, P(sim, 1).shield], [15, 15]); }
+  { const { sim, p } = cast(6, { players: 2 }); const q = P(sim, 1); q.hp = 0; q.state = 'down'; sim.ultimate(p);
+    assert.equal(q.state, 'idle'); assert.equal(q.hp, Math.round(q.maxHp * 0.3)); assert.deepEqual([p.shield, q.shield], [Math.round(p.maxHp * 0.4), Math.round(q.maxHp * 0.4)]); }
+  { const { sim, p } = cast(7, { players: 2 }); p.hp = 50; sim.ultimate(p); assert.equal(p.hp, 50, '不直接回血'); assert.equal(sim.drops.filter((d) => d.type === 'heart').length, 3); assert.ok(p.haste >= 6 && P(sim, 1).haste >= 6); }
+  { const { sim, p } = cast(2, { realm: 4 }); const e = foe(sim, 'saint', 0, 3); sim.ultimate(p); assert.equal(e.maxHp - e.hp, Math.round(130 * (1 + ULT_TIER * 4)), '後面的境大招更痛'); }
+  { // 重連：座位帶回剩餘冷卻
+    const { sim, p } = cast(2); sim.ultimate(p); sim.time += 10; const keep = sim.seat(p); sim.removePlayer('p0');
+    const back = sim.addPlayer('p9', '回', keep); near(back.ultReady - sim.time, ULTS[2].cd - 10, 1e-6, '冷卻照舊');
+  }
+  { // 新旅途大招就緒
+    const { sim, p } = cast(2); sim.ultimate(p); sim.startJourney(); assert.equal(sim.snapshot().players[0].ultCd, 0);
+  }
 });
 
 console.log(`燼之旅模擬：${passed} 項通過（${Date.now() - t0} ms）`);

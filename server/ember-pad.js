@@ -65,6 +65,7 @@ export function padRelay(send) {
         a: m.a === true,
         d: m.d === true,
         hold: m.hold === true,
+        c: m.c === true,
       })
     }
     return true

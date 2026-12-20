@@ -60,7 +60,7 @@ export function createEmberHub({ newCode, send, info }) {
     const room = m && rooms.get(m.room);
     if (!room) return true;
     room.last = Date.now();
-    if (msg.type === 'ember_input') room.sim.setInput(m.id, { mx: Number(msg.mx), mz: Number(msg.mz), a: Number(msg.a), d: Number(msg.d), ah: !!msg.ah, tilt: !!msg.tilt, zero:msg.zero });
+    if (msg.type === 'ember_input') room.sim.setInput(m.id, { mx: Number(msg.mx), mz: Number(msg.mz), a: Number(msg.a), d: Number(msg.d), ah: !!msg.ah, c: !!msg.c, tilt: !!msg.tilt, zero:msg.zero });
     else if (msg.type === 'ember_cmd') {
       const sim = room.sim;
       if (msg.cmd === 'start' && (sim.phase === 'lobby' || sim.phase === 'victory' || sim.phase === 'defeat')) { room.seats.clear(); sim.startJourney(); }

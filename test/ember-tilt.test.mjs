@@ -125,3 +125,24 @@ console.log('✓ 一至四人攻防倍率、動態血量、體感校正與連續
   assert.equal(H.cleanHold('45'), 0)
   console.log('✓ 手機握法：直拿與橫拿的傾斜方向、校正判斷左右、不隨系統旋轉的版面')
 }
+{
+  const H = await import('../public/ember/play/pad-hold.js')
+  // 上下搖晃：每 120 毫秒一上一下、幅度 9 m/s²
+  let on = H.shaker(), t = 0, seen = []
+  for (let i = 0; i < 10; i++) seen.push(on(i % 2 ? -9 : 9, (t += 120)))
+  assert.deepEqual(seen.slice(0, 3), [false, false, true], '連續三下才算在搖')
+  assert.ok(seen.slice(2).every(Boolean))
+  assert.equal(on(0, t + 300), true, '兩下之間的空檔仍算在搖')
+  assert.equal(on(0, t + 500), false, '停下不到半秒就結束')
+  assert.equal(on(9, t + 600), false, '停過之後要重新搖三下')
+  // 單方向的推動、慢慢傾斜、太輕的晃動都不算
+  on = H.shaker(); assert.ok(![1, 2, 3, 4, 5].some((i) => on(9, i * 100)), '同方向不算')
+  on = H.shaker(); assert.ok(![1, 2, 3, 4, 5, 6].some((i) => on(i % 2 ? 2 : -2, i * 100)), '太輕不算')
+  on = H.shaker(); assert.ok(![1, 2, 3, 4].some((i) => on(i % 2 ? 9 : -9, i * 700)), '太慢不算')
+  // 沿重力方向的分量：靜止時為零；傾斜（重力方向慢慢變）幾乎為零；上下晃才有讀數
+  let v = H.vertical(null, [0, 6, 7.7]); assert.equal(v.a, 0)
+  for (let i = 0; i < 60; i++) v = H.vertical(v.grav, [0.05 * i, 6, 7.7]); assert.ok(Math.abs(v.a) < 1.5, '傾斜不誤觸 ' + v.a)
+  v = H.vertical([0, 6, 7.7], [0, 6 * 2, 7.7 * 2]); assert.ok(v.a > 7, '往上甩')
+  v = H.vertical([0, 6, 7.7], [8, 6, 7.7]); assert.ok(Math.abs(v.a) < 1, '左右晃不算上下')
+  console.log('✓ 手機詠唱：上下搖晃偵測、停下即止、傾斜與左右晃不誤觸')
+}

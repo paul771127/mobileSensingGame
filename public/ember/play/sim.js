@@ -33,12 +33,27 @@ export const DASH_TRAITS = [
   ['石甲','落地獲得 12 點護盾',0xffaa5c],
   ['花徑','附近隊友與自己加速 3 秒',0xff92cc],
 ]
+// 種族大招：按住詠唱鍵（手機上下搖晃）詠唱 CHANT_TIME 秒後施放；詠唱中不能移動與出手，被打中就中斷。
+// cd 依強度而定；傷害隨境數提高（ULT_TIER）。名稱與數值是程式端暫定的。
+export const CHANT_TIME = 2.5
+export const CHANT_BREAK = 3 // 被打斷後要等幾秒才能再詠唱
+export const ULT_TIER = 0.35
+export const ULTS = [
+  { name: '破陣號令', desc: '全隊 8 秒內傷害 +30%，並獲得 20 點護盾', cd: 60, color: 0xffcf59, r: 4 },
+  { name: '萬葉追獵', desc: '標記場上所有敵人 8 秒（全隊對它增傷 25%），各受 45 傷害', cd: 55, color: 0x70ff94, r: 6 },
+  { name: '九尾狐焰', desc: '身邊 5 公尺爆出 130 傷害並擊退', cd: 50, color: 0xff672a, r: 5 },
+  { name: '龍息焚野', desc: '身邊 4 公尺 60 傷害，留下 6 秒大火場', cd: 60, color: 0xff4537, r: 4 },
+  { name: '霜天凍地', desc: '凍住場上所有雜兵 4 秒，所有敵人受 30 傷害', cd: 70, color: 0xb4e8ff, r: 7 },
+  { name: '怒潮漩渦', desc: '7 公尺內雜兵被捲到身邊並受 70 傷害，全隊獲得 15 點護盾', cd: 55, color: 0x39dfff, r: 7 },
+  { name: '磐石守護', desc: '全隊獲得體力上限 40% 的護盾，倒地的旅人立刻起身', cd: 90, color: 0xffaa5c, r: 5 },
+  { name: '百花春祭', desc: '身邊開出 3 個補血品，全隊加速 6 秒', cd: 75, color: 0xff92cc, r: 4 },
+]
 export const RACE_PASSIVES = [
   '連擊護身：連續第三次命中獲得護盾',
   '靜心追擊：完美閃避後，下一擊自動追蹤並加重',
   '狐步：閃避後短暫加速',
   '龍鱗：每小關首次受到重擊時減傷並獲得護盾',
-  '踏雪：完美閃避後，這次閃身的冷卻縮短',
+  '踏雪：完美閃避後，大招冷卻縮短 2 秒',
   '潮息：一陣子沒受傷後，下一次命中讓自己與身旁的旅人獲得護盾',
   '藏果：每小關首次體力見底時獲得護盾',
   '春芽：每小關首次命中在敵人腳下留花，走近的旅人獲得護盾',
@@ -589,7 +604,7 @@ export const UPGRADES = {
   atk: { name: '利刃', max: 5, desc: '造成的傷害 +15%' },
   hp: { name: '厚實', max: 5, desc: '體力上限 +20' },
   spd: { name: '疾步', max: 3, desc: '移動速度 +7%' },
-  cd: { name: '輕身', max: 3, desc: '閃身冷卻縮短 15%' },
+  cd: { name: '凝神', max: 3, desc: '種族大招冷卻縮短 15%' }, // 閃身冷卻不能縮短（使用者指定），原本的輕身改成這張
   crit: { name: '會心', max: 3, desc: '12% 機率造成 1.8 倍傷害' },
   leech: { name: '餘燼回流', max: 3, desc: '親手擊倒敵人時獲得 3 點護盾' },
   tech: { max: 3 }, // 職業招式強化
@@ -602,7 +617,7 @@ const TECH_UP = [
 ]
 const RACE_UP = [
   '連擊護身的護盾量 +4', '靜心追擊的傷害倍率 +0.35', '狐步的加速時間 +0.8 秒', '龍鱗的護盾 +15',
-  '踏雪縮短的冷卻再 +0.05 秒', '潮息的護盾量 +1', '藏果的護盾量 +3%', '春芽的護盾 +3',
+  '踏雪縮短的大招冷卻再 +0.5 秒', '潮息的護盾量 +1', '藏果的護盾量 +3%', '春芽的護盾 +3',
 ]
 export const LEVEL_HEAL = 0.2 // 升級時回復的體力，占體力上限的比例
 export const PICK_TIME = 15 // 選強化的時限，逾時自動選游標所在的那一項
@@ -677,6 +692,7 @@ export class EmberSim {
         Object.assign(p, { race: keep.race, job: keep.job, level: keep.level || 1, xp: keep.xp || 0, pend: keep.pend || 0, up: { ...newUps(), ...keep.up } })
         p.maxHp = keep.maxHp || PLAYER_HP; p.hp=keep.hp??p.maxHp; p.power=keep.power||0; p.lastPath=keep.lastPath; p.wardUsed = !!keep.wardUsed
         if(keep.bag)p.bag=structuredClone(keep.bag)
+        p.ultReady=this.time+(keep.ultLeft||0) // 重連不會讓大招冷卻歸零
         if(keep.roomStep===this.roomStep){
           p.dashReady=keep.dashReady||0;p.valor=keep.valor||0
           p.burstStep=keep.burstStep||0
@@ -719,7 +735,7 @@ export class EmberSim {
     return this.pickIds.get(p.pick)
   }
   // 這趟旅途中該旅人的進度，供重新連線時還原
-  seat(p) { return { dashReady:p.dashReady,valor:p.valor,roomStep:this.roomStep,burstStep:p.burstStep,relicHits:p.relicHits,dodgeCd:p.dodgeCd,bag:structuredClone(p.bag),roundId:this.roundId,vote:p.vote, journey: this.journey, race: p.race, job: p.job, level: p.level, xp: p.xp, pend: p.pend, up: { ...p.up }, build: structuredClone(p.build), pick: p.pick, hp:p.hp, power:p.power, lastPath:p.lastPath, maxHp: p.maxHp, wardUsed: p.wardUsed, tally: { ...p.tally } } }
+  seat(p) { return { ultLeft:max(0,(p.ultReady||0)-this.time),dashReady:p.dashReady,valor:p.valor,roomStep:this.roomStep,burstStep:p.burstStep,relicHits:p.relicHits,dodgeCd:p.dodgeCd,bag:structuredClone(p.bag),roundId:this.roundId,vote:p.vote, journey: this.journey, race: p.race, job: p.job, level: p.level, xp: p.xp, pend: p.pend, up: { ...p.up }, build: structuredClone(p.build), pick: p.pick, hp:p.hp, power:p.power, lastPath:p.lastPath, maxHp: p.maxHp, wardUsed: p.wardUsed, tally: { ...p.tally } } }
   // 選下一趟旅途的難度。只能選到提出的人已開放的級數；開新旅途時生效
   setDifficulty(id, d) {
     const p = this.players.get(id)
@@ -744,6 +760,7 @@ export class EmberSim {
     if (Number.isFinite(inp.mz)) i.mz = clamp(inp.mz, -1, 1)
     if (Number.isFinite(inp.a)) i.a = inp.a
     if (Number.isFinite(inp.d)) i.d = inp.d
+    i.c = !!inp.c // 詠唱大招（按住或搖晃中）
     i.ah = !!inp.ah
     i.tilt=!!inp.tilt
     if(Number.isSafeInteger(inp.zero)&&inp.zero>0&&inp.zero!==p.zero){
@@ -774,7 +791,7 @@ export class EmberSim {
     for (const p of this.players.values()) {
       this.roll(p)
       const hp = PLAYER_HP + 10 * p.perks.vigor // 護身符
-      Object.assign(p, { bag:road.bag(), burstStep:0, relicHits:0, dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), build: newBuild(this.styleRand), pick: null, maxHp: hp, hp, power:0, lastPath:null, wardUsed: false, tally: { seq: 0, total: 0 } })
+      Object.assign(p, { bag:road.bag(), burstStep:0, relicHits:0, dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), build: newBuild(this.styleRand), pick: null, maxHp: hp, hp, ultReady: 0, rally: 0, chant: 0, power:0, lastPath:null, wardUsed: false, tally: { seq: 0, total: 0 } })
     }
     this.stage = 0; this.realmIndex = 0
     this.beginStage()
@@ -1076,9 +1093,9 @@ export class EmberSim {
       if (p.hurtT <= 0) p.state = 'idle'
     }
     // 閃身：可取消攻擊；有方向鍵往該方向，否則向後快退
-    if (p.bufD > 0 && p.dodgeCd <= 0 && (p.state === 'idle' || p.state === 'attack')) {
-      p.bufD = 0; p.state = 'dodge'; p.dodgeT = DODGE.start; p.dodgeCd = DODGE.cd * 0.85 ** p.up.cd * road.cooldown(p);
-      if(road.has(p,'feather'))p.dodgeCd*=++p.burstStep%3===0?2:0
+    if (p.bufD > 0 && p.dodgeCd <= 0 && (p.state === 'idle' || p.state === 'attack' || p.state === 'chant')) {
+      p.bufD = 0; p.state = 'dodge'; p.dodgeT = DODGE.start; p.dodgeCd = DODGE.cd * road.cooldown(p); // 閃身冷卻只會變長不會縮短（使用者指定）
+      p.chant = 0
       p.atkT = -1; p.perfect = false
       if (mx || mz) {
         const len=inp.tilt?hypot(mx,mz):1; p.ddx = mx/len; p.ddz = mz/len
@@ -1106,6 +1123,13 @@ export class EmberSim {
         if(this.phase==='fight' && p.dashOrigin && this.time>=(p.dashReady||0))this.raceDash(p)
         if (p.race === 2) { p.haste = 1.6 + 0.8 * p.up.race; this.emit({ k: 'buff', id: p.id, what: 'haste' }) } // 赤狐族：閃避後加速
       }
+    }
+    // 種族大招：按住詠唱，滿了就施放；放開、離開戰鬥或冷卻未到就停
+    const canUlt = this.phase === 'fight' && p.race >= 0 && this.time >= (p.ultReady || 0)
+    if (p.state === 'idle' && inp.c && canUlt) { p.state = 'chant'; p.chant = 0; this.emit({ k: 'chant', id: p.id, what: 'start', race: p.race, x: r3(p.x), z: r3(p.z) }) }
+    if (p.state === 'chant') {
+      if (!inp.c || !canUlt) { p.state = 'idle'; p.chant = 0; this.emit({ k: 'chant', id: p.id, what: 'stop' }) }
+      else if ((p.chant += dt) >= CHANT_TIME) { p.state = 'idle'; p.chant = 0; this.ultimate(p) }
     }
     // 出手
     // 輪刃使：輪刃還沒回到手上不能再擲
@@ -1156,6 +1180,37 @@ export class EmberSim {
     }
     p.gait += (clamp(want, 0, 1.2) - p.gait) * (1 - Math.exp(-12 * dt))
     if (p.gait < 0.01) p.gait = 0
+  }
+  // 大招冷卻：強化「凝神」每級 -15%，風神之羽 -35%
+  ultCd(p) { return ULTS[p.race].cd * 0.85 ** p.up.cd * (road.has(p, 'feather') ? 0.65 : 1) }
+  ultimate(p) {
+    const U = ULTS[p.race], k = 1 + ULT_TIER * this.tier, party = this.alive()
+    p.ultReady = this.time + this.ultCd(p)
+    const foes = this.enemies.filter((e) => !e.def.prop && e.hp > 0 && e.state !== 'spawn' && !e.invuln)
+    const mob = (e) => !e.def.boss && !e.def.elite && !e.def.still
+    this.emit({ k: 'ult', id: p.id, race: p.race, x: r3(p.x), z: r3(p.z), r: U.r })
+    switch (p.race) {
+      case 0: for (const q of party) { q.rally = this.time + 8; barrier(q, 20) } break
+      case 1: for (const e of foes) { this.hurtEnemy(e, 45 * k, p, { quiet: true }); e.markUntil = this.time + 8 } break
+      case 2: this.pulse(p, 5, 130 * k, p.x, p.z, 9); break
+      case 3: this.pulse(p, 4, 60 * k, p.x, p.z, 4); this.fireField(p.id, p.x, p.z, 4, 6, round(8 * k)); break
+      case 4: for (const e of foes) { if (mob(e)) e.stag = max(e.stag, 4); this.hurtEnemy(e, 30 * k, p, { quiet: true }) } break
+      case 5:
+        this.pulse(p, 7, 70 * k, p.x, p.z, 0)
+        for (const e of foes) if (mob(e) && e.hp > 0 && hypot(e.x - p.x, e.z - p.z) <= 7 && !segmentBlocked(p.x, p.z, e.x, e.z)) { e.kx = (p.x - e.x) * 7; e.kz = (p.z - e.z) * 7 }
+        for (const q of party) barrier(q, 15)
+        break
+      case 6:
+        for (const q of this.players.values()) {
+          if (q.state === 'down') { q.state = 'idle'; q.hp = round(q.maxHp * 0.3); q.inv = 1.5; q.revive = 0; this.emit({ k: 'revive', id: q.id, x: r3(q.x), z: r3(q.z) }) }
+          barrier(q, round(q.maxHp * 0.4))
+        }
+        break
+      case 7:
+        for (let i = 0; i < 3; i++) this.drops.push({ id: this.nextId++, type: 'heart', x: p.x + sin(i * TAU / 3) * 0.8, z: p.z + cos(i * TAU / 3) * 0.8 })
+        for (const q of party) q.haste = max(q.haste, 6)
+        break
+    }
   }
   raceDash(p){
     p.dashReady=this.time+5
@@ -1466,7 +1521,7 @@ export class EmberSim {
     if (!landed) { p.combo = 0; return }
     p.combo++
     if (p.build.gifts.includes('haste') && p.combo % 2 === 0) p.haste = 2
-    if (p.build.gifts.includes('evade')) p.dodgeCd = max(0, p.dodgeCd - .25)
+    if (p.build.gifts.includes('evade')) p.ultReady = (p.ultReady || 0) - .5
     if (p.build.mastery === 'rhythm' && p.combo % 3 === 0) this.pulse(p,2.5,26)
     if (p.race === 0 && p.combo % 3 === 0 && p.state !== 'down') { // 人族：連續第三次命中獲得護盾
       barrier(p,6 + 4 * p.up.race)
@@ -1486,6 +1541,7 @@ export class EmberSim {
     if (p) { // 強化：利刃、會心
       if(e.markUntil>this.time)dmg*=1.25
       if(p.valor>this.time){dmg*=1.45;p.valor=0}
+      if(p.rally>this.time)dmg*=1.3 // 人族大招：全隊增傷
       if (p.build.gifts.includes('hunt') && e.hp < .3 * e.maxHp) dmg *= 1.4
       if (p.build.gifts.includes('rush') && e.hp === e.maxHp) dmg *= 1.5
       if (p.build.gifts.includes('gamble')) dmg *= 1.3
@@ -1564,7 +1620,7 @@ export class EmberSim {
         if (p.build.mastery === 'riposte') this.pulse(p,3,42)
         if (p.build.gifts.includes('mend')) barrier(p,round(.1*p.maxHp))
         if (p.race === 1) p.homing = true // 森精靈：下一擊追蹤目標
-        if (p.race === 4) p.dodgeCd = max(0, p.dodgeCd - min(0.5, 0.35 + 0.05 * p.up.race)) // 雪兔族：這次閃身的冷卻縮短，每次閃身只算一次
+        if (p.race === 4) p.ultReady = (p.ultReady || 0) - (2 + 0.5 * p.up.race) // 雪兔族：大招冷卻縮短，每次閃身只算一次
         if(road.has(p,'clock'))this.slowUntil=this.time+1.5
         this.emit({ k: 'perfect', id: p.id, x: r3(p.x), z: r3(p.z) })
       }
@@ -1572,6 +1628,10 @@ export class EmberSim {
     }
     if (p.inv > 0) return 'none'
     if (this.opts.invincible) return 'none'
+    if (p.state === 'chant') { // 詠唱中被打中就中斷，隔一會才能再詠唱
+      p.state = 'idle'; p.chant = 0; p.ultReady = max(p.ultReady || 0, this.time + CHANT_BREAK)
+      this.emit({ k: 'chant', id: p.id, what: 'break', x: r3(p.x), z: r3(p.z) })
+    }
     if(enemy)dmg*=this.partyFactor
     dmg*=road.incoming(p,this.route)
     dmg *= (1 + 0.25 * this.tier) * diffScale(this.difficulty).dmg // 後面的境、較高的難度，敵人打得更痛
@@ -2416,7 +2476,7 @@ export class EmberSim {
         hp: p.hp, maxHp: p.maxHp, shield: round(p.shield), state: p.state,
         swing: p.atkT < 0 ? -1 : r3(p.atkT / JOB[p.job].scale), dodge: r3(p.dodgeT), gait: r3(p.gait), step: r3(p.step),
         cd: r3(min(1,p.dodgeCd / DODGE.cd)), haste: p.haste > 0, homing: p.homing, combo: p.combo, inv: p.inv > 0, revive: r3(p.revive),
-        pickId:this.pickId(p),dashCd:r3(max(0,(p.dashReady||0)-this.time)),valor:p.valor>this.time,bag:p.bag,vote:p.vote,dealt: p.dealt, kills: p.kills,
+        ultCd:r3(max(0,(p.ultReady||0)-this.time)),ultMax:p.race>=0?r3(this.ultCd(p)):0,chant:p.state==='chant'?r3(p.chant/CHANT_TIME):0,rally:p.rally>this.time,pickId:this.pickId(p),dashCd:r3(max(0,(p.dashReady||0)-this.time)),valor:p.valor>this.time,bag:p.bag,vote:p.vote,dealt: p.dealt, kills: p.kills,
         perks: p.perks, slow: !!p.slow, ward: !!p.perks.ward && !p.wardUsed,
         // 新種族與新職業的狀態：舉盾中、鐘聲計數、潮息／藏果／春芽是否可用
         guard: p.job === 9 && p.state === 'attack' && p.atkT / JOB[9].scale >= JOB[9].guardFrom && p.atkT / JOB[9].scale <= JOB[9].guardTo, guarded: !!p.guarded && p.state === 'attack',
