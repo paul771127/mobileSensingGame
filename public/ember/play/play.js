@@ -16,7 +16,7 @@ import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
 // 《燼之旅》遊玩入口：渲染、輸入、介面與連線。玩法規則全在 sim.js，這裡只把狀態畫出來。
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
-import { PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, DASH_TRAITS, ULTS, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
+import { PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, DASH_TRAITS, ULTS, JOB, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
 import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, claimStage, priceOf, unlockJob, carry } from './meta.js'
 import {impact} from './realm-fx.js'
 import {atlas,realmCourt} from './realms.js'
@@ -749,7 +749,7 @@ function drawHero(v, p, dt, t, age) {
   const targetYaw=p.state==='dodge'&&abs(wrap(v.dodgeStart-p.yaw))>1.1?v.dodgeStart:p.yaw
   v.yaw += wrap(targetYaw - v.yaw) * (1 - Math.exp(-k * dt))
   // 動作切換（出手、閃身、受擊、倒地、接下一擊）時，從目前姿勢以 0.1 秒混合過去
-  const swing = p.swing < 0 ? -1 : p.swing + age / kit.swingScale[p.job]
+  const swing = p.swing < 0 ? -1 : p.swing + age / JOB[p.job].scale // 實戰的揮擊長度以模擬為準（近戰比畫廊快三成）
   const dodge = p.dodge < 0 ? -1 : p.dodge + age
   if (p.state !== v.state || (swing >= 0 && swing < v.swing - 0.2) || (swing >= 0 && v.swing < 0)) { v.from = kit.capturePose(hero); v.mix = 0 }
   v.state = p.state; v.swing = swing

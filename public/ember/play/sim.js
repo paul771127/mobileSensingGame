@@ -102,6 +102,12 @@ export const JOB = [
   // 輪刃使：contact 即 kit.releaseAt[11] 放手，out 到最遠處，back（kit.returnCut）回到手中；回程再中同敵加 again
   { scale: 1.12, contact: 0.365, out: 0.53, back: 0.862, dmg: 13, again: 5, reach: 3.56, speed: 3.6, aim: 3.8 },
 ]
+// 近戰職業出手加快三成（使用者指定）：劍士、重錘衛、槍騎士、雙刃客、拳鬥士、盾衛。
+// 整段揮擊（起手、接觸、收招、可接下一擊的時刻）等比例縮短；JOB 表上寫的是美術原始倍率，這裡才換算成實戰倍率。
+// 畫廊的 kit.swingScale 維持原速，實戰畫面改讀 JOB[job].scale。
+export const MELEE_JOBS = [0, 1, 3, 4, 6, 9]
+export const MELEE_HASTE = 1.3
+for (const j of MELEE_JOBS) JOB[j].scale /= MELEE_HASTE
 export const contactSeconds = (job) => JOB[job].contact * JOB[job].scale
 // 劍刃在水平面上相對於面向的方位角（與 kit.poseHero 的 az 關鍵格相同區段）
 const swordAz = (n) => -1.54 + 2.95 * smooth((n - 0.32) / 0.24)
