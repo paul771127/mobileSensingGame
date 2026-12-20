@@ -667,7 +667,7 @@ function updateHud(now) {
       ${buildNames(p).length ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
       <div class="gearLine">◆ ${p.bag.gold}　${p.bag.items.map(id=>relics[id][0]).join(' · ')}</div>
       <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}<br>衝刺・${DASH_TRAITS[p.race]?.slice(0,2).join('　') || ''}<br>大招・${ULTS[p.race] ? ULTS[p.race].name+'　'+ULTS[p.race].desc+'（詠唱 '+ULTS[p.race].chant+' 秒，冷卻 '+ULTS[p.race].cd+' 秒）' : ''}</p>
-      <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div>
+      <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div><div class="cd ult"><i></i></div>
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : i === 3 ? 'elite' : ''}"></i>`).join('')
     document.title = `燼之旅　｜　${state.realm}`
@@ -687,6 +687,7 @@ function updateHud(now) {
     bar.children[0].style.width = (100 * p.hp) / p.maxHp + '%'
     bar.children[1].style.width = min(100, (100 * p.shield) / p.maxHp) + '%'
     c.querySelector('.cd i').style.width = 100 * (1 - p.cd) + '%'
+    { const u = c.querySelector('.ult i'); u.style.width = 100 * (p.chant || (p.ultMax ? 1 - min(1, p.ultCd / p.ultMax) : 0)) + '%'; u.classList.toggle('chant', !!p.chant) } // 大招：平常是冷卻進度，詠唱時是詠唱進度
     // 等級與經驗各人獨立
     c.querySelector('.xp b').textContent = `Lv.${p.level}`
     c.querySelector('.xp i').style.width = min(100, (100 * p.xp) / p.need) + '%'
@@ -941,6 +942,19 @@ function drawOverlay(dt) {
     }
     ctx.fillStyle = '#1b0f14cc'; ctx.fillRect(x - w / 2 - 1, y - 3, w + 2, 6)
     ctx.fillStyle = e.state === 'broken' ? '#fff5c1' : def.elite ? '#ffb342' : '#ff5a3c'; ctx.fillRect(x - w / 2, y - 2, (w * e.hp) / e.maxHp, 4)
+  }
+  // 詠唱進度條：浮在詠唱者頭上，滿了就施放
+  for (const p of state.players) {
+    if (!p.chant || p.race < 0) continue
+    const [x, y0, ok] = project(p.x, 3.25 * PLAYER_SCALE, p.z)
+    if (!ok) continue
+    const U = ULTS[p.race], w = unit * 7, h = max(6, unit * 0.55), y = y0 - unit * (state.players.length > 1 ? 1.5 : 0.4)
+    ctx.fillStyle = '#120b1ee0'; ctx.fillRect(x - w / 2 - 2, y - h / 2 - 2, w + 4, h + 4)
+    ctx.fillStyle = '#3a2a4a'; ctx.fillRect(x - w / 2, y - h / 2, w, h)
+    ctx.fillStyle = css(U.color); ctx.fillRect(x - w / 2, y - h / 2, w * min(1, p.chant), h)
+    ctx.font = `bold ${unit * 0.9}px system-ui,sans-serif`; ctx.lineWidth = 4; ctx.strokeStyle = '#120b1ecc'; ctx.fillStyle = '#fff'
+    const label = `詠唱 ${U.name}`
+    ctx.strokeText(label, x, y - h / 2 - unit * 0.45); ctx.fillText(label, x, y - h / 2 - unit * 0.45)
   }
   // 旅人名牌：多人時顯示，倒地者顯示扶起進度
   if (state.players.length > 1) for (const p of state.players) {

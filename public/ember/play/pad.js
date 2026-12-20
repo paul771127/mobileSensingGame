@@ -67,8 +67,16 @@ let grav = null,
   shaking = false,
   chantKey = false
 const chanting = () => (shaking = shaking && shake(0, performance.now())) || chantKey
+// 詠唱進度條：手機自己依詠唱時間計時（顯示端不逐格回傳進度），施放或被打斷時顯示端會通知歸零
+let chantAt = 0
 function send(a = false, d = false) {
-  const c = chanting()
+  const c = chanting(),
+    now = performance.now(),
+    live = c && !!view?.ultReady && view.phase === 'fight'
+  if (!live) chantAt = 0
+  else if (!chantAt) chantAt = now
+  el('ultBar').classList.toggle('on', live)
+  el('ultBar').firstElementChild.style.width = (live ? Math.min(1, (now - chantAt) / 1000 / (view.ultChant || 2)) * 100 : 0) + '%'
   el('chant').classList.toggle('on', c)
   if (!document.hidden && !el('battle').hidden) write({ type: 'pad_input', x: c ? 0 : x, z: c ? 0 : z, a, d, hold, c })
 }

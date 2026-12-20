@@ -151,7 +151,7 @@ export function pairPad(press, choose, retry, pause) {
         view.canPause = ['intro','fight','clear','levelup'].includes(phase)
         view.paused = view.canPause && state.paused
         view.version = state?.pauseVersion
-        if (p && p.race >= 0 && ['intro', 'fight', 'clear'].includes(phase)) Object.assign(view, { ult: ULTS[p.race].name, ultReady })
+        if (p && p.race >= 0 && ['intro', 'fight', 'clear'].includes(phase)) Object.assign(view, { ult: ULTS[p.race].name, ultReady, ultChant: ULTS[p.race].chant })
         if (pick && !view.paused) {
           Object.assign(view, {
             pickId: p.pickId,
