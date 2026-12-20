@@ -206,17 +206,15 @@ try {
       hub.handle(u3, { type: 'ember_join', room: u2.ember.room, name: '戊', cid: 'y1' });
       assert.equal(meta.claimStage(f1, mine(u3.ember.id)), 0); assert.equal(f1.points, 8);
       const q3 = s2.players.get(u3.ember.id); assert.equal(q3.pend, 1, '重連後待選的升級還在');
-      // 任一人按重試：先選強化，只能替自己選，選完回原關
-      hub.handle(u2, { type: 'ember_cmd', cmd: 'retry' });
-      assert.equal(s2.phase, 'levelup'); assert.equal(s2.snapshot().pickFor, 'retry'); assert.ok(q3.pick && !q2.pick);
-      hub.handle(u2, { type: 'ember_cmd', cmd: 'retry' }); assert.equal(s2.phase, 'levelup', '選強化期間再按重試沒有作用');
-      hub.handle(u2, { type: 'ember_cmd', cmd: 'pick', idx: 0 }); assert.equal(q3.pend, 1);
-      const card3 = q3.pick.opts[1].choice;
-      hub.handle(u3, { type: 'ember_cmd', cmd: 'pick', idx: 1 }); s2.tick();
-      sameBuild(card3, q3.build); sameBuild(null, q2.build);
-      assert.equal(s2.phase, 'intro'); assert.equal(s2.stage, 2); assert.deepEqual([q3.race, q3.job, q3.level], [...who, 2]); assert.equal(q3.hp, q3.maxHp);
+      // 落敗後沒有原關重試：舊版客戶端送重試指令也沒有作用，只能開新旅途從頭來
+      const j2 = s2.journeyId;
+      hub.handle(u2, { type: 'ember_cmd', cmd: 'retry' }); s2.tick();
+      assert.equal(s2.phase, 'defeat'); assert.equal(s2.stage, 2); assert.equal(s2.journeyId, j2);
+      hub.handle(u2, { type: 'ember_cmd', cmd: 'start' });
+      assert.equal(s2.phase, 'intro'); assert.equal(s2.stage, 0); assert.equal(s2.realmIndex, 0); assert.notEqual(s2.journeyId, j2);
+      assert.deepEqual([q3.level, q3.pend, q3.hp], [1, 0, q3.maxHp]); assert.deepEqual(s2.snapshot().tally, { seq: 0, total: 0 });
       hub.leave(u2); hub.leave(u3);
-      console.log('✓ 連線房間：逐關獎勵各領一次、重連不重領；重試前先選強化再回原關');
+      console.log('✓ 連線房間：逐關獎勵各領一次、重連不重領；落敗後不能原關重試，只能開新旅途');
     }
   }
   console.log('燼之旅連線：全部通過');

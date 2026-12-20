@@ -260,8 +260,8 @@ function readPads() {
   return out
 }
 // 回傳各本機座位這一格的輸入（pads 為這一格讀到的手把，每格只讀一次以免漏掉按下瞬間）
-// 結算畫面要先停留一下才接受按鍵或手機的攻擊鍵：連按攻擊時全隊倒下，不能一閃就原關重試（落敗 1.5 秒、通關 3 秒）
-const endReady=()=>!!state&&$('end').classList.contains('on')&&!$('shop').classList.contains('on')&&(state.phase==='defeat'?state.pt>=1.5:state.phase==='victory'&&state.pt>=3)
+// 結算畫面要先停留一下才接受按鍵或手機的攻擊鍵：連按攻擊時全隊倒下，不能一閃就開新旅途（落敗與通關都停 3 秒）
+const endReady=()=>!!state&&$('end').classList.contains('on')&&!$('shop').classList.contains('on')&&['defeat','victory'].includes(state.phase)&&state.pt>=3
 const phone=pairPad(press,pick,()=>{if(endReady())$('again').click()},requestPause)
 function localInputs(seats, pads) {
   const maps = keymap(), out = []
@@ -381,7 +381,7 @@ function leaveToMenu(text = '') {
 }
 function command(cmd) {
   if (mode === 'net') ws && ws.send(JSON.stringify({ type: 'ember_cmd', cmd }))
-  else if (sim) cmd === 'retry' ? sim.retry() : (sim.setDifficulty('k0', wantDiff), sim.startJourney())
+  else if (sim) { sim.setDifficulty('k0', wantDiff); sim.startJourney() }
 }
 // 點選強化：本機直接選，連線交給伺服器
 function pick(id, idx, pickId) {
@@ -450,7 +450,7 @@ $('join').onclick = () => { const r = $('room').value.trim().toUpperCase(); if (
 $('room').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('join').click() })
 $('start').onclick = () => command('start')
 $('quit').onclick = $('back').onclick = () => leaveToMenu()
-$('again').onclick = () => command(state && state.phase === 'defeat' ? 'retry' : 'start')
+$('again').onclick = () => command('start') // 落敗後沒有原關重試，只能開新旅途（使用者指定）
 $('fresh').onclick = () => command('start')
 {
   const q = new URLSearchParams(location.search).get('room')
@@ -486,7 +486,7 @@ function drawDefeatCard() {
   if (!state || state.phase !== 'defeat') return
   const mine = state.players.filter((p) => mode !== 'net' || p.id === myId)
   const boss = state.enemies.find(e => ENEMY[e.type]?.boss)
-  $('endPoints').innerHTML = progressCard(profile, defeatGain, mine.reduce((n, p) => n + p.pend, 0), savedOk) + retrySummary(state, mine[0], boss)
+  $('endPoints').innerHTML = progressCard(profile, defeatGain, 0, savedOk) + retrySummary(state, mine[0], boss)
 }
 function stageLabel(stage, count) {
   return `第 ${stage.stage + 1}／${count} 關${stage.boss ? '・首領' : stage.elite ? '・菁英' : ''}`
@@ -570,8 +570,8 @@ function onState() {
       const win = state.phase === 'victory'
       $('endTitle').textContent = win ? '八境通關' : '餘燼未熄'
       $('endText').textContent = win ? '從落楓劍聖到噬日魔君，八位首領相繼倒下，八境的餘燼歸於平靜。' : `${state.realm}「${state.stageName}」　${state.hint}`
-      $('again').textContent = win ? '再走一趟（重新抽選）' : '原關重試（Enter）'
-      $('fresh').style.display = win ? 'none' : ''
+      $('again').textContent = win ? '再走一趟（重新抽選）' : '開新旅途（重新抽選）'
+      $('fresh').style.display = 'none'
       $('endStats').innerHTML = '<tr><th>旅人</th><th>組合</th><th>等級</th><th>造成傷害</th><th>擊倒</th></tr>' + state.players.map((p) => `<tr><td>${esc(p.name)}</td><td>${RACES[p.race]}・${JOBS[p.job]}<br>${buildNames(p).join(' · ')}</td><td>Lv.${p.level}</td><td>${p.dealt}</td><td>${p.kills}</td></tr>`).join('')
       $('banner').classList.remove('on')
       // 通關點數：以旅途 ID 為憑，同一趟只領一次（重新整理或重連也不會多領）
@@ -629,7 +629,7 @@ function updatePicks() {
   const trade=['camp','reward'].includes(state.pickFor)
   $('pickTitle').textContent=first?.title||(state.pickFor==='retry'?'重試前選擇強化':!first?'等待同伴':'選擇強化')
   const key = state.pickFor+mine.map((p) => `${p.id}:${p.pend}:${p.pick.cur}:${p.pick.opts.map((o) => o.key + (o.choice?.name||""))}`).join('|') + '#' + waiting.length
-  $('pickTime').textContent = state.pickLeft == null ? '可慢慢選擇，原關重試會保留流派' : `${Math.ceil(state.pickLeft)} 秒後自動選定`
+  $('pickTime').textContent = state.pickLeft == null ? '可慢慢選擇' : `${Math.ceil(state.pickLeft)} 秒後自動選定`
   if(first?.kind==='road')$('pickTime').textContent=state.pickLeft==null?'可慢慢選擇，旅金和裝備只保留至本趟結束':Math.ceil(state.pickLeft)+' 秒後'+(trade?'自動放棄交易':'按游標投票')
   if (key === pickKey) return
   pickKey = key

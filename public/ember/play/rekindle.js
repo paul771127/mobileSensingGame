@@ -22,7 +22,7 @@ export function progressCard(profile, gained, pending, saved = true) {
   </span>`
 }
 
-// 讀取現有快照，分清楚原關重試與開新旅途保留的內容。
+// 讀取現有快照，說明落敗後保留與不保留的內容（沒有原關重試）。
 export function retrySummary(state, player, boss) {
   const fight = boss
     ? '首領剩餘體力 ' + Math.ceil(100 * boss.hp / boss.maxHp) + '%'
@@ -31,7 +31,7 @@ export function retrySummary(state, player, boss) {
   return `<span class="rekindle">
     <span class="earnings">${emblem('sprout')}<b>${fight}</b></span>
     ${player ? `<progress value="${player.xp}" max="${player.need}" aria-label="升級進度"></progress><strong>${growth}</strong>` : ''}
-    <span>原關重試保留角色、等級、經驗與強化</span>
+    <span>旅途到此結束，點數與商店物品保留</span>
     <span>開新旅途會重新抽選，等級回到 1</span>
   </span>`
 }
