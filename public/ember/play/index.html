@@ -82,7 +82,7 @@ table.stats{border-collapse:collapse;font-weight:normal}table.stats td,table.sta
 <div id="oops" hidden style="position:fixed;left:0;right:0;top:0;z-index:99;padding:.6em 1em;background:#7a1f1fee;color:#fff;font:600 13px system-ui;white-space:pre-wrap;pointer-events:none"></div>
 <script>
 // 程式出錯時把訊息顯示在畫面上（含模組載入失敗），方便截圖回報；同一則訊息只顯示一次
-window.emberReport = (e) => { const t = String(e && (e.stack || e.message) || e).split('\n').slice(0, 3).join('\n'), el = document.getElementById('oops'); if (window.emberLast === t) return; window.emberLast = t; console.error(e); el.hidden = false; el.textContent = '程式發生錯誤，請截圖回報並重新整理頁面：\n' + t }
+window.emberReport = (e) => { const t = String(e && (e.stack || e.message) || e).split('\n').slice(0, 3).join('\n'), el = document.getElementById('oops'); if (window.emberLast === t) return; window.emberLast = t; console.error(e); el.hidden = false; el.textContent = /WebGL/i.test(t) ? '瀏覽器無法啟動 3D 繪圖（WebGL），遊戲畫面開不起來——這不是遊戲存檔或程式的問題。\n請完全關閉瀏覽器再重開（Chrome 右上角若有「完成更新」請先按它）；仍不行的話，到瀏覽器設定開啟「使用硬體加速」，或關掉其他有 3D 畫面的分頁。\n' + t.split('\n')[0] : '程式發生錯誤，請截圖回報並重新整理頁面：\n' + t }
 addEventListener('error', (e) => window.emberReport(e.error || e.message))
 addEventListener('unhandledrejection', (e) => window.emberReport(e.reason))
 </script>
