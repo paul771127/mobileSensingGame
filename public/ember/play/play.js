@@ -980,7 +980,12 @@ function drawOverlay(dt) {
 }
 
 let last = performance.now()
+// 每一格包在 try 裡：某一格出錯不能讓整個迴圈停掉（停掉後畫面凍結、按鈕看起來沒反應），錯誤顯示在畫面上方便回報
 function frame(now) {
+  try { step(now) } catch (e) { window.emberReport?.(e) }
+  requestAnimationFrame(frame)
+}
+function step(now) {
   const dt = min(0.1, (now - last) / 1000), t = (now - frozenTime) / 1000
   last = now
   phone.sync(state,mode,myId)
@@ -997,10 +1002,7 @@ function frame(now) {
     const inp = localInputs(1, pads)[0], s = JSON.stringify(inp)
     if (s !== lastSent || now - sentAt > 250) { lastSent = s; sentAt = now; ws.send(JSON.stringify({ type: 'ember_input', ...inp })) }
   }
-  if (state?.paused) {
-    requestAnimationFrame(frame)
-    return
-  }
+  if (state?.paused) return
   if (state && state.phase !== 'lobby') drawWorld(dt, t)
   drawFx(dt, t)
   // 沿用畫廊的鏡頭參數：仰角 0.693、方位角 -0.15
@@ -1013,7 +1015,6 @@ function frame(now) {
   camera.updateMatrixWorld()
   drawOverlay(dt)
   updateHud(now)
-  requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
 

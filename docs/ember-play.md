@@ -264,3 +264,7 @@ Codex 修改模型時請改 `kit.js`。`buildHero(parent, race, job, look)` 的�
 預兆從 `hazards[].fx` 取樣，命中讀 `slam.fx`、`cut.fx`、`cut.w` 與 `slash.rift`。光束分為 ice、iceReturn、ray、refraction，讓魔君在同一場地也能顯示兩種折射。前端依掩體裁切光束中心線，傷害仍由伺服器判定。第二階段名共用 `realms.js` 的 atlas。
 
 在 `/ember/play/realms.html?realm=6` 檢查晶核與護罩，切換第四至八境的第四關看菁英。畫廊為演練，實戰以 `/ember/play/` 為準。可單跑 `node test/battle-art.test.mjs` 檢查特效生命週期、共用武器、圖示與職業音效。手機喇叭、低階裝置幀率和真人跨裝置連線仍需實機驗收。
+
+## 出錯時的保護
+
+主迴圈每一格包在 try 裡，某一格出錯不會讓整個迴圈停掉（停掉後畫面凍結、按鈕看起來沒反應）。錯誤（含模組載入失敗與未處理的 Promise）會以紅底訊息顯示在畫面最上方，同一則只顯示一次，方便截圖回報。入口在 index.html 的 `window.emberReport`。
