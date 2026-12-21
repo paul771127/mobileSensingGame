@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>手機神槍手 - 手機</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  :root { --blue: #3aa0ff; --orange: #ff9f2e; --me: var(--blue); }
+  .side-B { --me: var(--orange); }
+  html, body { overflow: hidden; height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .screen { display: none; }
+  .screen.on { display: flex; }
+  #join, #calibScreen { flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 100vh; padding: 24px; text-align: center; }
+  .pose { width: 150px; height: 120px; }
+
+  /* 遊戲畫面：整個螢幕都是扳機。手機底部朝前握的時候畫面是倒的，所以預設整頁轉 180° */
+  #play { position: fixed; inset: 0; }
+  #play.flip { transform: rotate(180deg); }
+  #fireZone { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center;
+    padding: 84px 20px 40px; background: radial-gradient(circle at 50% 45%, #1c2547 0, #0b1020 70%); transition: background .08s; }
+  #fireZone.shot { background: radial-gradient(circle at 50% 45%, #6b6a2a 0, #1a1c10 75%); }
+  #fireZone.empty { background: radial-gradient(circle at 50% 45%, #5a1f2a 0, #1a0c12 75%); }
+  #fireZone.up { background: radial-gradient(circle at 50% 45%, #1d4a3a 0, #0b1a18 75%); }
+  #fireZone > * { pointer-events: none; }
+  #big { font-size: 34px; font-weight: 900; line-height: 1.15; }
+  #sub { font-size: 16px; color: var(--muted); min-height: 22px; max-width: 320px; }
+  #ammo { display: flex; gap: 7px; justify-content: center; flex-wrap: wrap; max-width: 300px; }
+  #ammo i { width: 18px; height: 46px; border-radius: 9px 9px 4px 4px; background: #2a3560; }
+  #ammo i.on { background: linear-gradient(#ffe27a, #d19a1e); box-shadow: 0 0 10px rgba(255,210,80,.5); }
+  #ring { width: 150px; height: 150px; border-radius: 50%; border: 5px solid var(--me); display: grid; place-items: center; position: relative; flex: none; }
+  #ring::before, #ring::after { content: ''; position: absolute; background: var(--me); opacity: .7; }
+  #ring::before { width: 2px; height: 100%; } #ring::after { height: 2px; width: 100%; }
+  #dot { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #fff; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1; box-shadow: 0 0 12px #fff; }
+  #score { font-size: 15px; color: var(--muted); }
+  .corner { position: absolute; top: calc(12px + env(safe-area-inset-top)); z-index: 5; border-radius: 16px; border: 2px solid #2a3560; background: rgba(20,27,51,.92); color: var(--text); font-weight: 800; }
+  #calib { right: 12px; padding: 14px 16px; font-size: 18px; border-color: var(--accent); color: var(--accent); }
+  #calib.done { background: var(--accent); color: #111; }
+  #gear { left: 12px; padding: 14px 16px; font-size: 18px; }
+  #roomLabel { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; font-size: 12px; color: #667; pointer-events: none; white-space: pre; font-family: ui-monospace, monospace; }
+  #panel { position: absolute; inset: 0; z-index: 10; background: rgba(8,12,28,.97); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; }
+  #panel.on { display: flex; }
+  #panel .btn { width: 100%; max-width: 320px; padding: 13px; font-size: 17px; }
+</style>
+</head>
+<body>
+
+<section id="join" class="screen on">
+  <h1 style="margin:0">🔫 手機神槍手</h1>
+  <p class="muted">輸入電腦畫面上的房號，或掃 QR code</p>
+  <input id="room" class="code" maxlength="4" placeholder="ABCD" autocomplete="off" autocapitalize="characters">
+  <input id="name" class="code" style="font-size:18px;letter-spacing:0;width:220px" maxlength="12" placeholder="你的名字（選填）">
+  <button id="go" class="btn">加入並開啟感測器</button>
+  <p id="joinMsg" class="muted" style="min-height:20px;font-size:14px"></p>
+</section>
+
+<section id="calibScreen" class="screen">
+  <h2 style="margin:0">🎯 槍口校正</h2>
+  <svg class="pose" viewBox="0 0 150 120" fill="none" stroke="#9aa3c7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="96" y="14" width="44" height="30" rx="4"/><path d="M110 52 h16 M118 44 v8"/>
+    <circle cx="118" cy="29" r="4" fill="#d9ff4a" stroke="none"/>
+    <rect x="20" y="62" width="62" height="30" rx="6" transform="rotate(-24 51 77)" stroke="#d9ff4a"/>
+    <path d="M84 62 L108 36" stroke-dasharray="3 7" stroke="#d9ff4a"/>
+  </svg>
+  <p style="max-width:330px;margin:0">把手機當成手槍：<b>手機底部（充電孔那一頭）是槍口</b>。<br>把槍口<b>對準電腦螢幕的正中間</b>，拿穩後按下方按鈕。</p>
+  <p id="calibLive" class="muted" style="font-size:14px;min-height:20px">等待姿態感測器…</p>
+  <button id="calibDone" class="btn" disabled>完成校正</button>
+  <p class="muted" style="font-size:13px;max-width:330px">之後：<b>點螢幕任何地方</b>射擊；<b>槍口朝上再朝前</b>換彈夾；準星跑掉就按角落的<b>「校正」</b>。</p>
+</section>
+
+<section id="play" class="screen flip">
+  <div id="fireZone">
+    <div id="ring"><i id="dot"></i></div>
+    <div id="big">點螢幕射擊</div>
+    <div id="ammo"></div>
+    <div id="sub"></div>
+    <div id="score"></div>
+  </div>
+  <button id="gear" class="corner">⚙</button>
+  <button id="calib" class="corner">⌖ 校正</button>
+  <div id="roomLabel"></div>
+  <div id="panel">
+    <button id="sens" class="btn secondary">瞄準範圍：中</button>
+    <button id="flipX" class="btn secondary">左右反轉：關</button>
+    <button id="flipY" class="btn secondary">上下反轉：關</button>
+    <button id="flipUi" class="btn secondary">畫面倒轉（槍口朝前時看得懂）：開</button>
+    <button id="vib" class="btn secondary">震動：開</button>
+    <button id="snd" class="btn secondary">手機音效：開</button>
+    <button id="manualReload" class="btn secondary">手動換彈（沒有感測器時用）</button>
+    <button id="leave" class="btn secondary">離開房間</button>
+    <button id="closePanel" class="btn">回到遊戲</button>
+  </div>
+</section>
+
+<script type="module" src="/gun/controller.js"></script>
+</body>
+</html>

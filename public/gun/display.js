@@ -1,0 +1,432 @@
+// 《手機神槍手》顯示端：Canvas 2D。虛擬畫面 1600×900，等比縮放到視窗。
+// 伺服器送來敵人在畫面上的位置（腳底 x,y 與身高 h）、玩家準星與事件；這裡只負責畫與播音效。
+import { connect, qs } from '/common.js';
+import * as sfx from '/gun/sfx.js';
+
+const $ = (id) => document.getElementById(id);
+const W = 1600, H = 900, HORIZON = 400;
+const COLOR = { A: '#3aa0ff', B: '#ff9f2e' };
+const SIDES = ['A', 'B'];
+const cv = $('cv'), ctx = cv.getContext('2d');
+const stage = $('stage');
+
+let roomCode = (qs('room') || '').toUpperCase();
+let joinedMsg = null;
+let state = null;
+let lastEventId = 0, skipOldEvents = true;
+const aims = { A: { x: W / 2, y: H / 2, tx: W / 2, ty: H / 2, kick: 0 }, B: { x: W / 2, y: H / 2, tx: W / 2, ty: H / 2, kick: 0 } };
+const shown = new Map();  // 敵人 id → 平滑後的畫面位置
+const fx = [];            // 特效
+let shake = 0, hurtFlash = 0, banner = null;
+
+// ---------- 連線 ----------
+const ws = connect(onMessage, (api) => { skipOldEvents = true; api.send({ type: 'join', role: 'display', game: 'gun', room: roomCode }); if (mouseSide) api.send({ type: 'kb', side: mouseSide, on: true }); });
+function onMessage(msg) {
+  if (msg.type === 'joined') {
+    joinedMsg = msg; roomCode = msg.room;
+    const u = new URL(location.href);
+    if (u.searchParams.get('room') !== roomCode) { u.searchParams.set('room', roomCode); history.replaceState(null, '', u); }
+    $('roomCode').textContent = roomCode; $('roomCodeBig').textContent = roomCode;
+    loadQr(); buildHostPicker();
+  } else if (msg.type === 'state') {
+    if (msg.state.game !== 'gun') return;
+    state = msg.state;
+    for (const s of SIDES) setAim(s, state.players[s].x, state.players[s].y);
+    handleEvents(state.events || []);
+    const lobby = state.phase === 'lobby';
+    $('lobby').style.display = lobby ? 'flex' : 'none';
+    $('howto').style.display = lobby ? 'block' : 'none';
+    $('roombox').style.display = lobby ? 'none' : 'flex';
+    $('keys').style.display = state.phase === 'playing' ? 'none' : 'block';
+  } else if (msg.type === 'aim') {
+    setAim(msg.side, msg.x, msg.y);
+  }
+}
+function setAim(side, x, y) { const a = aims[side]; a.tx = W / 2 * (1 + x); a.ty = H / 2 * (1 + y); }
+
+// ---------- QR ----------
+let hostIdx = 0;
+function controllerUrl() {
+  let host = qs('host') || location.hostname;
+  if ((host === 'localhost' || host === '127.0.0.1') && joinedMsg?.hosts?.length) host = joinedMsg.hosts[hostIdx % joinedMsg.hosts.length];
+  const port = location.port ? `:${location.port}` : '';
+  return `${location.protocol}//${host}${port}/gun/controller?room=${roomCode}`;
+}
+function loadQr() {
+  const url = controllerUrl();
+  const src = `/qr?text=${encodeURIComponent(url)}`;
+  $('qrBig').src = src; $('qrSmall').src = src; $('qrUrl').textContent = url;
+}
+function buildHostPicker() {
+  const box = $('hosts');
+  const hosts = joinedMsg?.hosts || [];
+  const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  if (!local || hosts.length < 2) { box.style.display = 'none'; return; }
+  box.style.display = 'flex';
+  box.replaceChildren(document.createTextNode('QR code 用的 IP：'));
+  hosts.forEach((h, i) => {
+    const b = document.createElement('button');
+    b.textContent = h; b.className = i === hostIdx ? 'on' : '';
+    b.onclick = () => { hostIdx = i; loadQr(); buildHostPicker(); };
+    box.appendChild(b);
+  });
+}
+
+// ---------- 事件 → 特效 / 音效 ----------
+function handleEvents(events) {
+  if (skipOldEvents) { skipOldEvents = false; lastEventId = events.reduce((m, e) => Math.max(m, e.id), 0); return; }
+  for (const ev of events) {
+    if (ev.id <= lastEventId) continue;
+    lastEventId = ev.id;
+    const col = COLOR[ev.side] || '#fff';
+    switch (ev.k) {
+      case 'shot':
+        aims[ev.side].kick = 1;
+        fx.push({ k: 'flash', x: ev.x, y: ev.y, t: 0, life: 0.1, col });
+        fx.push({ k: 'hole', x: ev.x, y: ev.y, t: 0, life: 0.9 });
+        sfx.play('shot'); break;
+      case 'empty':
+        fx.push({ k: 'text', x: ev.x, y: ev.y - 50, t: 0, life: 0.7, text: '喀！沒子彈', col: '#ff6b7a', size: 30 });
+        sfx.play('empty'); break;
+      case 'reload':
+        fx.push({ k: 'text', x: aims[ev.side].x, y: aims[ev.side].y - 50, t: 0, life: 0.8, text: '換彈完成', col, size: 30 });
+        sfx.play('reload'); break;
+      case 'hit':
+        sparks(ev.x, ev.y, ev.head ? '#fff27a' : '#ffffff', 8);
+        sfx.play('hit'); break;
+      case 'kill':
+        sparks(ev.x, ev.y, ev.etype === 'tank' ? '#ff7a6b' : ev.etype === 'runner' ? '#ffd84a' : ev.etype === 'drone' ? '#c59bff' : '#6fe3c4', 26, ev.h / 90);
+        fx.push({ k: 'ring', x: ev.x, y: ev.y, t: 0, life: 0.35, r: ev.h * 0.5, col });
+        fx.push({ k: 'text', x: ev.x, y: ev.y - ev.h * 0.4, t: 0, life: 1, text: `${ev.head ? '爆頭 ' : ''}+${ev.pts}`, col: ev.head ? '#fff27a' : col, size: ev.head ? 44 : 36 });
+        sfx.play(ev.head ? 'head' : 'kill'); break;
+      case 'hurt':
+        hurtFlash = 1; shake = 1; sfx.play('hurt'); break;
+      case 'wave':
+        banner = { text: `第 ${ev.wave} 波`, t: 0, life: 2.2 }; sfx.play('wave'); break;
+      case 'start':
+        shown.clear(); break;
+      case 'over':
+        sfx.play('over'); break;
+    }
+  }
+}
+function sparks(x, y, col, n, scale = 1) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = (120 + Math.random() * 380) * scale;
+    fx.push({ k: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, t: 0, life: 0.35 + Math.random() * 0.4, col, r: 3 + Math.random() * 5 * scale });
+  }
+}
+
+// ---------- 背景（畫一次存起來） ----------
+const bg = document.createElement('canvas'); bg.width = W; bg.height = H;
+(function drawBackground() {
+  const c = bg.getContext('2d');
+  const sky = c.createLinearGradient(0, 0, 0, HORIZON);
+  sky.addColorStop(0, '#0d1030'); sky.addColorStop(0.6, '#3b2a63'); sky.addColorStop(1, '#e0785a');
+  c.fillStyle = sky; c.fillRect(0, 0, W, HORIZON);
+  // 星星
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  c.fillStyle = '#fff';
+  for (let i = 0; i < 90; i++) { c.globalAlpha = 0.25 + rnd() * 0.6; c.fillRect(rnd() * W, rnd() * 240, 2, 2); }
+  c.globalAlpha = 1;
+  // 夕陽
+  const sun = c.createRadialGradient(W / 2, HORIZON, 10, W / 2, HORIZON, 260);
+  sun.addColorStop(0, 'rgba(255,230,160,.95)'); sun.addColorStop(0.25, 'rgba(255,170,110,.55)'); sun.addColorStop(1, 'rgba(255,140,110,0)');
+  c.fillStyle = sun; c.fillRect(0, 0, W, HORIZON);
+  // 遠方廢墟剪影
+  for (const [col, base, hMin, hMax] of [['#2a2350', 0, 40, 150], ['#191736', 20, 20, 95]]) {
+    c.fillStyle = col;
+    let x = -20;
+    while (x < W) { const w = 40 + rnd() * 90, h = hMin + rnd() * (hMax - hMin); c.fillRect(x, HORIZON - h + base * 0, w, h); if (rnd() < 0.3) c.fillRect(x + w * 0.4, HORIZON - h - 18, 6, 18); x += w + rnd() * 14; }
+  }
+  // 地面
+  const g = c.createLinearGradient(0, HORIZON, 0, H);
+  g.addColorStop(0, '#2b2444'); g.addColorStop(0.25, '#1b2a44'); g.addColorStop(1, '#0c1628');
+  c.fillStyle = g; c.fillRect(0, HORIZON, W, H - HORIZON);
+  c.strokeStyle = 'rgba(120,190,255,.16)'; c.lineWidth = 2;
+  for (let i = -14; i <= 14; i++) { c.beginPath(); c.moveTo(W / 2 + i * 26, HORIZON); c.lineTo(W / 2 + i * 300, H); c.stroke(); }
+  for (let i = 1; i <= 9; i++) { const k = (i / 9) ** 2.2; const y = HORIZON + (H - HORIZON) * k; c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+  // 防線（敵人走到這裡就會攻擊）
+  c.strokeStyle = 'rgba(255,90,90,.35)'; c.lineWidth = 5; c.setLineDash([26, 18]);
+  c.beginPath(); c.moveTo(0, 862); c.lineTo(W, 862); c.stroke(); c.setLineDash([]);
+})();
+
+// ---------- 畫敵人：單位座標，腳底在 (0,0)、頭頂約 -100 ----------
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+const BODY = {
+  grunt:  { main: '#3fbf9f', dark: '#1f6f63', eye: '#fff27a' },
+  runner: { main: '#f2c230', dark: '#8a6a12', eye: '#ff5f6d' },
+  tank:   { main: '#d9534a', dark: '#7a2622', eye: '#7af0ff' },
+};
+function drawWalker(e, p) {
+  const c = BODY[e.type], s = p.h / 100;
+  const step = e.near ? 0 : Math.sin(e.ph * (e.type === 'runner' ? 3 : 1.6));
+  const raising = e.near && e.atk != null;
+  const windup = raising ? Math.max(0, 1 - e.atk / 0.9) : 0;   // 0 → 1：舉手準備打
+  ctx.save();
+  ctx.translate(p.x, p.y); ctx.scale(s, s);
+  // 影子
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(0, 2, 30, 7, 0, 0, 7); ctx.fill();
+  const bob = Math.abs(step) * 2;
+  ctx.translate(0, -bob);
+  const wide = e.type === 'tank' ? 30 : e.type === 'runner' ? 15 : 22;
+  // 腿
+  ctx.fillStyle = c.dark;
+  const legH = e.type === 'runner' ? 30 : 16;
+  rr(-wide * 0.6 - 5, -legH - 2 + step * 4, 10, legH + 2 - step * 4, 4); ctx.fill();
+  rr(wide * 0.6 - 5, -legH - 2 - step * 4, 10, legH + 2 + step * 4, 4); ctx.fill();
+  // 手
+  ctx.strokeStyle = c.dark; ctx.lineWidth = 8; ctx.lineCap = 'round';
+  const armY = -56;
+  ctx.beginPath(); ctx.moveTo(-wide, armY); ctx.lineTo(-wide - 12, armY + 22 - step * 6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(wide, armY);
+  if (raising) ctx.lineTo(wide + 16, armY - 10 - windup * 34); else ctx.lineTo(wide + 12, armY + 22 + step * 6);
+  ctx.stroke();
+  if (raising) { ctx.fillStyle = '#ff5f6d'; ctx.beginPath(); ctx.arc(wide + 16, armY - 14 - windup * 34, 8 + windup * 4, 0, 7); ctx.fill(); }
+  // 身體
+  ctx.fillStyle = c.main; rr(-wide, -68, wide * 2, 68 - legH + 4, e.type === 'runner' ? 14 : 10); ctx.fill();
+  ctx.fillStyle = c.dark; rr(-wide + 5, -50, wide * 2 - 10, 9, 4); ctx.fill();
+  if (e.type === 'tank') { ctx.fillStyle = c.dark; rr(-wide - 8, -72, 18, 16, 6); ctx.fill(); rr(wide - 10, -72, 18, 16, 6); ctx.fill(); }
+  // 頭
+  ctx.fillStyle = c.main; ctx.beginPath(); ctx.arc(0, -82, 15, 0, 7); ctx.fill();
+  ctx.fillStyle = '#10131f'; rr(-11, -88, 22, 11, 5); ctx.fill();
+  ctx.fillStyle = raising && windup > 0.5 ? '#ff3b4a' : c.eye;
+  if (e.type === 'grunt') { ctx.beginPath(); ctx.arc(0, -82.5, 4, 0, 7); ctx.fill(); }
+  else { ctx.fillRect(-8, -85, 5, 5); ctx.fillRect(3, -85, 5, 5); }
+  ctx.strokeStyle = c.dark; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, -97); ctx.lineTo(0, -106); ctx.stroke();
+  ctx.fillStyle = c.eye; ctx.beginPath(); ctx.arc(0, -107, 3, 0, 7); ctx.fill();
+  // 被打中閃白
+  if (e.flash) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,255,255,.6)'; rr(-wide, -68, wide * 2, 56, 10); ctx.fill(); ctx.beginPath(); ctx.arc(0, -82, 15, 0, 7); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
+  // 血條（多血的才畫）
+  if (e.maxHp > 1) {
+    ctx.fillStyle = 'rgba(0,0,0,.6)'; rr(-24, -122, 48, 7, 3); ctx.fill();
+    ctx.fillStyle = '#ff6b7a'; rr(-24, -122, 48 * Math.max(0, e.hp) / e.maxHp, 7, 3); ctx.fill();
+  }
+  ctx.restore();
+  // 快要打人的警告
+  if (raising) {
+    ctx.save(); ctx.globalAlpha = 0.5 + 0.5 * Math.sin(performance.now() / 70);
+    ctx.fillStyle = '#ff3b4a'; ctx.font = '900 54px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText('!', p.x, p.y - p.h * 1.18); ctx.restore();
+  }
+}
+function drawDrone(e, p) {
+  const s = p.h / 100;
+  ctx.save(); ctx.translate(p.x, p.y); ctx.scale(s, s);
+  const spin = Math.sin(performance.now() / 30);
+  ctx.strokeStyle = '#5b3f96'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(-48, -24); ctx.lineTo(48, -24); ctx.stroke();
+  ctx.fillStyle = 'rgba(220,200,255,.55)';
+  ctx.beginPath(); ctx.ellipse(-40, -30, 22 * Math.abs(spin) + 4, 4, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(40, -30, 22 * Math.abs(spin) + 4, 4, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#9b6cf0'; ctx.beginPath(); ctx.ellipse(0, 0, 46, 30, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#5b3f96'; ctx.beginPath(); ctx.ellipse(0, 12, 34, 14, 0, 0, Math.PI); ctx.fill();
+  ctx.fillStyle = '#10131f'; ctx.beginPath(); ctx.arc(0, -4, 15, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ff5f6d'; ctx.beginPath(); ctx.arc((e.dir || 1) * 4, -4, 7, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+// ---------- 準星 ----------
+function drawCrosshair(side, p, dt) {
+  const a = aims[side], col = COLOR[side];
+  const k = Math.min(1, dt * 28);
+  a.x += (a.tx - a.x) * k; a.y += (a.ty - a.y) * k;
+  a.kick = Math.max(0, a.kick - dt * 7);
+  const r = 34 + a.kick * 16;
+  const empty = p.ammo <= 0;
+  ctx.save(); ctx.translate(a.x, a.y);
+  ctx.globalAlpha = p.reloading ? 0.45 : 1;
+  ctx.lineCap = 'round';
+  // 外圈黑邊讓準星在亮背景上也看得到
+  for (const [w, c] of [[9, 'rgba(0,0,0,.55)'], [4.5, empty ? '#ff5f6d' : col]]) {
+    ctx.strokeStyle = c; ctx.lineWidth = w;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.stroke();
+    for (let i = 0; i < 4; i++) { const ang = i * Math.PI / 2; ctx.beginPath(); ctx.moveTo(Math.cos(ang) * (r - 12), Math.sin(ang) * (r - 12)); ctx.lineTo(Math.cos(ang) * (r + 14), Math.sin(ang) * (r + 14)); ctx.stroke(); }
+  }
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, 7); ctx.fill();
+  // 彈匣：準星下方一排小點
+  ctx.globalAlpha = 1;
+  const n = state.mag, gap = 11, x0 = -(n - 1) * gap / 2;
+  for (let i = 0; i < n; i++) { ctx.fillStyle = i < p.ammo ? '#ffe27a' : 'rgba(255,255,255,.2)'; ctx.fillRect(x0 + i * gap - 3.5, r + 24, 7, 13); }
+  ctx.font = '800 22px system-ui'; ctx.textAlign = 'center';
+  const label = p.reloading ? '換彈中…槍口朝前' : empty ? '槍口朝上再朝前換彈！' : p.name;
+  ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.strokeText(label, 0, -r - 22);
+  ctx.fillStyle = empty || p.reloading ? (Math.sin(performance.now() / 110) > 0 ? '#ff6b7a' : '#fff') : col; ctx.fillText(label, 0, -r - 22);
+  ctx.restore();
+}
+
+// ---------- 文字工具 ----------
+function text(str, x, y, { size = 30, col = '#fff', align = 'center', weight = 800, stroke = true } = {}) {
+  ctx.font = `${weight} ${size}px system-ui, "Noto Sans TC", sans-serif`; ctx.textAlign = align;
+  if (stroke) { ctx.lineWidth = Math.max(4, size / 6); ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineJoin = 'round'; ctx.strokeText(str, x, y); }
+  ctx.fillStyle = col; ctx.fillText(str, x, y);
+}
+function drawButton(b) {
+  const t = performance.now() / 1000, pulse = 1 + Math.sin(t * 4) * 0.04;
+  ctx.save(); ctx.translate(b.x, b.y); ctx.scale(pulse, pulse);
+  ctx.globalAlpha = b.locked ? 0.35 : 1;
+  const rings = ['#fff', '#ff5f6d', '#fff', '#ff5f6d', '#fff27a'];
+  rings.forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(0, 0, b.r * (1 - i / rings.length), 0, 7); ctx.fill(); });
+  ctx.restore();
+  text(b.label, b.x, b.y + b.r + 52, { size: 40, col: b.locked ? 'rgba(255,255,255,.4)' : '#fff' });
+}
+function drawHud() {
+  // 血量
+  for (let i = 0; i < state.maxHp; i++) {
+    const x = 44 + i * 52, y = 50, on = i < state.hp;
+    ctx.save(); ctx.translate(x, y); ctx.scale(1.25, 1.25);
+    ctx.fillStyle = on ? '#ff5f6d' : 'rgba(255,255,255,.16)';
+    ctx.beginPath(); ctx.moveTo(0, 14); ctx.bezierCurveTo(-26, -6, -12, -24, 0, -10); ctx.bezierCurveTo(12, -24, 26, -6, 0, 14); ctx.fill();
+    ctx.restore();
+  }
+  text(`第 ${state.wave} 波`, W / 2, 46, { size: 30, col: '#c9d2ff' });
+  text(String(state.score), W / 2, 96, { size: 52 });
+  if (state.breakLeft > 0) text(`下一波 ${Math.ceil(state.breakLeft)}…`, W / 2, 140, { size: 26, col: '#d9ff4a' });
+  else text(`還有 ${state.left} 台`, W / 2, 134, { size: 22, col: 'rgba(255,255,255,.6)' });
+  // 玩家分數
+  SIDES.forEach((s) => {
+    const p = state.players[s]; if (!p.connected) return;
+    const x = s === 'A' ? 30 : W - 30, align = s === 'A' ? 'left' : 'right';
+    text(`${p.name}  ${p.score}`, x, H - 52, { size: 28, col: COLOR[s], align });
+    text(p.combo > 1 ? `連擊 ×${p.combo}` : ' ', x, H - 20, { size: 22, col: '#fff27a', align });
+  });
+}
+
+// ---------- 主迴圈 ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (shake > 0) { shake = Math.max(0, shake - dt * 3); ctx.translate((Math.random() - 0.5) * 28 * shake, (Math.random() - 0.5) * 28 * shake); }
+  ctx.drawImage(bg, 0, 0);
+  if (state) {
+    // 敵人：遠的先畫；位置對最新狀態做一點平滑
+    const seen = new Set();
+    const list = state.enemies.map((e) => {
+      seen.add(e.id);
+      let p = shown.get(e.id);
+      if (!p) { p = { x: e.x, y: e.y, h: e.h, born: now }; shown.set(e.id, p); }
+      const k = Math.min(1, dt * 18);
+      p.x += (e.x - p.x) * k; p.y += (e.y - p.y) * k; p.h += (e.h - p.h) * k;
+      return [e, p];
+    }).sort((u, v) => (u[0].type === 'drone' ? -1 : u[1].y) - (v[0].type === 'drone' ? -1 : v[1].y));
+    for (const id of shown.keys()) if (!seen.has(id)) shown.delete(id);
+    for (const [e, p] of list) {
+      ctx.globalAlpha = Math.min(1, (now - p.born) / 400);
+      if (e.type === 'drone') drawDrone(e, p); else drawWalker(e, p);
+    }
+    ctx.globalAlpha = 1;
+  }
+  drawFx(dt);
+  if (state) {
+    if (state.phase === 'lobby') {
+      text('🔫 手機神槍手', W / 2, 110, { size: 84, weight: 900 });
+      const n = SIDES.filter((s) => state.players[s].connected).length;
+      text(n ? '把準星移到靶子上，點手機螢幕開槍就開始' : '等待槍手加入…（掃左邊的 QR code）', W / 2, 190, { size: 30, col: '#d9ff4a' });
+      if (n) drawButton(state.button);
+    } else {
+      if (state.phase !== 'over') drawHud();
+      else {
+        ctx.fillStyle = 'rgba(5,7,15,.72)'; ctx.fillRect(0, 0, W, H);
+        text('防線被突破了', W / 2, 170, { size: 84, weight: 900, col: '#ff6b7a' });
+        text(`總分 ${state.score}　·　撐到第 ${state.wave} 波　·　最高 ${state.best}`, W / 2, 250, { size: 38 });
+        let y = 320;
+        for (const s of SIDES) {
+          const p = state.players[s]; if (!p.connected && !p.shots) continue;
+          const acc = p.shots ? Math.round(p.hits / p.shots * 100) : 0;
+          text(`${p.name || (s === 'A' ? '藍槍手' : '橘槍手')}　${p.score} 分　擊倒 ${p.kills}　命中率 ${acc}%`, W / 2, y, { size: 32, col: COLOR[s] }); y += 48;
+        }
+        drawButton(state.button);
+      }
+    }
+    if (banner) {
+      banner.t += dt; const u = banner.t / banner.life;
+      if (u >= 1) banner = null;
+      else { ctx.globalAlpha = Math.min(1, u * 6, (1 - u) * 4); text(banner.text, W / 2, 330, { size: 110, weight: 900, col: '#d9ff4a' }); ctx.globalAlpha = 1; }
+    }
+    for (const s of SIDES) if (state.players[s].connected) drawCrosshair(s, state.players[s], dt);
+  } else {
+    text('連線中…', W / 2, H / 2, { size: 40 });
+  }
+  if (hurtFlash > 0) {
+    hurtFlash = Math.max(0, hurtFlash - dt * 1.8);
+    const g = ctx.createRadialGradient(W / 2, H / 2, 260, W / 2, H / 2, 950);
+    g.addColorStop(0, 'rgba(255,0,30,0)'); g.addColorStop(1, `rgba(255,0,30,${0.75 * hurtFlash})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+  if (!sfx.ready()) { ctx.setTransform(1, 0, 0, 1, 0, 0); text('🔇 點一下畫面開啟音效', W / 2, H - 46, { size: 22, col: 'rgba(255,255,255,.7)' }); }
+  requestAnimationFrame(frame);
+}
+function drawFx(dt) {
+  for (let i = fx.length - 1; i >= 0; i--) {
+    const f = fx[i]; f.t += dt;
+    const u = f.t / f.life;
+    if (u >= 1) { fx.splice(i, 1); continue; }
+    ctx.save();
+    if (f.k === 'spark') {
+      f.vy += 900 * dt; f.x += f.vx * dt; f.y += f.vy * dt;
+      ctx.globalAlpha = 1 - u; ctx.fillStyle = f.col; ctx.fillRect(f.x - f.r / 2, f.y - f.r / 2, f.r, f.r);
+    } else if (f.k === 'flash') {
+      ctx.globalAlpha = 1 - u; ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, 90);
+      g.addColorStop(0, '#fff'); g.addColorStop(0.3, f.col); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(f.x - 90, f.y - 90, 180, 180);
+    } else if (f.k === 'hole') {
+      ctx.globalAlpha = (1 - u) * 0.8; ctx.fillStyle = '#05070f'; ctx.beginPath(); ctx.arc(f.x, f.y, 6, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 2; ctx.stroke();
+    } else if (f.k === 'ring') {
+      ctx.globalAlpha = 1 - u; ctx.strokeStyle = f.col; ctx.lineWidth = 8 * (1 - u);
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (0.4 + u * 1.2), 0, 7); ctx.stroke();
+    } else if (f.k === 'text') {
+      ctx.globalAlpha = Math.min(1, (1 - u) * 2.5);
+      text(f.text, f.x, f.y - u * 70, { size: f.size, col: f.col, weight: 900 });
+    }
+    ctx.restore();
+  }
+}
+requestAnimationFrame(frame);
+
+// ---------- 視窗縮放 ----------
+let scale = 1, offX = 0, offY = 0;
+function fit() {
+  scale = Math.min(innerWidth / W, innerHeight / H);
+  offX = (innerWidth - W * scale) / 2; offY = (innerHeight - H * scale) / 2;
+  stage.style.left = `${offX}px`; stage.style.top = `${offY}px`;
+  stage.style.transform = `scale(${scale})`;
+}
+addEventListener('resize', fit); fit();
+
+// ---------- 鍵盤 / 滑鼠試玩 ----------
+// 沒有手機也能測：按 M 讓滑鼠當一把槍（占用沒有手機的位置），左鍵射擊、右鍵或 R 換彈。
+let mouseSide = null;
+function toggleMouse() {
+  if (mouseSide) { ws.send({ type: 'kb', side: mouseSide, on: false }); mouseSide = null; }
+  else {
+    const free = SIDES.find((s) => !state?.players[s].connected);
+    if (!free) return;
+    mouseSide = free; ws.send({ type: 'kb', side: free, on: true });
+  }
+  stage.classList.toggle('mouse', !!mouseSide);
+}
+const toAim = (e) => ({ x: ((e.clientX - offX) / scale / W) * 2 - 1, y: ((e.clientY - offY) / scale / H) * 2 - 1 });
+let lastMouseSend = 0;
+addEventListener('pointermove', (e) => {
+  if (!mouseSide) return;
+  const now = performance.now(); if (now - lastMouseSend < 25) return; lastMouseSend = now;
+  ws.send({ type: 'aim', side: mouseSide, ...toAim(e) });
+});
+addEventListener('pointerdown', (e) => {
+  sfx.unlock();
+  if (!mouseSide || e.target.closest('button')) return;
+  if (e.button === 2) ws.send({ type: 'reload', side: mouseSide, stage: 'done' });
+  else ws.send({ type: 'fire', side: mouseSide, ...toAim(e) });
+});
+addEventListener('contextmenu', (e) => { if (mouseSide) e.preventDefault(); });
+addEventListener('keydown', (e) => {
+  sfx.unlock();
+  const k = e.key.toLowerCase();
+  if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); }
+  else if (k === 'm') toggleMouse();
+  else if (k === 'r' && mouseSide) ws.send({ type: 'reload', side: mouseSide, stage: 'done' });
+  else if (k === '0') ws.send({ type: 'reset' });
+});
+if (qs('mouse')) { const t = setInterval(() => { if (state && !mouseSide) { toggleMouse(); clearInterval(t); } }, 100); }

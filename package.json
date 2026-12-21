@@ -1,13 +1,13 @@
 {
   "name": "mobile-sensing-game",
   "version": "0.1.0",
-  "description": "手機體感遊戲合集：球拍對戰（手機當球拍）與《島口大開》（3D 浮島合作動作）",
+  "description": "手機體感遊戲合集：球拍對戰（手機當球拍）、《島口大開》（3D 浮島合作動作）與《手機神槍手》（手機當槍）",
   "main": "server/index.js",
   "type": "module",
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node test/check-syntax.mjs && node test/island-loop.test.mjs"
+    "test": "node test/check-syntax.mjs && node test/island-loop.test.mjs && node test/gun.test.mjs"
   },
   "license": "MIT",
   "dependencies": {

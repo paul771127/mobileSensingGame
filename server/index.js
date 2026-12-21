@@ -9,6 +9,7 @@ import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { Game } from './game.js';
 import { IslandGame } from './island.js';
+import { GunGame } from './gun.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -51,6 +52,10 @@ async function handleHttp(req, res) {
   if (pathname === '/island' || pathname === '/island/') pathname = '/island/display.html';
   if (pathname === '/island/controller' || pathname === '/island/c') pathname = '/island/controller.html';
 
+  // 《手機神槍手》
+  if (pathname === '/gun' || pathname === '/gun/') pathname = '/gun/display.html';
+  if (pathname === '/gun/controller' || pathname === '/gun/c') pathname = '/gun/controller.html';
+
   // Three.js 由 node_modules 直接提供（/vendor/three/… → node_modules/three/…）
   let baseDir = PUBLIC_DIR;
   if (pathname.startsWith('/vendor/three/')) { baseDir = THREE_DIR; pathname = pathname.slice('/vendor/three'.length); }
@@ -82,8 +87,8 @@ const rooms = new Map(); // code -> Room
 class Room {
   constructor(code, kind = 'tennis') {
     this.code = code;
-    this.kind = kind; // tennis | island
-    this.game = kind === 'island' ? new IslandGame() : new Game();
+    this.kind = kind; // tennis | island | gun
+    this.game = kind === 'island' ? new IslandGame() : kind === 'gun' ? new GunGame() : new Game();
     this.displays = new Set();
     this.controllers = { A: null, B: null };
     this.lastActivity = Date.now();
@@ -97,6 +102,8 @@ class Room {
     return this.displays.size === 0 && !this.controllers.A && !this.controllers.B;
   }
 }
+
+const KINDS = { tennis: '球拍對戰', island: '《島口大開》', gun: '《手機神槍手》' };
 
 function newRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -141,6 +148,7 @@ wss.on('connection', (ws) => {
 function handleMessage(ws, msg) {
   const room = ws.meta.room;
   if (room && room.kind === 'island' && handleIslandMessage(ws, room, msg)) return;
+  if (room && room.kind === 'gun' && handleGunMessage(ws, room, msg)) return;
   switch (msg.type) {
     case 'join': {
       // { type:'join', role:'display'|'controller', room?:'ABCD', side?:'A'|'B', name?, game?:'tennis'|'island' }
@@ -149,9 +157,9 @@ function handleMessage(ws, msg) {
       if (msg.role === 'controller' && !rooms.has(code)) {
         return safeSend(ws, JSON.stringify({ type: 'error', code: 'no_room', text: '找不到這個房號' }));
       }
-      const r = getOrCreateRoom(code, msg.game === 'island' ? 'island' : 'tennis');
+      const r = getOrCreateRoom(code, KINDS[msg.game] ? msg.game : 'tennis');
       if (msg.role === 'controller' && msg.game && msg.game !== r.kind) {
-        return safeSend(ws, JSON.stringify({ type: 'error', code: 'wrong_game', text: r.kind === 'island' ? '這是《島口大開》的房間，請用島口大開的手機頁面' : '這是球拍對戰的房間，請用球拍的手機頁面' }));
+        return safeSend(ws, JSON.stringify({ type: 'error', code: 'wrong_game', text: `這是${KINDS[r.kind]}的房間，請用${KINDS[r.kind]}的手機頁面` }));
       }
       ws.meta.room = r;
       ws.meta.role = msg.role;
@@ -289,6 +297,55 @@ function handleIslandMessage(ws, room, msg) {
   return false;
 }
 
+// 《手機神槍手》專用訊息；回傳 true 表示已處理
+function handleGunMessage(ws, room, msg) {
+  const game = room.game;
+  const isCtrl = ws.meta.role === 'controller';
+  const isDisplay = ws.meta.role === 'display';
+  // 手機用自己的位置；顯示端的滑鼠除錯玩家要指定 side，且只能操作沒有手機的位置
+  let side = null;
+  if (isCtrl) side = ws.meta.side;
+  else if (isDisplay && (msg.side === 'A' || msg.side === 'B') && !room.controllers[msg.side]) side = msg.side;
+  const sendPlayers = () => room.broadcast({ type: 'players', players: { A: game.players.A.connected, B: game.players.B.connected } });
+  switch (msg.type) {
+    case 'aim': {  // { x:-1..1, y:-1..1 } 槍口指向（0,0 = 螢幕正中間）；立刻轉給顯示端，準星不用等下一次狀態廣播
+      if (!side || (isDisplay && !game.players[side].kb)) return true;
+      game.setAim(side, Number(msg.x), Number(msg.y));
+      const p = game.players[side];
+      room.broadcast({ type: 'aim', side, x: p.x, y: p.y }, { displaysOnly: true });
+      return true;
+    }
+    case 'fire': { // { x?, y? } 點手機螢幕射擊
+      if (!side || (isDisplay && !game.players[side].kb)) return true;
+      room.lastActivity = Date.now();
+      const res = game.fire(side, msg.x, msg.y);
+      const p = game.players[side];
+      if (isCtrl) safeSend(ws, JSON.stringify({ type: 'fire_ack', ...res, ammo: p.ammo }));
+      room.broadcast({ type: 'state', state: game.snapshot() }); // 開槍結果馬上送，不等 30Hz
+      return true;
+    }
+    case 'reload': { // { stage:'up'|'done'|'cancel' } 槍口朝上 → 再朝前
+      if (!side || (isDisplay && !game.players[side].kb)) return true;
+      room.lastActivity = Date.now();
+      game.reload(side, msg.stage === 'up' || msg.stage === 'cancel' ? msg.stage : 'done');
+      return true;
+    }
+    case 'kb': {   // 顯示端滑鼠除錯玩家 { side, on }
+      const sd = msg.side === 'A' || msg.side === 'B' ? msg.side : null;
+      if (!isDisplay || !sd || room.controllers[sd]) return true;
+      game.setConnected(sd, msg.on !== false, '滑鼠', true);
+      sendPlayers();
+      return true;
+    }
+    case 'swing': case 'move': case 'offset': case 'pose': case 'bot': case 'act':
+      return true; // 其他遊戲的訊息，這裡忽略
+    case 'reset':
+      game.resetMatch();
+      return true;
+  }
+  return false;
+}
+
 function leave(ws) {
   const r = ws.meta.room;
   if (!r) return;
@@ -371,6 +428,7 @@ server.listen(PORT, () => {
   console.log(`\n🎾 Mobile Sensing Game server`);
   console.log(`   球拍對戰顯示端:      ${proto}://localhost:${PORT}/display`);
   console.log(`   島口大開顯示端:      ${proto}://localhost:${PORT}/island`);
+  console.log(`   手機神槍手顯示端:    ${proto}://localhost:${PORT}/gun`);
   for (const h of lanAddresses()) console.log(`   區網網址:            ${proto}://${h}:${PORT}/`);
   if (!isSecure) {
     const sep = process.platform === 'win32' ? '\\' : '/';
