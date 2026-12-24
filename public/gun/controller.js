@@ -29,6 +29,12 @@ const ws = connect(onMessage, () => { if (joined) sendJoin(); });
 function sendJoin() { ws.send({ type: 'join', role: 'controller', game: 'gun', room, side: mySide || qs('side'), name: $('name').value, cid }); }
 
 let lastState = null, ammo = 8, mag = 8;
+let rtt = null;
+// 節拍校準：這支手機從手指碰到螢幕到送出之間的固定延遲（毫秒）。只影響合拍判定，與瞄準取樣補償（70 ms）無關
+const TAP_LAGS = [0, 20, 40, 60, 80, 100, -40, -20];
+let tapLagIdx = 0;
+try { tapLagIdx = Math.max(0, TAP_LAGS.indexOf(Number(localStorage.getItem('gunTapLag') || 0))); } catch { /* ignore */ }
+const tapLag = () => Math.round((rtt || 0) / 2 + TAP_LAGS[tapLagIdx]);
 function onMessage(msg) {
   if (msg.type === 'joined') {
     mySide = msg.side; room = msg.room; joined = true;
@@ -46,8 +52,12 @@ function onMessage(msg) {
     const me = msg.state.players?.[mySide];
     if (me) { ammo = me.ammo; mag = msg.state.mag; }
     render();
+  } else if (msg.type === 'pong') {
+    const r = Date.now() - msg.t;               // 來回延遲；取平滑值的一半當作點按送到伺服器的時間
+    if (r >= 0 && r < 2000) rtt = rtt == null ? r : rtt * 0.7 + r * 0.3;
   } else if (msg.type === 'fire_ack') {
     ammo = msg.ammo;
+    if (msg.beat && !msg.kill) buzz([10, 20, 10]);
     if (msg.kill) { buzz([15, 40, 30]); if (sound) sfx.play(msg.head ? 'head' : 'kill'); }
     render();
   }
@@ -70,12 +80,12 @@ function render() {
   if (reloadState === 'up') { big = '⬇ 槍口朝前'; sub = '彈夾退出了，把槍口放回前方就裝好'; }
   else if (ammo <= 0) { big = '沒子彈了！'; sub = '槍口朝上 ⬆ 再朝前 ⬇ 換彈夾'; }
   else if (!orient) sub = '沒有收到姿態資料，準星不會動（iPhone 需要 HTTPS）';
-  else if (s?.phase === 'lobby') sub = '瞄準螢幕中間的靶子，點一下開始';
-  else if (s?.phase === 'over') sub = `結束！總分 ${s.score}。射「再來一局」重新開始`;
+  else if (s?.phase === 'lobby') sub = '瞄準螢幕上的靶子選模式，點一下開始';
+  else if (s?.phase === 'over') sub = `${s.result === 'clear' ? '進站！' : '結束！'}總分 ${s.score}。射螢幕上的靶子再來一次`;
   else if (ammo <= 2) sub = '快沒子彈了：槍口朝上再朝前換彈夾';
   $('big').textContent = flashText || big;
   $('sub').textContent = sub;
-  $('score').textContent = me && s.phase !== 'lobby' ? `第 ${s.wave} 波　我的分數 ${me.score}　連擊 ${me.combo}` : '';
+  $('score').textContent = !me || s.phase === 'lobby' ? '' : s.mode === 'endless' ? `第 ${s.wave} 波　我的分數 ${me.score}　連擊 ${me.combo}` : `我的分數 ${me.score}　合拍 ${me.onBeat}　連擊 ${me.combo}`;
   $('roomLabel').textContent = `房號 ${room}  ${ws.open ? '' : '（重新連線中…）'}`;
 }
 
@@ -227,7 +237,7 @@ $('fireZone').addEventListener('pointerdown', (e) => {
   sfx.unlock();
   if (reloadState === 'up') { flash('empty', '⬇ 先把槍口朝前'); return; }
   const a = aimForShot();
-  ws.send({ type: 'fire', x: +a.x.toFixed(4), y: +a.y.toFixed(4) });
+  ws.send({ type: 'fire', x: +a.x.toFixed(4), y: +a.y.toFixed(4), lag: tapLag() });
   if (ammo <= 0) { buzz(8); if (sound) sfx.play('empty'); flash('empty', '沒子彈了！', 400); return; }
   ammo--; // 先自己扣，伺服器回覆後會校正
   buzz(35); if (sound) sfx.play('shot');
@@ -250,6 +260,9 @@ $('sens').onclick = () => { rangeIdx = (rangeIdx + 1) % RANGES.length; $('sens')
 $('flipX').onclick = () => { flipX = !flipX; $('flipX').textContent = `左右反轉：${flipX ? '開' : '關'}`; };
 $('flipY').onclick = () => { flipY = !flipY; $('flipY').textContent = `上下反轉：${flipY ? '開' : '關'}`; };
 $('flipUi').onclick = () => { const on = playScreen.classList.toggle('flip'); $('flipUi').textContent = `畫面倒轉（槍口朝前時看得懂）：${on ? '開' : '關'}`; };
+const showTapLag = () => { const v = TAP_LAGS[tapLagIdx]; $('tapLag').textContent = `節拍校準：${v > 0 ? '+' : ''}${v} ms（總是太晚就加大）`; };
+$('tapLag').onclick = () => { tapLagIdx = (tapLagIdx + 1) % TAP_LAGS.length; showTapLag(); try { localStorage.setItem('gunTapLag', TAP_LAGS[tapLagIdx]); } catch { /* ignore */ } };
+showTapLag();
 $('vib').onclick = () => { vibrate = !vibrate; $('vib').textContent = `震動：${vibrate ? '開' : '關'}`; };
 $('snd').onclick = () => { sound = !sound; $('snd').textContent = `手機音效：${sound ? '開' : '關'}`; };
 $('manualReload').onclick = () => { reloadState = 'idle'; finishReload(); $('panel').classList.remove('on'); };

@@ -315,10 +315,10 @@ function handleGunMessage(ws, room, msg) {
       room.broadcast({ type: 'aim', side, x: p.x, y: p.y }, { displaysOnly: true });
       return true;
     }
-    case 'fire': { // { x?, y? } 點手機螢幕射擊
+    case 'fire': { // { x?, y?, lag? } 點手機螢幕射擊；lag = 這一下點按的延遲（毫秒），只用來判斷合拍
       if (!side || (isDisplay && !game.players[side].kb)) return true;
       room.lastActivity = Date.now();
-      const res = game.fire(side, msg.x, msg.y);
+      const res = game.fire(side, msg.x, msg.y, Number(msg.lag) / 1000);
       const p = game.players[side];
       if (isCtrl) safeSend(ws, JSON.stringify({ type: 'fire_ack', ...res, ammo: p.ammo }));
       room.broadcast({ type: 'state', state: game.snapshot() }); // 開槍結果馬上送，不等 30Hz
@@ -341,6 +341,12 @@ function handleGunMessage(ws, room, msg) {
       return true; // 其他遊戲的訊息，這裡忽略
     case 'reset':
       game.resetMatch();
+      return true;
+    case 'practice': // 顯示端：末班車練習模式開關（大廳才能切）
+      if (isDisplay && game.phase === 'lobby') game.practice = !!msg.on;
+      return true;
+    case 'start':  // 顯示端除錯：{ mode:'range' } 進靜止靶場核對弱點對齊
+      if (isDisplay && msg.mode === 'range' && game.phase === 'lobby') game.start('range');
       return true;
   }
   return false;

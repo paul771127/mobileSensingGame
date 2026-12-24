@@ -3,11 +3,21 @@
 //   敵人從遠處走近，走到面前就會攻擊（全隊共用血量）。一到兩人合作，無限波次拚分數。
 // 座標：虛擬畫面 1600×900，瞄準 x、y 為 -1..1（0,0 = 螢幕正中間）。
 
+//
+// 兩種模式：endless = 原版無限守線；train = 「末班車」節拍關卡（資料與判定在 public/gun/train-shared.js，與顯示端共用）。
+import { BEAT, LEVEL_SEC, COUNT_IN, ON_BEAT_WINDOW, ON_BEAT_BONUS, TRAIN_TYPES, LEVEL_1, projectTrain, hitTestTrain, weakPoint, beatError } from '../public/gun/train-shared.js';
+
 export const FIELD = { w: 1600, h: 900 };
 export const MAG_SIZE = 8;
 export const MAX_HP = 5;
 const SIDES = ['A', 'B'];
 const FIRE_CD = 0.11;          // 兩發之間最短間隔（秒）
+// 靶場的九個位置：[種類, 深度 t, 畫面 x]
+const RANGE_SLOTS = [
+  ['grunt', 0.2, 290], ['runner', 0.2, 540], ['tank', 0.2, 800],
+  ['grunt', 0.5, 420], ['runner', 0.5, 650], ['tank', 0.5, 1060],
+  ['grunt', 0.85, 230], ['runner', 0.85, 830], ['tank', 0.85, 1370],
+];
 const OVER_LOCK = 1.5;         // 結算後多久才能射「再來一局」
 const HORIZON = 400, NEAR_Y = 860;
 
@@ -53,8 +63,10 @@ export class GunGame {
     this.opts = opts;
     this.rand = opts.seed != null ? mulberry32(opts.seed) : Math.random;
     this.players = {};
-    for (const s of SIDES) this.players[s] = { connected: false, name: '', kb: false, bot: false, x: 0, y: 0, ammo: MAG_SIZE, reloading: false, score: 0, shots: 0, hits: 0, kills: 0, combo: 0, cd: 0 };
-    this.best = 0;
+    for (const s of SIDES) this.players[s] = { connected: false, name: '', kb: false, bot: false, x: 0, y: 0, ammo: MAG_SIZE, reloading: false, score: 0, shots: 0, hits: 0, kills: 0, combo: 0, cd: 0, onBeat: 0, weak: 0 };
+    this.best = 0; this.bestTrain = 0;
+    this.practice = false;      // 末班車練習：保險絲耗盡仍跑完，成績註明為練習
+    this.mode = 'endless';      // endless | train | range（range = 末班車的靜止靶場，用來核對弱點對齊）
     this.eventSeq = 0;
     this.enemySeq = 0;
     this.time = 0;
@@ -80,19 +92,28 @@ export class GunGame {
     this.hp = MAX_HP;
     this.wave = 0;
     this.toSpawn = 0; this.spawnTimer = 0; this.breakLeft = 0; this.droneTimer = 8;
-    for (const s of SIDES) Object.assign(this.players[s], { ammo: MAG_SIZE, reloading: false, score: 0, shots: 0, hits: 0, kills: 0, combo: 0, cd: 0 });
+    this.lt = -COUNT_IN; this.schedIdx = 0; this.result = null; this.blown = false; // 末班車：關卡時間（秒）、排程指標、clear | fail
+    for (const s of SIDES) Object.assign(this.players[s], { ammo: MAG_SIZE, reloading: false, score: 0, shots: 0, hits: 0, kills: 0, combo: 0, cd: 0, onBeat: 0, weak: 0 });
   }
-  start() {
+  start(mode = 'endless') {
     this.resetMatch();
+    this.mode = mode === 'train' || mode === 'range' ? mode : 'endless';
     this.phase = 'playing';
-    this.emit({ k: 'start' });
-    this.nextWave();
+    this.emit({ k: 'start', mode: this.mode });
+    if (this.mode === 'endless') this.nextWave();
+    if (this.mode === 'range') { this.lt = 0; this.rangeSlots = RANGE_SLOTS.map(() => ({ enemy: null, wait: 0 })); }
   }
+  get isTrain() { return this.mode !== 'endless'; } // 使用末班車的投影與弱點判定
+  proj(e) { return this.isTrain ? projectTrain(e) : project(e); }
 
-  // 大廳 / 結算畫面中央的靶子：射它就開始
-  get button() {
-    if (this.phase === 'playing') return null;
-    return { x: FIELD.w / 2, y: 600, r: 95, label: this.phase === 'over' ? '再來一局' : '射我開始', locked: this.phase === 'over' && this.phaseTime < OVER_LOCK };
+  // 大廳 / 結算畫面的靶子：射它就開始。大廳有兩個（選模式），結算一個（同模式再來）
+  get buttons() {
+    if (this.phase === 'playing') return [];
+    if (this.phase === 'over') return [{ x: FIELD.w / 2, y: 620, r: 90, label: this.isTrain ? (this.result === 'clear' ? '再搭一班' : '射靶重試') : '再來一局', mode: this.mode, locked: this.phaseTime < OVER_LOCK }];
+    return [
+      { x: 660, y: 560, r: 85, label: '無限守線', sub: '原版：撐越久越好', mode: 'endless', locked: false },
+      { x: 940, y: 560, r: 85, label: '末班車', sub: this.practice ? '雨棚夜市 60 秒 · 練習' : '第一關 雨棚夜市 60 秒', mode: 'train', locked: false },
+    ];
   }
 
   // ---------- 輸入 ----------
@@ -116,8 +137,9 @@ export class GunGame {
     return true;
   }
 
-  // 射擊。回傳 { ok, empty?, hit?, head?, kill? }
-  fire(side, x, y) {
+  // 射擊。回傳 { ok, empty?, hit?, head?, kill?, beat? }
+  //   lag = 這一下點按從手指到伺服器花掉的時間（秒，網路延遲 + 裝置校準），只用來判斷合拍，與瞄準取樣補償無關
+  fire(side, x, y, lag = 0) {
     const p = this.players[side];
     if (!p || !p.connected) return { ok: false };
     if (x != null && y != null) this.setAim(side, Number(x), Number(y));
@@ -128,31 +150,43 @@ export class GunGame {
     p.ammo--;
     this.emit({ k: 'shot', side, x: a.x, y: a.y });
 
-    const btn = this.button;
-    if (btn) {
-      if (!btn.locked && Math.hypot(a.x - btn.x, a.y - btn.y) <= btn.r + 10) { this.start(); return { ok: true, hit: true }; }
+    if (this.phase !== 'playing') {
+      for (const btn of this.buttons) {
+        if (!btn.locked && Math.hypot(a.x - btn.x, a.y - btn.y) <= btn.r + 10) { this.start(btn.mode); return { ok: true, hit: true }; }
+      }
       return { ok: true, hit: false };
     }
+    const train = this.isTrain;
+    if (train && this.lt < 0) return { ok: true, hit: false }; // 預備拍：可以試槍，不計分
     p.shots++;
+    // 合拍：點按時間（扣掉延遲）離最近一拍夠近。脫拍一樣有傷害，只是沒有加成
+    const lagSec = clamp(Number(lag) || 0, -0.15, 0.4);
+    const beat = train && beatError(this.lt - lagSec) <= ON_BEAT_WINDOW;
+    const types = train ? TRAIN_TYPES : ENEMY_TYPES;
     // 由近到遠找第一個被打中的敵人
     const order = [...this.enemies].sort((u, v) => this.depth(v) - this.depth(u));
     for (const e of order) {
-      const part = hitTest(e, a.x, a.y);
+      if (e.gone) continue;
+      const part = train ? hitTestTrain(e, a.x, a.y) : hitTest(e, a.x, a.y);
       if (!part) continue;
       const head = part === 'head';
       e.hp -= head ? 2 : 1; e.flash = 0.12;
       p.hits++; p.combo++;
+      if (head) p.weak++;
+      if (beat) p.onBeat++;
       if (e.hp <= 0) {
         const mult = 1 + Math.min(p.combo, 20) * 0.05;
-        const pts = Math.round(ENEMY_TYPES[e.type].pts * (head ? 1.5 : 1) * mult / 10) * 10;
+        const pts = Math.round(types[e.type].pts * (head ? 1.5 : 1) * mult / 10) * 10 + (beat ? ON_BEAT_BONUS : 0);
         p.score += pts; p.kills++;
         this.enemies.splice(this.enemies.indexOf(e), 1);
-        const pr = project(e);
-        this.emit({ k: 'kill', side, x: pr.x, y: e.type === 'drone' ? pr.y : pr.y - pr.h * 0.5, h: pr.h, head, pts, etype: e.type });
-        return { ok: true, hit: true, head, kill: true };
+        const pr = this.proj(e);
+        // x,y = 機身中心（碎片從這裡散開）；sx,sy = 實際射擊點（命中火花在這裡）
+        this.emit({ k: 'kill', side, x: pr.x, y: e.type === 'drone' ? pr.y : pr.y - pr.h * 0.5, h: pr.h, sx: a.x, sy: a.y, head, pts, etype: e.type, beat });
+        return { ok: true, hit: true, head, kill: true, beat };
       }
-      this.emit({ k: 'hit', side, x: a.x, y: a.y, head });
-      return { ok: true, hit: true, head, kill: false };
+      if (beat) p.score += ON_BEAT_BONUS; // 合拍只給打中目標的那一發，空點不會刷分
+      this.emit({ k: 'hit', side, x: a.x, y: a.y, head, beat });
+      return { ok: true, hit: true, head, kill: false, beat };
     }
     p.combo = 0;
     return { ok: true, hit: false };
@@ -205,6 +239,7 @@ export class GunGame {
       return;
     }
     this.idle = 0;
+    if (this.isTrain) return this.updateTrain(dt);
 
     const speedMul = 1 + Math.min(this.wave - 1, 12) * 0.07;
     // 出怪
@@ -242,14 +277,69 @@ export class GunGame {
       }
     }
   }
+  // ---------- 末班車：固定排程的節拍關卡 ----------
+  // 靜止靶場：三種地面兵各放遠、中、近一台，全部 4 格血（紅燈扣 2、身體扣 1 看得出差別），不會攻擊，打掉 1 秒後補回
+  updateRange(dt) {
+    RANGE_SLOTS.forEach(([type, t, x], i) => {
+      const slot = this.rangeSlots[i];
+      if (slot.enemy && this.enemies.includes(slot.enemy)) { if (slot.enemy.flash > 0) slot.enemy.flash -= dt; return; }
+      slot.enemy = null; slot.wait -= dt;
+      if (slot.wait > 0) return;
+      const k = t * t * 0.55 + t * 0.45;
+      slot.enemy = { id: ++this.enemySeq, type, hp: 4, maxHp: 4, lane: (x - FIELD.w / 2) / (150 + 470 * k), stop: t, sb: 0, cb: Infinity, ab: Infinity, t, phase: 0, flash: 0, gone: false, leave: 0 };
+      this.enemies.push(slot.enemy); slot.wait = 1;
+    });
+  }
+  updateTrain(dt) {
+    if (this.mode === 'range') return this.updateRange(dt);
+    this.lt += dt;
+    const beat = this.lt / BEAT;
+    // 依排程出場
+    while (this.schedIdx < LEVEL_1.length && LEVEL_1[this.schedIdx].spawn <= beat) {
+      const s = LEVEL_1[this.schedIdx++];
+      if (s.duo && this.humans < 2) continue;
+      const T = TRAIN_TYPES[s.type];
+      const e = { id: ++this.enemySeq, type: s.type, hp: T.hp, maxHp: T.hp, lane: s.lane, stop: s.stop, sb: s.spawn, cb: s.cue, ab: s.cue + T.atkDelay, t: 0, phase: 0, flash: 0, gone: false, leave: 0 };
+      if (s.type === 'drone') { e.dir = s.lane < 0 ? 1 : -1; e.px = e.dir > 0 ? -140 : FIELD.w + 140; e.py = 150 + (e.id % 3) * 45; }
+      this.enemies.push(e);
+    }
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.flash > 0) e.flash -= dt;
+      e.phase += dt * 4;
+      if (e.type === 'drone') { // 空中機只是加分目標，飛過去就沒了，不影響過關
+        e.px += e.dir * 300 * dt;
+        if (e.px < -160 || e.px > FIELD.w + 160) this.enemies.splice(i, 1);
+        continue;
+      }
+      if (e.gone) { // 攻擊完從車旁掠過
+        e.leave += dt; e.t += dt * 1.5;
+        if (e.leave > 0.45) this.enemies.splice(i, 1);
+        continue;
+      }
+      // 滑進來：提示拍的前一拍就停好，紅燈不再移動
+      const u = clamp((beat - e.sb) / Math.max(1, e.cb - e.sb - 1), 0, 1);
+      e.t = e.stop * (1 - (1 - u) ** 3);
+      if (beat >= e.ab) { e.gone = true; this.hurt(e); if (this.phase !== 'playing') return; }
+    }
+    if (this.lt >= LEVEL_SEC) { // 撐到進站：通關
+      this.phase = 'over'; this.phaseTime = 0; this.result = 'clear';
+      this.enemies = [];
+      if (!this.blown) this.bestTrain = Math.max(this.bestTrain, this.totalScore);
+      this.emit({ k: 'clear' });
+    }
+  }
+
   hurt(e) {
     this.hp = Math.max(0, this.hp - 1);
     for (const s of SIDES) this.players[s].combo = 0;
-    const pr = project(e);
+    const pr = this.proj(e);
     this.emit({ k: 'hurt', x: pr.x, y: pr.y - pr.h * 0.5 });
+    if (this.hp <= 0 && this.mode === 'train' && this.practice) { this.blown = true; return; }
     if (this.hp <= 0) {
       this.phase = 'over'; this.phaseTime = 0;
-      this.best = Math.max(this.best, this.totalScore);
+      if (this.isTrain) { this.result = 'fail'; this.bestTrain = Math.max(this.bestTrain, this.totalScore); }
+      else this.best = Math.max(this.best, this.totalScore);
       this.emit({ k: 'over' });
     }
   }
@@ -261,14 +351,22 @@ export class GunGame {
     const players = {};
     for (const s of SIDES) {
       const p = this.players[s];
-      players[s] = { connected: p.connected, name: p.name, kb: p.kb, x: r3(p.x), y: r3(p.y), ammo: p.ammo, reloading: p.reloading, score: p.score, shots: p.shots, hits: p.hits, kills: p.kills, combo: p.combo };
+      players[s] = { connected: p.connected, name: p.name, kb: p.kb, x: r3(p.x), y: r3(p.y), ammo: p.ammo, reloading: p.reloading, score: p.score, shots: p.shots, hits: p.hits, kills: p.kills, combo: p.combo, onBeat: p.onBeat, weak: p.weak };
     }
+    const train = this.isTrain && this.phase !== 'lobby';
+    const beat = this.lt / BEAT;
     return {
-      game: 'gun', phase: this.phase, phaseTime: r1(this.phaseTime),
+      game: 'gun', mode: this.phase === 'lobby' ? null : this.mode, phase: this.phase, phaseTime: r1(this.phaseTime),
+      lt: r3(this.lt), levelSec: LEVEL_SEC, result: this.result, practice: this.practice, blown: this.blown, paused: this.phase === 'playing' && this.humans === 0,
       wave: this.wave, breakLeft: r1(Math.max(0, this.breakLeft)), left: this.toSpawn + this.enemies.filter((e) => e.type !== 'drone').length,
-      hp: this.hp, maxHp: MAX_HP, mag: MAG_SIZE, score: this.totalScore, best: this.best,
-      players, button: this.button,
-      enemies: this.enemies.map((e) => { const p = project(e); return { id: e.id, type: e.type, x: r1(p.x), y: r1(p.y), h: r1(p.h), hp: e.hp, maxHp: e.maxHp, near: e.t >= 1, atk: e.t >= 1 ? r1(e.atk) : null, flash: e.flash > 0, ph: r1(e.phase), dir: e.dir }; }),
+      hp: this.hp, maxHp: MAX_HP, mag: MAG_SIZE, score: this.totalScore, best: this.isTrain ? this.bestTrain : this.best,
+      players, buttons: this.buttons,
+      enemies: train ? this.enemies.map((e) => {
+        const p = projectTrain(e), w = weakPoint(e.type, p), warn = e.type !== 'drone' && !e.gone && beat >= e.cb;
+        return { id: e.id, type: e.type, x: r1(p.x), y: r1(p.y), h: r1(p.h), hp: e.hp, maxHp: e.maxHp, flash: e.flash > 0, ph: r1(e.phase), dir: e.dir,
+          wx: w && r1(w.x), wy: w && r1(w.y), wrx: w && r1(w.rx), wry: w && r1(w.ry), cb: Number.isFinite(e.cb) ? e.cb : null, ab: Number.isFinite(e.ab) ? e.ab : null, gone: e.gone,
+          near: warn, atk: warn ? r1((e.ab - beat) * BEAT * 0.9) : null };
+      }) : this.enemies.map((e) => { const p = project(e); return { id: e.id, type: e.type, x: r1(p.x), y: r1(p.y), h: r1(p.h), hp: e.hp, maxHp: e.maxHp, near: e.t >= 1, atk: e.t >= 1 ? r1(e.atk) : null, flash: e.flash > 0, ph: r1(e.phase), dir: e.dir }; }),
       events: this.events.map(({ at, ...ev }) => ev),
     };
   }

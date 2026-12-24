@@ -6,7 +6,7 @@ import { GunGame, FIELD, MAG_SIZE, MAX_HP, project, hitTest } from '../server/gu
 const DT = 1 / 60;
 const step = (g, sec) => { for (let i = 0; i < Math.round(sec / DT); i++) g.update(DT); };
 const toAim = (x, y) => [x / (FIELD.w / 2) - 1, y / (FIELD.h / 2) - 1];
-const aimAtButton = (g) => toAim(g.button.x, g.button.y);
+const aimAtButton = (g, i = 0) => toAim(g.buttons[i].x, g.buttons[i].y);
 function shootEnemy(g, side, e, part = 'body') {
   const p = project(e);
   const y = e.type === 'drone' ? p.y : part === 'head' ? p.y - p.h * 0.82 : p.y - p.h * 0.4;
@@ -28,7 +28,8 @@ function shootEnemy(g, side, e, part = 'body') {
   assert.equal(g.phase, 'playing');
   assert.equal(g.wave, 1);
   assert.equal(g.players.A.ammo, MAG_SIZE, '開局補滿彈匣');
-  assert.equal(g.button, null);
+  assert.equal(g.buttons.length, 0);
+  assert.equal(g.mode, 'endless');
   console.log('✓ 射靶開始');
 }
 
@@ -100,7 +101,7 @@ function shootEnemy(g, side, e, part = 'body') {
   assert.equal(g.hp, 0);
   assert.ok(t > 8, `不會一開始就輸（${t.toFixed(1)}s）`);
   const snap = g.snapshot();
-  assert.equal(snap.button.label, '再來一局');
+  assert.equal(snap.buttons[0].label, '再來一局');
   g.fire('A', ...aimAtButton(g));
   assert.equal(g.phase, 'over', '剛結束時鎖住，避免連射誤觸');
   step(g, 1.6);

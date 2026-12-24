@@ -2,6 +2,7 @@
 // 伺服器送來敵人在畫面上的位置（腳底 x,y 與身高 h）、玩家準星與事件；這裡只負責畫與播音效。
 import { connect, qs } from '/common.js';
 import * as sfx from '/gun/sfx.js';
+import { createTrainView } from '/gun/train-view.js';
 
 const $ = (id) => document.getElementById(id);
 const W = 1600, H = 900, HORIZON = 400;
@@ -13,7 +14,9 @@ const stage = $('stage');
 let roomCode = (qs('room') || '').toUpperCase();
 let joinedMsg = null;
 let state = null;
+let stateAt = 0;
 let lastEventId = 0, skipOldEvents = true;
+const isTrain = () => !!state && state.phase !== 'lobby' && (state.mode === 'train' || state.mode === 'range');
 const aims = { A: { x: W / 2, y: H / 2, tx: W / 2, ty: H / 2, kick: 0 }, B: { x: W / 2, y: H / 2, tx: W / 2, ty: H / 2, kick: 0 } };
 const shown = new Map();  // 敵人 id → 平滑後的畫面位置
 const fx = [];            // 特效
@@ -30,14 +33,14 @@ function onMessage(msg) {
     loadQr(); buildHostPicker();
   } else if (msg.type === 'state') {
     if (msg.state.game !== 'gun') return;
-    state = msg.state;
+    state = msg.state; stateAt = performance.now();
     for (const s of SIDES) setAim(s, state.players[s].x, state.players[s].y);
     handleEvents(state.events || []);
     const lobby = state.phase === 'lobby';
     $('lobby').style.display = lobby ? 'flex' : 'none';
     $('howto').style.display = lobby ? 'block' : 'none';
     $('roombox').style.display = lobby ? 'none' : 'flex';
-    $('keys').style.display = state.phase === 'playing' ? 'none' : 'block';
+    $('keys').style.display = lobby ? 'block' : 'none';
   } else if (msg.type === 'aim') {
     setAim(msg.side, msg.x, msg.y);
   }
@@ -79,6 +82,8 @@ function handleEvents(events) {
     if (ev.id <= lastEventId) continue;
     lastEventId = ev.id;
     const col = COLOR[ev.side] || '#fff';
+    if (ev.k === 'start') trainMode = ev.mode !== 'endless';
+    if (trainMode && handleTrainEvent(ev, col)) continue;
     switch (ev.k) {
       case 'shot':
         aims[ev.side].kick = 1;
@@ -109,6 +114,23 @@ function handleEvents(events) {
         sfx.play('over'); break;
     }
   }
+}
+// 末班車模式的事件：命中演出交給 train-view，這裡只處理音效與分數字
+let trainMode = false;
+function handleTrainEvent(ev, col) {
+  tv.onEvent(ev, aims);
+  switch (ev.k) {
+    case 'shot': aims[ev.side].kick = 1; sfx.play('shot'); return true;
+    case 'hit': sfx.play(ev.head ? 'head' : 'hit'); return true;
+    case 'kill':
+      fx.push({ k: 'text', x: ev.x, y: ev.y - ev.h * 0.45, t: 0, life: 0.9, text: `${ev.beat ? '合拍 ' : ''}+${ev.pts}`, col: ev.beat ? '#fff4c8' : col, size: ev.head ? 40 : 34 });
+      sfx.play(ev.head ? 'head' : 'kill'); return true;
+    case 'reload': sfx.play('reload'); return true;
+    case 'hurt': sfx.play('hurt'); return true;
+    case 'clear': sfx.play('wave'); return true;
+    case 'start': shown.clear(); fx.length = 0; return true;
+  }
+  return false; // empty、over 等沿用原版
 }
 function sparks(x, y, col, n, scale = 1) {
   for (let i = 0; i < n; i++) {
@@ -225,6 +247,10 @@ function drawDrone(e, p) {
   ctx.restore();
 }
 
+// ---------- 末班車畫面 ----------
+const tv = createTrainView({ ctx, W, H, COLOR, text: (...a) => text(...a), fallbackBg: bg, drawWalker, drawDrone, drawCrosshairOld: (...a) => drawCrosshair(...a) });
+try { tv.calm = qs('calm') != null ? qs('calm') !== '0' : (localStorage.getItem('gunCalm') ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? '1' : '0')) === '1'; } catch { /* ignore */ }
+
 // ---------- 準星 ----------
 function drawCrosshair(side, p, dt) {
   const a = aims[side], col = COLOR[side];
@@ -268,6 +294,7 @@ function drawButton(b) {
   rings.forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(0, 0, b.r * (1 - i / rings.length), 0, 7); ctx.fill(); });
   ctx.restore();
   text(b.label, b.x, b.y + b.r + 52, { size: 40, col: b.locked ? 'rgba(255,255,255,.4)' : '#fff' });
+  if (b.sub) text(b.sub, b.x, b.y + b.r + 86, { size: 20, col: 'rgba(255,255,255,.7)' });
 }
 function drawHud() {
   // 血量
@@ -296,6 +323,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (isTrain()) { frameTrain(now, dt); requestAnimationFrame(frame); return; }
   if (shake > 0) { shake = Math.max(0, shake - dt * 3); ctx.translate((Math.random() - 0.5) * 28 * shake, (Math.random() - 0.5) * 28 * shake); }
   ctx.drawImage(bg, 0, 0);
   if (state) {
@@ -322,7 +350,8 @@ function frame(now) {
       text('🔫 手機神槍手', W / 2, 110, { size: 84, weight: 900 });
       const n = SIDES.filter((s) => state.players[s].connected).length;
       text(n ? '把準星移到靶子上，點手機螢幕開槍就開始' : '等待槍手加入…（掃左邊的 QR code）', W / 2, 190, { size: 30, col: '#d9ff4a' });
-      if (n) drawButton(state.button);
+      if (n) for (const b of state.buttons) drawButton(b);
+      if (tv.missing.length) text(`末班車缺 ${tv.missing.length} 個素材，改用原版繪製（路徑見 console）`, W / 2, H - 80, { size: 18, col: '#ff9f2e' });
     } else {
       if (state.phase !== 'over') drawHud();
       else {
@@ -335,7 +364,7 @@ function frame(now) {
           const acc = p.shots ? Math.round(p.hits / p.shots * 100) : 0;
           text(`${p.name || (s === 'A' ? '藍槍手' : '橘槍手')}　${p.score} 分　擊倒 ${p.kills}　命中率 ${acc}%`, W / 2, y, { size: 32, col: COLOR[s] }); y += 48;
         }
-        drawButton(state.button);
+        for (const b of state.buttons) drawButton(b);
       }
     }
     if (banner) {
@@ -355,6 +384,33 @@ function frame(now) {
   }
   if (!sfx.ready()) { ctx.setTransform(1, 0, 0, 1, 0, 0); text('🔇 點一下畫面開啟音效', W / 2, H - 46, { size: 22, col: 'rgba(255,255,255,.7)' }); }
   requestAnimationFrame(frame);
+}
+// 敵人位置對最新狀態做一點平滑；回傳 [[enemy, pos], …]
+function smoothEnemies(now, dt) {
+  const seen = new Set();
+  const list = state.enemies.map((e) => {
+    seen.add(e.id);
+    let p = shown.get(e.id);
+    if (!p) { p = { x: e.x, y: e.y, h: e.h, born: now }; shown.set(e.id, p); }
+    const k = Math.min(1, dt * 18);
+    p.x += (e.x - p.x) * k; p.y += (e.y - p.y) * k; p.h += (e.h - p.h) * k;
+    return [e, p];
+  });
+  for (const id of shown.keys()) if (!seen.has(id)) shown.delete(id);
+  return list;
+}
+function frameTrain(now, dt) {
+  // 關卡時間：以伺服器的時間為準，兩次狀態之間用本機時鐘往前推
+  const running = state.phase === 'playing' && !state.paused && state.mode === 'train';
+  const lt = state.lt + (running ? Math.min(0.25, (now - stateAt) / 1000) : 0);
+  tv.draw(state, lt, dt, smoothEnemies(now, dt), aims, now);
+  drawFx(dt);
+  if (state.phase === 'over') {
+    tv.drawResult(state, drawButton);
+    for (const s of SIDES) if (state.players[s].connected) drawCrosshair(s, state.players[s], dt);
+  }
+  if (tv.calm) text('減少動態：開（V 切換）', W - 20, H - 14, { size: 16, col: 'rgba(255,255,255,.5)', align: 'right' });
+  if (!sfx.ready()) text('🔇 點一下畫面開啟音效', W / 2, H - 46, { size: 22, col: 'rgba(255,255,255,.7)' });
 }
 function drawFx(dt) {
   for (let i = fx.length - 1; i >= 0; i--) {
@@ -428,5 +484,9 @@ addEventListener('keydown', (e) => {
   else if (k === 'm') toggleMouse();
   else if (k === 'r' && mouseSide) ws.send({ type: 'reload', side: mouseSide, stage: 'done' });
   else if (k === '0') ws.send({ type: 'reset' });
+  else if (k === 'v') { tv.calm = !tv.calm; try { localStorage.setItem('gunCalm', tv.calm ? '1' : '0'); } catch { /* ignore */ } }
+  else if (k === 'h') tv.showZones = !tv.showZones;
+  else if (k === 't') ws.send({ type: 'start', mode: 'range' });
+  else if (k === 'p' && state?.phase === 'lobby') ws.send({ type: 'practice', on: !state.practice });
 });
 if (qs('mouse')) { const t = setInterval(() => { if (state && !mouseSide) { toggleMouse(); clearInterval(t); } }, 100); }
