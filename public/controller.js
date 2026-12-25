@@ -297,7 +297,7 @@ function onMotion(e) {
   if (rr && rr.alpha != null) gyroAvail = true;
 
   if (!swinging) {
-    if (mag > th && now - lastSwingAt > 350) {
+    if (armed && mag > th && now - lastSwingAt > 350) {
       swinging = true; swingStart = now; peak = mag; peakReached = false;
       onSwingStartTranslation(now);
       accX = a.x; rotY = rr?.gamma ?? 0; rotX = rr?.beta ?? 0; rotZ = rr?.alpha ?? 0; samples = 1;
@@ -324,14 +324,16 @@ function onMotion(e) {
 // 把去重力加速度轉到世界座標，再投影到玩家座標（右 / 前），積分成速度與位移。
 // 靜止時（加速度小於門檻持續 120ms）速度歸零抑制漂移；揮拍中與揮完 0.2 秒不積分加速度、只以慣性滑行；位移限制在 ±35cm。
 const TR = { v: { r: 0, f: 0 }, p: { r: 0, f: 0 }, lastT: 0, quietSince: 0, lastSent: 0, lastSentP: { r: 9, f: 9 }, hist: [] };
-const TR_MAX = 0.35, TR_QUIET_ACC = 0.7, TR_QUIET_MS = 120, TR_DAMP = 1.2;
+const TR_MAX = 0.35, TR_QUIET_ACC = 1.0, TR_QUIET_MS = 120, TR_DAMP = 1.2;
+const TR_DEAD = 0.03;        // 位移死區：3cm 內視為 0，角色不會因感測器雜訊抖動
+const TR_RESIDUAL = 0.06;    // 靜止時 6cm 內的殘餘位移會慢慢歸零（抑制漂移）
 const TR_GAINS = [1, 1.5, 2, 3]; let trGainIdx = 1; // 位移倍率（積分會低估實際位移，預設 1.5x，可在手機上切換）
 function integrateTranslation(a, now) {
   if (!orient || !joined) return;
   const dt = TR.lastT ? Math.min(0.05, (now - TR.lastT) / 1000) : 0;
   TR.lastT = now;
   if (!dt) return;
-  const busy = swinging || now - lastSwingAt < 200;
+  const busy = armed || swinging || now - lastSwingAt < 200 || now - armedUntil < 200;
   const m = orient;
   // 裝置 → 世界（東/北/上）
   const wx = m.m11 * a.x + m.m12 * a.y + m.m13 * a.z;
@@ -342,9 +344,16 @@ function integrateTranslation(a, now) {
   const af = wx * -Math.sin(h) + wy * -Math.cos(h);
   const mag = Math.hypot(ar, af);
   if (busy) { TR.v.r = 0; TR.v.f = 0; TR.quietSince = now; return; } // 揮拍中：手機位移不可信，保持原位（球場上的「撲球」由伺服器處理）
+  let quiet = false;
   if (mag < TR_QUIET_ACC) {
     if (!TR.quietSince) TR.quietSince = now;
-    if (now - TR.quietSince > TR_QUIET_MS) { TR.v.r = 0; TR.v.f = 0; }
+    if (now - TR.quietSince > TR_QUIET_MS) {
+      TR.v.r = 0; TR.v.f = 0; quiet = true;
+      // 靜止且位移很小：視為雜訊殘餘，指數衰減回 0
+      const k = Math.exp(-4 * dt);
+      if (Math.abs(TR.p.r) < TR_RESIDUAL) TR.p.r *= k;
+      if (Math.abs(TR.p.f) < TR_RESIDUAL) TR.p.f *= k;
+    }
   } else TR.quietSince = 0;
   TR.v.r = (TR.v.r + ar * dt) * (1 - TR_DAMP * dt);
   TR.v.f = (TR.v.f + af * dt) * (1 - TR_DAMP * dt);
@@ -366,11 +375,13 @@ function onSwingStartTranslation(now) {
 function sendOffset(now, force = false) {
   if (!joined) return;
   if (!force && now - TR.lastSent < 50) return;
-  const dr = Math.abs(TR.p.r - TR.lastSentP.r), df = Math.abs(TR.p.f - TR.lastSentP.f);
-  if (!force && dr < 0.004 && df < 0.004) return;
-  TR.lastSent = now; TR.lastSentP = { r: TR.p.r, f: TR.p.f };
+  const dead = (v) => (Math.abs(v) < TR_DEAD ? 0 : v);
+  const pr = dead(TR.p.r), pf = dead(TR.p.f);
+  const dr = Math.abs(pr - TR.lastSentP.r), df = Math.abs(pf - TR.lastSentP.f);
+  if (!force && dr < 0.01 && df < 0.01) return;
+  TR.lastSent = now; TR.lastSentP = { r: pr, f: pf };
   const mr = mirror ? -1 : 1;
-  ws.send({ type: 'offset', x: +(TR.p.r * mr).toFixed(3), y: +TR.p.f.toFixed(3) });
+  ws.send({ type: 'offset', x: +(pr * mr).toFixed(3), y: +pf.toFixed(3) });
   const cm = (v) => `${Math.round(v * 100)}`;
   $('moveInd').textContent = (Math.abs(TR.p.r) > 0.01 || Math.abs(TR.p.f) > 0.01)
     ? `位移 ${TR.p.r >= 0 ? '→' : '←'}${cm(Math.abs(TR.p.r))}cm ${TR.p.f >= 0 ? '↑' : '↓'}${cm(Math.abs(TR.p.f))}cm` : '';
@@ -427,6 +438,30 @@ function sendSwing(s) {
   if (s.curve > 0.4) tags.push('側旋 ↪'); else if (s.curve < -0.4) tags.push('側旋 ↩');
   $('shot').textContent = `力道 ${Math.round(s.strength * 100)}%${tags.length ? ' · ' + tags.join(' · ') : ''}`;
 }
+
+// ---- 按住螢幕才揮拍 ----
+// 手指按住畫面中央區域 = 「揮拍模式」：此時手機的動作判定為揮拍、不算移動；放開 = 「移動模式」：動作全部算平移。
+let armed = false, armedUntil = 0, armedAt = 0;
+const armZone = $('main');
+function setArmed(on, e) {
+  if (on === armed) return;
+  armed = on;
+  const now = performance.now();
+  if (on) {
+    armedAt = now;
+    TR.v.r = 0; TR.v.f = 0; // 進入揮拍模式：清掉殘餘速度
+    if (vibrate && navigator.vibrate) navigator.vibrate(10);
+  } else armedUntil = now;
+  armZone.classList.toggle('armed', on);
+  $('armHint').textContent = on ? '揮拍模式：揮動手機' : '按住畫面再揮拍 ／ 放開時手機移動 = 角色移動';
+}
+for (const ev of ['pointerdown']) armZone.addEventListener(ev, (e) => { if (e.target.closest('button')) return; e.preventDefault(); setArmed(true, e); armZone.setPointerCapture?.(e.pointerId); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) armZone.addEventListener(ev, () => setArmed(false));
+addEventListener('blur', () => setArmed(false));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') setArmed(false); });
+// 桌機測試：按住 Shift = 揮拍模式
+addEventListener('keydown', (e) => { if (e.key === 'Shift' && joined) setArmed(true); });
+addEventListener('keyup', (e) => { if (e.key === 'Shift') setArmed(false); });
 
 // 點擊揮拍（桌機測試 / 無感測器時）：按住越久力道越大
 let pressAt = 0;

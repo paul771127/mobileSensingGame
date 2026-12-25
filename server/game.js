@@ -548,8 +548,9 @@ export class Game {
         if (p.swingAnim > 0) continue; // 揮拍中角色定住不動
         // 目標 = 基準點（底線中央）+ 手機位移 × 增益；來球最後 0.7 秒再向球靠一半
         const dir = -sign(side);
-        const ox = clamp(p.offset.x, -PHONE_RANGE, PHONE_RANGE) / PHONE_RANGE;
-        const oy = clamp(p.offset.y, -PHONE_RANGE, PHONE_RANGE) / PHONE_RANGE;
+        const dead = (v) => (Math.abs(v) < 0.03 ? 0 : v); // 3cm 死區（與手機端一致，雙重保險）
+        const ox = clamp(dead(p.offset.x), -PHONE_RANGE, PHONE_RANGE) / PHONE_RANGE;
+        const oy = clamp(dead(p.offset.y), -PHONE_RANGE, PHONE_RANGE) / PHONE_RANGE;
         targetX = ox * COURT_RANGE_X * dir;
         targetY = serving ? p.y : baseY + oy * COURT_RANGE_Y * dir;
         let speed = TRANSLATE_SPEED;
@@ -566,7 +567,13 @@ export class Game {
         targetX = clamp(targetX, -HALF_W - 2.5, HALF_W + 2.5);
         const ay = Math.abs(targetY);
         targetY = sign(side) * clamp(ay, 1.5, HALF_L + 3.5);
+        // 目標點低通平滑（約 0.1 秒）+ 12cm 死區：小幅雜訊不會讓角色來回抖
+        const k = 1 - Math.exp(-dt / 0.1);
+        if (p.tgtX == null) { p.tgtX = targetX; p.tgtY = targetY; }
+        p.tgtX += (targetX - p.tgtX) * k; p.tgtY += (targetY - p.tgtY) * k;
+        targetX = p.tgtX; targetY = p.tgtY;
         const dx = targetX - p.x, dy = targetY - p.y, d = Math.hypot(dx, dy);
+        if (d < 0.12) continue;
         const step = speed * dt;
         if (d <= step) { p.x = targetX; p.y = targetY; }
         else { p.x += dx / d * step; p.y += dy / d * step; }

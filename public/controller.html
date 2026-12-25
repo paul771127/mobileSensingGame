@@ -30,6 +30,8 @@
   #sideSel { display: flex; gap: 10px; }
   #sideSel button { min-width: 110px; }
   #sideSel button.on { outline: 3px solid var(--accent); }
+  #main.armed { background: rgba(217,255,74,.10); box-shadow: inset 0 0 0 4px rgba(217,255,74,.6); }
+  #main.armed #racket { transform: scale(1.08); }
   .flash-hit { background: rgba(217,255,74,.18) !important; }
   .flash-miss { background: rgba(255,95,109,.18) !important; }
   #debug { position: fixed; left: 8px; bottom: 6px; font-size: 10px; color: #667; font-family: ui-monospace, monospace; white-space: pre; opacity: .7; }
@@ -57,7 +59,7 @@
   <p style="max-width:320px;margin:0">用你的<b>準備姿勢</b>握住手機（建議拍頭斜向前上方約 45°），螢幕朝向自己，<b>正對電視</b>，保持不動後按下方按鈕。這個姿勢就是「不移動」的基準。</p>
   <p id="calibLive" class="muted" style="font-size:14px;min-height:20px">等待姿態感測器…</p>
   <button id="calibDone" class="btn" disabled>完成校正</button>
-  <p class="muted" style="font-size:13px;max-width:320px">這個姿勢與位置是基準。之後<b>手機往哪邊平移</b>角色就往哪邊跑，約 30 公分對應整個半場；每一分開始會自動回到基準位置。</p>
+  <p class="muted" style="font-size:13px;max-width:320px">這個姿勢與位置是基準。之後<b>沒按螢幕時</b>手機往哪邊平移角色就往哪邊跑（約 30 公分對應整個半場）；<b>按住畫面時</b>揮動手機才是揮拍。每一分開始會自動回到基準位置。</p>
 </section>
 
 <section id="play" class="screen">
@@ -69,6 +71,7 @@
   <div id="score">0 - 0<small id="games">局數 0 - 0</small></div>
   <div id="main">
     <div id="racket">🎾</div>
+    <div id="armHint" class="muted" style="font-size:13px;min-height:18px">按住畫面再揮拍 ／ 放開時手機移動 = 角色移動</div>
     <div id="status">準備</div>
     <div id="sub"></div>
     <div id="meter"><i></i></div>
@@ -78,7 +81,7 @@
   </div>
   <div id="bottom">
     <button id="botBtn" class="btn secondary" style="display:none;width:100%">🤖 找不到對手？和電腦練習</button>
-    <button id="tapswing" class="btn">👆 點一下也可以揮拍</button>
+    <button id="tapswing" class="btn secondary" style="width:100%">👆 點一下直接揮拍（測試用）</button>
     <button id="calib" class="btn secondary">校正拍面方向</button>
     <button id="mirror" class="btn secondary">左右鏡像：關</button>
     <button id="sens" class="btn secondary">靈敏度：中</button>
