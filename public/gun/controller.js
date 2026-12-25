@@ -287,7 +287,7 @@ $('leave').onclick = () => { joined = false; mySide = null; ws.send({ type: 'lea
 // ---------- 左右平移：手機加速度 → 短時間相對位移 → 正規化站位（−1..1） ----------
 // 手機量不到絕對位置，只能估計每一次短移動走了多遠再累加；慢慢移偵測不到、久了會漂，所以有校正鈕和拖曳條。
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const SENS = [{ label: '低', v: 0.7 }, { label: '中', v: 1 }, { label: '高', v: 1.4 }];
+const SENS = [{ label: '低', v: 0.7 }, { label: '中', v: 1 }, { label: '高', v: 1.5 }, { label: '最高', v: 2.2 }];
 let sensIdx = 1;
 const est = createSlideEstimator({ sign: isIOS ? -1 : 1 });   // iOS 的加速度正負號與 Android 相反；量過幅度之後以量到的為準
 const readLateral = createLateralReader();
@@ -304,7 +304,7 @@ function loadSlideCal() {
   return null;
 }
 loadSlideCal();
-try { sensIdx = clamp(Number(localStorage.getItem('gunSlideSens') ?? 1), 0, 2); est.setSens(SENS[sensIdx].v); } catch { /* ignore */ }
+try { sensIdx = clamp(Number(localStorage.getItem('gunSlideSens') ?? 1), 0, SENS.length - 1); est.setSens(SENS[sensIdx].v); } catch { /* ignore */ }
 
 function onMotion(e) {
   const t = e.timeStamp || performance.now();
@@ -368,7 +368,7 @@ function startMoveCalibration(done) {
   show(calibScreen);
   for (const id of ['calibDone', 'calibLive', 'calibNote']) $(id).style.display = 'none';
   $('moveCal').style.display = 'flex';
-  est.setCalibration({ sign: 1, fullL: 0.16, fullR: 0.16 }); est.recenter(0);
+  est.setCalibration({ sign: 1, fullL: 0.12, fullR: 0.12 }); est.recenter(0);
   const segs = [];
   moveCal = { segs, t0: performance.now() };
   const finish = (cal) => {

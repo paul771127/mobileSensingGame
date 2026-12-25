@@ -11,18 +11,20 @@ export const SLIDE_DEFAULTS = {
   lpMs: 35,        // 低通時間常數
   onsetMs: 35,     // 超過門檻多久才算起步
   preMs: 60,       // 起步時往回補多久的樣本
-  maxWinMs: 450,   // 單一片段最長積分時間
+  maxWinMs: 900,   // 單一片段最長積分時間（實機的手部移動常常超過半秒）
   restMs: 100,     // 靜止多久把速度歸零、片段結案
   gapMs: 100,      // 樣本中斷超過這麼久就清掉暫存
-  thMin: 1.0,      // 起步門檻下限（m/s²）
-  noiseK: 4,       // 門檻 = max(thMin, noiseK × 靜止雜訊標準差)
+  thMin: 0.6,      // 起步門檻下限（m/s²）
+  noiseK: 3.5,     // 門檻 = max(thMin, noiseK × 靜止雜訊標準差)
   restFrac: 0.5,   // 低於門檻的幾成算靜止
-  twistRef: 90,    // 角速度（°/s）每多這麼多，門檻加一倍：轉腕不算平移
+  twistFree: 60,   // 角速度（°/s）低於這個不影響門檻：平移時手腕本來就會帶一點轉動
+  twistRef: 100,   // 超過 twistFree 之後每多這麼多，門檻加一倍：轉腕不算平移
   tapMs: 70,       // 點射之後多久內不開新片段（已經在移動的不受影響）
-  dominance: 0.7,  // 起步期間橫向分量至少要有垂直＋前後分量的幾成
-  revV: 0.12,      // 煞車結束後反向殘餘速度超過這個（m/s）才算立刻反向的新動作
+  dominance: 0.4,  // 起步期間橫向分量至少要有垂直＋前後分量的幾成
+  revV: 0.25,      // 煞車結束後，反向推力要超過這個（m/s）而且超過上一段峰值速度的 revFrac 才算立刻反向的新動作
+  revFrac: 0.8,    // 煞車的殘餘不可能比原本的速度還大；真的反向才會
   softMs: 80,      // 片段結案時的位移修正花多久補上（避免畫面跳）
-  full: 0.16,      // 還沒校正時，往一側滿幅的手部位移（m）
+  full: 0.12,      // 還沒校正時，往一側滿幅的手部位移（m）
 };
 
 const sgn = (v) => (v > 0 ? 1 : v < 0 ? -1 : 0);
@@ -40,7 +42,7 @@ export function createSlideEstimator(options = {}) {
   let overMs = 0, overSign = 0, domA = 0, domO = 0, tapUntil = -Infinity;
   let seg = null;                               // { dir, v, d, t0, peak }
   let basePos = 0, soft = 0;                    // 已結案的位置、尚未補完的修正量
-  let lastDir = 0, cand = 0, candMs = 0, stillMs = 0, settleMs = 0;
+  let lastDir = 0, lastPeak = 0, candD = 0, cand = 0, candMs = 0, stillMs = 0, settleMs = 0;
   let segCount = 0, startAge = 0;               // startAge：起步時，從第一筆超過門檻的樣本算起過了幾毫秒
   const listeners = [];
 
@@ -50,17 +52,16 @@ export function createSlideEstimator(options = {}) {
   // 取消進行中的片段但保留畫面上的位置（掉樣、換彈）
   function hold() { if (seg) basePos = preview(); clearTransient(); }
 
-  function begin(dir, t0, v0 = 0, d0 = 0) { seg = { dir, v: v0, d: d0, t0, peak: Math.abs(v0) }; mode = 'move'; segCount++; }
+  function begin(dir, t0, v0 = 0, d0 = 0) { seg = { dir, v: v0, d: d0, t0, peak: Math.abs(v0) }; mode = 'move'; stillMs = 0; segCount++; }
   function finish(t, timedOut) {
     const T = (t - seg.t0) / 1000;
     let d = seg.d;
-    // 起訖都該靜止：窗長到了速度還沒歸零，當成固定偏差造成的，把它扣回來（不讓方向反過來）
-    if (timedOut) d = seg.dir * Math.max(0, seg.dir * (seg.d - seg.v * T / 2));
+    // 窗長到了還沒停：就停在已經走到的地方，不往回扣（往回扣會讓角色先過去又退回來）
     const before = preview();
     basePos = clamp(basePos + norm(d), -1, 1);
     soft += before - basePos;                   // 修正量慢慢補上
     const info = { dir: seg.dir, d, raw: seg.d, T, timedOut };
-    lastDir = seg.dir; cand = timedOut ? seg.v : 0; candMs = 0; stillMs = 0; settleMs = 0;
+    lastDir = seg.dir; lastPeak = seg.peak; cand = timedOut ? seg.v : 0; candD = 0; candMs = 0; stillMs = 0; settleMs = 0;
     seg = null; mode = 'settle'; overMs = 0; overSign = 0;
     for (const fn of listeners) fn(info);         // 最後才通知：聽的人可能會重設估計器
   }
@@ -78,7 +79,7 @@ export function createSlideEstimator(options = {}) {
     soft *= Math.exp(-dtMs / o.softMs);
     if (frozen) { hold(); return out(false); }
     const sigma = Math.sqrt(noiseVar);
-    const th = Math.max(o.thMin, o.noiseK * sigma) * (1 + av / o.twistRef);
+    const th = Math.max(o.thMin, o.noiseK * sigma) * (1 + Math.max(0, av - o.twistFree) / o.twistRef);
     pre.push({ t, a, dt });
     while (pre.length && t - pre[0].t > o.preMs) pre.shift();
 
@@ -106,14 +107,18 @@ export function createSlideEstimator(options = {}) {
       seg.peak = Math.max(seg.peak, seg.v * seg.dir);
       if (seg.v * seg.dir <= 0 && seg.peak > 0.03) finish(t, false);  // 煞車把速度降到零：這次移動結束
       else if (t - seg.t0 >= o.maxWinMs) finish(t, true);
+      else { // 已經靜止了速度卻沒剛好歸零（感測器偏差）：一樣結案，不要拖到窗長用完
+        if (Math.abs(af) < th * o.restFrac && seg.peak > 0.03) stillMs += dtMs; else stillMs = 0;
+        if (stillMs >= o.restMs) { seg.v = 0; finish(t, false); }
+      }
     } else { // settle：等靜止。這期間的煞車殘餘不算移動；只有明顯的反向推力才是立刻反向的新動作
       settleMs += dtMs;
-      if (Math.abs(af) > th) { cand += a * dt; candMs += dtMs; stillMs = 0; }
+      if (Math.abs(af) > th) { cand += a * dt; candD += cand * dt; candMs += dtMs; stillMs = 0; }
       else { if (Math.abs(af) < th * o.restFrac) stillMs += dtMs; else stillMs = 0; }
       if (stillMs >= o.restMs || settleMs > 700) { mode = 'rest'; cand = 0; candMs = 0; overMs = 0; overSign = 0; }
-      else if (sgn(cand) === -lastDir && Math.abs(cand) > o.revV && candMs >= o.onsetMs && t > tapUntil) {
+      else if (sgn(cand) === -lastDir && Math.abs(cand) > Math.max(o.revV, lastPeak * o.revFrac) && candMs >= o.onsetMs && t > tapUntil) {
         startAge = candMs;
-        begin(sgn(cand), t - candMs, cand, 0);
+        begin(sgn(cand), t - candMs, cand, sgn(candD) === sgn(cand) ? candD : 0);  // 判定期間已經走的那一段也算進去
         started = true;
       }
     }

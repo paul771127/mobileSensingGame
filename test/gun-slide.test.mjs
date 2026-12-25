@@ -23,6 +23,12 @@ function build(script, { hz = 60, noise = 0.08, bias = 0, jitter = 0.15 } = {}) 
       while (t < end) push(A * Math.sin(2 * Math.PI * (t - t0) / (s.T * 1000)), s.tapAt != null && !out.tapped && t - t0 > s.tapAt * 1000 ? (out.tapped = true, { tap: true }) : {});
       out.tapped = false;
     }
+    else if (s.asym) { // 慢慢推、急煞（煞車的衝量還多 extra 倍，模擬感測器低估了起步）：半正弦接半正弦
+      const [v, T1, T2, extra = 0] = s.asym, t0 = t;
+      while (t < t0 + T1 * 1000) push(v * Math.PI / (2 * T1) * Math.sin(Math.PI * (t - t0) / (T1 * 1000)));
+      const t1 = t;
+      while (t < t1 + T2 * 1000) push(-(1 + extra) * v * Math.PI / (2 * T2) * Math.sin(Math.PI * (t - t1) / (T2 * 1000)));
+    }
     else if (s.gap != null) t += s.gap;
     else if (s.twist != null) { const t0 = t, end = t + s.twist * 1000; while (t < end) push(1.6 * Math.sin(2 * Math.PI * (t - t0) / 250), { av: 260, other: 2.5 }); }
     else if (s.tap) { push(7, { tap: true, other: 9 }); push(-5, { other: 6 }); }              // 敲螢幕：一兩筆樣本的尖峰，主要沿螢幕法線
@@ -32,7 +38,7 @@ function build(script, { hz = 60, noise = 0.08, bias = 0, jitter = 0.15 } = {}) 
   return out;
 }
 function replay(samples, opt) {
-  const est = createSlideEstimator(opt), trace = [], segs = [];
+  const est = createSlideEstimator({ full: FULL, ...opt }), trace = [], segs = [];
   est.onSegment((s) => segs.push(s));
   let last = { pos: 0 }, firstStart = null;
   for (const s of samples) {
@@ -44,7 +50,7 @@ function replay(samples, opt) {
   }
   return { est, pos: last.pos, trace, segs, firstStart, posAt: (ms) => { let p = 0; for (const x of trace) { if (x.t > 1000 + ms) break; p = x.pos; } return p; } };
 }
-const FULL = 0.16; // 預設滿幅：0.16 m = 1.0
+const FULL = 0.16; // 測試用的滿幅：0.16 m = 1.0（手機上還沒校正時的預設是 0.12）
 
 // 1. 靜止五秒（含固定偏差）：不動
 {
@@ -154,6 +160,18 @@ const FULL = 0.16; // 預設滿幅：0.16 m = 1.0
   const r = replay(build([{ still: 1.2 }, { move: -0.12, T: 1.6 }, { still: 1 }])); // 峰值加速度約 0.3 m/s²
   assert.equal(r.segs.length, 0);
   console.log('✓ 慢移（峰值 0.3 m/s²）偵測不到：已知限制');
+}
+
+// 實機回報「往左卻先往左再往右」：長動作不往回扣、急煞（煞車衝量多三成）不反彈
+{
+  const mono = (r, dir, label) => { let peak = 0; for (const x of r.trace) { peak = Math.max(peak, dir * x.pos); assert.ok(dir * x.pos > peak - 0.06, `${label}：走過去之後不該退回來（${x.pos.toFixed(2)}，最遠 ${(dir * peak).toFixed(2)}）`); } };
+  const long = replay(build([{ still: 1.2 }, { move: -0.14, T: 0.75 }, { still: 1.5 }]));
+  mono(long, -1, '0.75 秒的長動作'); assert.ok(long.pos < -0.6, `長動作有走到（${long.pos.toFixed(2)}）`);
+  const hard = replay(build([{ still: 1.2 }, { asym: [-0.6, 0.3, 0.12, 0.3] }, { still: 1.5 }]));
+  mono(hard, -1, '急煞'); assert.equal(hard.segs.length, 1, '急煞沒有被當成反向');
+  const gentle = replay(build([{ still: 1.2 }, { move: 0.06, T: 0.45 }, { still: 1 }]));   // 峰值約 1.9 m/s² 的輕移
+  assert.ok(gentle.pos > 0.2, `輕移也有反應（${gentle.pos.toFixed(2)}）`);
+  console.log(`✓ 長動作 / 急煞不退回、輕移有反應（${long.pos.toFixed(2)}、${hard.pos.toFixed(2)}、${gentle.pos.toFixed(2)}）`);
 }
 
 // 11. DeviceMotion → 橫向分量：用校正時的水平右軸，不直接讀手機 X 軸
