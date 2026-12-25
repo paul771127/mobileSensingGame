@@ -149,9 +149,10 @@ export function pairPad(press, choose, retry, pause) {
         const battle = p && p.race >= 0 && ['intro','fight','clear'].includes(phase)
         const gauge = battle ? {
           race:p.race, color:ULTS[p.race].color, ult:ULTS[p.race].name, ultReady,
-          chant:Math.floor(p.chant*25)/25, ultCd:Math.ceil(p.ultCd), ultMax:p.ultMax, ultBroken:p.ultBroken
+          rescue:p.rescue, down:p.state==='down', revive:Math.floor(p.revive*100)/100,
+          chant:Math.floor(p.chant*100)/100, ultCd:Math.ceil(p.ultCd), ultMax:p.ultMax, ultBroken:p.ultBroken
         } : null
-        const tick = gauge && [gauge.chant,gauge.ultCd,gauge.ultMax,gauge.ultBroken].join('/')
+        const tick = gauge && [gauge.rescue,gauge.down,gauge.revive,gauge.chant,gauge.ultCd,gauge.ultMax,gauge.ultBroken].join('/')
         if (s.signature === key) {
           if (gauge && s.tick !== tick) {
             s.tick = tick

@@ -18,7 +18,7 @@ import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
 // 《燼之旅》遊玩入口：渲染、輸入、介面與連線。玩法規則全在 sim.js，這裡只把狀態畫出來。
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
-import { PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, DASH_TRAITS, ULTS, JOB, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
+import { RESCUE_RADIUS, RESCUE_SECONDS, PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, DASH_TRAITS, ULTS, JOB, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
 import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, claimStage, priceOf, unlockJob, carry } from './meta.js'
 import {impact} from './realm-fx.js'
 import {atlas,realmCourt} from './realms.js'
@@ -677,8 +677,8 @@ function updateHud(now) {
     document.title = `燼之旅　｜　${state.realm}`
     $('stage').innerHTML = `<b>${state.realm}</b>${stageLabel(state, state.stages)}　${esc(state.stageName)}${state.difficulty ? `　難度 ${state.difficulty}` : ''}<span id="pips">${pips}</span><small id="wave"></small>`
     $('help').innerHTML = mode === 'duo'
-      ? '一號 <kbd>WASD</kbd> 移動 <kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身 <kbd>L</kbd> 按住詠唱<br>二號 方向鍵 移動 <kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身 <kbd>,</kbd> 按住詠唱<br>倒地的同伴：靠近 2.5 秒可扶起'
-      : `<kbd>WASD</kbd>／方向鍵 移動　<kbd>J</kbd> 攻擊　<kbd>K</kbd>／<kbd>空白</kbd> 閃身　<kbd>L</kbd> 按住詠唱大招${mode === 'net' ? '<br>倒地的同伴：靠近 2.5 秒可扶起' : ''}`
+      ? '一號 <kbd>WASD</kbd> 移動 <kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身 <kbd>L</kbd> 按住詠唱<br>二號 方向鍵 移動 <kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身 <kbd>,</kbd> 按住詠唱<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活'
+      : `<kbd>WASD</kbd>／方向鍵 移動　<kbd>J</kbd> 攻擊　<kbd>K</kbd>／<kbd>空白</kbd> 閃身　<kbd>L</kbd> 按住詠唱大招${mode === 'net' ? '<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活' : ''}`
   }
   const w = $('wave')
   if (w) w.textContent = state.phase === 'fight' && !state.boss ? state.objective+' '+(state.route==='siege'?'':`第 ${state.wave + 1}／${state.waves} 波　剩餘 ${state.enemies.length}`) : ''
@@ -699,7 +699,8 @@ function updateHud(now) {
     const ups = UP_ORDER.filter((k) => p.up[k]).map((k) => `${k === 'tech' ? TECHNIQUES[p.job] : k === 'race' ? RACES[p.race] : UPGRADES[k].name}×${p.up[k]}`).join('　')
     const upEl = c.querySelector('.ups'); if (upEl.textContent !== ups) upEl.textContent = ups
     const tags = []
-    if (p.race >= 0) tags.push(p.chant ? `詠唱 ${ULTS[p.race].name} ${Math.round(p.chant*100)}%` : '大招・'+ULTS[p.race].name + (p.ultCd ? (p.ultBroken?' 中斷 ':' ')+Math.ceil(p.ultCd)+'秒' : ' 就緒'))
+    if (p.rescue) tags.push(p.chant ? '救援中 '+Math.ceil((1-p.chant)*RESCUE_SECONDS)+' 秒' : '搖晃或按住詠唱 10 秒救援')
+    else if (p.race >= 0 && p.state !== 'down') tags.push(p.chant ? `詠唱 ${ULTS[p.race].name} ${Math.round(p.chant*100)}%` : '大招・'+ULTS[p.race].name + (p.ultCd ? (p.ultBroken?' 中斷 ':' ')+Math.ceil(p.ultCd)+'秒' : ' 就緒'))
     if (p.rally) tags.push('號令 傷害 +30%')
     if (p.race >= 0) tags.push(DASH_TRAITS[p.race][0] + (p.dashCd ? ' '+Math.ceil(p.dashCd)+'秒' : '就緒'))
     if (p.valor) tags.push('下一擊 +45%')
@@ -775,7 +776,10 @@ function drawHero(v, p, dt, t, age) {
   if (gear && gear.flight) { gear.flight.visible = false; if (p.job !== 8 && state.shots.some((s) => s.owner === p.id && (s.kind === 'flask' || s.kind === 'glaive'))) gear.held.visible = false }
   hero.root.visible=true;updateTrail(v,t,swing);if(v.offTrail)updateTrail(v,t,swing,v.offTrail,hero.details.off)
   v.ring.position.set(v.x, 0.03, v.z)
-  v.ring.material.opacity = p.state === 'down' ? 0.35 : 0.85
+  const down = p.state === 'down'
+  v.ring.scale.setScalar(down ? RESCUE_RADIUS/.47 : PLAYER_SCALE)
+  v.ring.material.color.set(down ? 0x69ffb0 : SLOT_COLORS[p.slot % 4])
+  v.ring.material.opacity = down ? .52 + .18*sin(5*t) : .85
 }
 function drawWorld(dt, t) {
   ultArt.draw(state.players,dt)
@@ -957,9 +961,9 @@ function drawOverlay(dt) {
     const U = ULTS[p.race], w = unit * 7, h = max(6, unit * 0.55), y = y0 - unit * (state.players.length > 1 ? 1.5 : 0.4)
     ctx.fillStyle = '#120b1ee0'; ctx.fillRect(x - w / 2 - 2, y - h / 2 - 2, w + 4, h + 4)
     ctx.fillStyle = '#3a2a4a'; ctx.fillRect(x - w / 2, y - h / 2, w, h)
-    ctx.fillStyle = css(U.color); ctx.fillRect(x - w / 2, y - h / 2, w * min(1, p.chant), h)
+    ctx.fillStyle = p.rescue ? '#6ef5b3' : css(U.color); ctx.fillRect(x - w / 2, y - h / 2, w * min(1, p.chant), h)
     ctx.font = `bold ${unit * 0.9}px system-ui,sans-serif`; ctx.lineWidth = 4; ctx.strokeStyle = '#120b1ecc'; ctx.fillStyle = '#fff'
-    const label = `詠唱 ${U.name}`
+    const label = p.rescue ? `救援 · 剩 ${Math.ceil((1-p.chant)*RESCUE_SECONDS)} 秒` : `詠唱 ${U.name}`
     ctx.strokeText(label, x, y - h / 2 - unit * 0.45); ctx.fillText(label, x, y - h / 2 - unit * 0.45)
   }
   // 旅人名牌：多人時顯示，倒地者顯示扶起進度
@@ -969,7 +973,7 @@ function drawOverlay(dt) {
     if (!ok) continue
     ctx.font = `bold ${unit}px system-ui,sans-serif`
     ctx.lineWidth = 4; ctx.strokeStyle = '#0d1c21cc'; ctx.fillStyle = css(SLOT_COLORS[p.slot % 4])
-    const label = p.state === 'down' ? (p.revive > 0 ? `扶起中 ${Math.round(p.revive * 100)}%` : '倒地') : p.name
+    const label = p.state === 'down' ? (p.revive > 0 ? `扶起中 ${Math.round(p.revive * 100)}%` : '倒地 · 進圈救援') : p.name
     ctx.strokeText(label, x, y); ctx.fillText(label, x, y)
   }
   for (let i = floats.length - 1; i >= 0; i--) {

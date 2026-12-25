@@ -10,6 +10,9 @@ import { cleanPerks, CLEAR_POINTS, FLAWLESS_BONUS, STAGE_POINTS, BOSS_POINTS, DE
 const { PI, sin, cos, atan2, hypot, min, max, abs, floor, round } = Math
 const TAU = PI * 2
 export const TICK = 1 / 60
+export const RESCUE_SECONDS = 10
+export const RESCUE_RADIUS = 0.75
+const RESCUE_TICKS = Math.round(RESCUE_SECONDS / TICK)
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
 const smooth = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x) }
 const wrap = (a) => { a = (a + PI) % TAU; if (a < 0) a += TAU; return a - PI }
@@ -778,7 +781,7 @@ export class EmberSim {
   roll(p) { p.race = floor(this.rand() * RACES.length); p.job = p.perks.jobs[floor(this.rand() * p.perks.jobs.length)] }
   place(p) {
     const [x, z] = START_SPOTS[p.slot % START_SPOTS.length]
-    Object.assign(p, { x, z, yaw: PI, vx: 0, vz: 0, kx: 0, kz: 0, state: p.hp > 0 ? 'idle' : 'down', atkT: -1, dodgeT: -1, hurtT: 0, inv: 1, dodgeCd: 0, gait: 0, revive: 0, bufA: 0, bufD: 0 })
+    Object.assign(p, { x, z, yaw: PI, vx: 0, vz: 0, kx: 0, kz: 0, state: p.hp > 0 ? 'idle' : 'down', atkT: -1, dodgeT: -1, hurtT: 0, inv: 1, dodgeCd: 0, gait: 0, revive: 0, rescueId: null, rescueTicks: 0, rescueHeld: false, bufA: 0, bufD: 0 })
     p.seenA = p.input.a; p.seenD = p.input.d
   }
 
@@ -930,6 +933,7 @@ export class EmberSim {
     this.updateZones(dt)
     this.updateShots(dt)
     this.updateHazards(dt)
+    this.updateRescues()
     this.enemies = this.enemies.filter((e) => e.hp > 0)
     if (this.players.size && !this.alive().length) {
       this.phase = 'defeat'; this.pt = 0; this.defeats++
@@ -957,6 +961,8 @@ export class EmberSim {
           const last = realmDone && this.realmIndex + 1 >= REALMS.length
           this.phase = last ? 'victory' : 'clear'; this.pt = 0
           for (const p of this.players.values()) { // 過關：倒地者起身
+            this.stopRescue(p)
+            p.revive = 0
             if (p.state === 'down') { p.state = 'idle'; p.hp = round(p.maxHp * 0.5); p.inv = 1 }
           }
           // 通關點數：最後一位首領倒下才發；全程沒有全員倒下過再加一筆。每位旅人各自領進自己的存檔
@@ -1065,6 +1071,38 @@ export class EmberSim {
   }
 
   // ----- 玩家 -----
+  rescueTarget(p) {
+    if (this.phase !== 'fight' || p.state === 'down' || this.players.size < 2) return null
+    let target = null, distance = RESCUE_RADIUS
+    for (const q of this.players.values()) {
+      if (q.state !== 'down') continue
+      const d = hypot(p.x - q.x, p.z - q.z)
+      if (d <= distance) { target = q; distance = d }
+    }
+    return target
+  }
+  stopRescue(p) {
+    if (p.state === 'rescue') p.state = 'idle'
+    p.rescueId = null
+    p.rescueTicks = 0
+  }
+  // After movement, knockback and damage. Each helper owns a timer, never sum or transfer it.
+  updateRescues() {
+    for (const q of this.players.values()) q.revive = 0
+    for (const p of this.players.values()) {
+      if (p.rescueId == null) continue
+      const q = this.players.get(p.rescueId)
+      if (p.state !== 'rescue' || q?.state !== 'down' || hypot(p.x-q.x,p.z-q.z) > RESCUE_RADIUS) {
+        this.stopRescue(p)
+        continue
+      }
+      q.revive = max(q.revive, ++p.rescueTicks / RESCUE_TICKS)
+      if (p.rescueTicks < RESCUE_TICKS) continue
+      q.state = 'idle'; q.hp = round(q.maxHp * 0.4); q.inv = 1.5; q.revive = 0
+      for (const helper of this.players.values()) if (helper.rescueId === q.id) this.stopRescue(helper)
+      this.emit({ k: 'revive', id: q.id, x: r3(q.x), z: r3(q.z) })
+    }
+  }
   updatePlayer(p, dt) {
     const J = JOB[p.job], inp = p.input
     p.inv = max(0, p.inv - dt); p.dodgeCd = max(0, p.dodgeCd - dt); p.haste = max(0, p.haste - dt)
@@ -1084,10 +1122,6 @@ export class EmberSim {
     let want = 0
 
     if (p.state === 'down') {
-      // 倒地：隊友靠近 2.5 秒可扶起
-      const helper = this.alive().some((q) => hypot(q.x - p.x, q.z - p.z) < 1.3)
-      p.revive = helper ? p.revive + dt / 2.5 : max(0, p.revive - dt)
-      if (p.revive >= 1) { p.state = 'idle'; p.hp = round(p.maxHp * 0.4); p.inv = 1.5; p.revive = 0; this.emit({ k: 'revive', id: p.id, x: r3(p.x), z: r3(p.z) }) }
       p.gait = 0
       return
     }
@@ -1098,6 +1132,8 @@ export class EmberSim {
       p.hurtT -= dt
       if (p.hurtT <= 0) p.state = 'idle'
     }
+    if (!inp.c) p.rescueHeld = false
+    if (p.state === 'rescue' && (!inp.c || mx || mz || (p.bufD > 0 && p.dodgeCd <= 0))) this.stopRescue(p)
     // 閃身：可取消攻擊；有方向鍵往該方向，否則向後快退
     if (p.bufD > 0 && p.dodgeCd <= 0 && (p.state === 'idle' || p.state === 'attack' || p.state === 'chant')) {
       p.bufD = 0; p.state = 'dodge'; p.dodgeT = DODGE.start; p.dodgeCd = DODGE.cd * road.cooldown(p); // 閃身冷卻只會變長不會縮短（使用者指定）
@@ -1131,7 +1167,20 @@ export class EmberSim {
       }
     }
     // 種族大招：按住詠唱，滿了就施放；放開、離開戰鬥或冷卻未到就停
-    const canUlt = this.phase === 'fight' && p.race >= 0 && this.time >= (p.ultReady || 0)
+    // Nearby rescue takes precedence even during ultimate cooldown. Require a fresh
+    // press after rescue so continuing to shake cannot accidentally fire an ultimate.
+    if (inp.c && p.state === 'idle') {
+      const target = this.rescueTarget(p)
+      if (target) {
+        p.rescueHeld = true
+        if (!mx && !mz) {
+          p.state = 'rescue'; p.rescueId = target.id; p.rescueTicks = 0
+          p.atkT = p.dodgeT = -1
+          p.bufA = 0
+        }
+      }
+    }
+    const canUlt = !p.rescueHeld && this.phase === 'fight' && p.race >= 0 && this.time >= (p.ultReady || 0)
     if (p.state === 'idle' && inp.c && canUlt) { p.state = 'chant'; p.chant = 0; this.emit({ k: 'chant', id: p.id, what: 'start', race: p.race, x: r3(p.x), z: r3(p.z) }) }
     if (p.state === 'chant') {
       if (!inp.c || !canUlt) { p.state = 'idle'; p.chant = 0; this.emit({ k: 'chant', id: p.id, what: 'stop' }) }
@@ -2487,7 +2536,7 @@ export class EmberSim {
         hp: p.hp, maxHp: p.maxHp, shield: round(p.shield), state: p.state,
         swing: p.atkT < 0 ? -1 : r3(p.atkT / JOB[p.job].scale), dodge: r3(p.dodgeT), gait: r3(p.gait), step: r3(p.step),
         cd: r3(min(1,p.dodgeCd / DODGE.cd)), haste: p.haste > 0, homing: p.homing, combo: p.combo, inv: p.inv > 0, revive: r3(p.revive),
-        ultCd:r3(max(0,(p.ultReady||0)-this.time)),ultBroken:!!p.ultBroken && p.ultReady>this.time,ultMax:p.ultBroken && p.ultReady>this.time?CHANT_BREAK:p.race>=0?r3(this.ultCd(p)):0,chant:p.state==='chant'?r3(p.chant/ULTS[p.race].chant):0,rally:p.rally>this.time,pickId:this.pickId(p),dashCd:r3(max(0,(p.dashReady||0)-this.time)),valor:p.valor>this.time,bag:p.bag,vote:p.vote,dealt: p.dealt, kills: p.kills,
+        ultCd:r3(max(0,(p.ultReady||0)-this.time)),ultBroken:!!p.ultBroken && p.ultReady>this.time,ultMax:p.ultBroken && p.ultReady>this.time?CHANT_BREAK:p.race>=0?r3(this.ultCd(p)):0,rescue:p.state==='rescue'||!!this.rescueTarget(p),chant:p.state==='rescue'?r3(p.rescueTicks/RESCUE_TICKS):p.state==='chant'?r3(p.chant/ULTS[p.race].chant):0,rally:p.rally>this.time,pickId:this.pickId(p),dashCd:r3(max(0,(p.dashReady||0)-this.time)),valor:p.valor>this.time,bag:p.bag,vote:p.vote,dealt: p.dealt, kills: p.kills,
         perks: p.perks, slow: !!p.slow, ward: !!p.perks.ward && !p.wardUsed,
         // 新種族與新職業的狀態：舉盾中、鐘聲計數、潮息／藏果／春芽是否可用
         guard: p.job === 9 && p.state === 'attack' && p.atkT / JOB[9].scale >= JOB[9].guardFrom && p.atkT / JOB[9].scale <= JOB[9].guardTo, guarded: !!p.guarded && p.state === 'attack',

@@ -14,7 +14,7 @@ const gestures = [
   [1.56, 1.88, 1.21, 0.32, -0.12],
 ]
 export function castPose(h, p, t, elapsed) {
-  const charging = p.state === 'chant'
+  const charging = p.state === 'chant' || p.state === 'rescue'
   if (!charging && (p.state !== 'idle' || elapsed == null || elapsed >= 0.64)) return
   const progress = charging ? p.chant : 1
   const weight = charging ? ramp(progress, 0, 0.1) : 1 - ramp(elapsed, 0.21, 0.64)
@@ -142,7 +142,7 @@ function effect(scene, x, z) {
 const white = 0xfff9d8
 function sigil(scene, p) {
   const fx = effect(scene, p.x, p.z),
-    c = ULTS[p.race].color
+    c = p.rescue ? 0x69ffb0 : ULTS[p.race].color
   fx.ring(0x112347, () => 1.18, 0.96, 0.32)
   fx.ring(c, () => 1.2, 0.025)
   fx.ring(white, () => 1.11, 0.035, 0.95, 8, 0.58, 3)

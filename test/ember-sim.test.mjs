@@ -310,6 +310,29 @@ test('護法與首領：扇形斬有預兆、躲在燈座後可擋下；首領�
   assert.ok(circles >= 2, '第二階段出現落葉圈');
 });
 
+test('救援：離開、停搖與換手歸零，冷卻中可救，不會接著放大招', () => {
+  const s = sandbox({players:3}), a=P(s), b=P(s,1), c=P(s,2)
+  s.enemies=[];s.devices=[]
+  put(a,0,0);put(b,0,0);put(c,0,0)
+  s.hurtPlayer(a,999,0,0)
+  b.ultReady=50
+  s.setInput(b.id,{c:true});run(s,5)
+  assert.equal(a.revive,.5)
+  assert.equal(s.snapshot().players[1].rescue,true)
+  put(b,1,0);s.tick();assert.equal(a.revive,0)
+  put(b,0,0);run(s,2);assert.equal(a.revive,.2)
+  s.setInput(b.id,{c:false});s.tick();assert.equal(a.revive,0)
+  s.setInput(b.id,{c:true});run(s,3)
+  s.setInput(c.id,{c:true});run(s,2);assert.equal(a.revive,.5)
+  s.setInput(b.id,{c:false});s.tick();near(a.revive,.2,.002)
+  run(s,8);assert.equal(a.hp,40)
+  run(s,3);assert.equal(s.events.filter(e=>e.k==='revive').length,1)
+  assert.equal(s.events.some(e=>e.k==='ult'),false)
+  assert.equal(b.ultReady,50)
+  s.setInput(c.id,{c:false});s.tick();s.setInput(c.id,{c:true});run(s,3.1)
+  assert.ok(s.events.some(e=>e.k==='ult'))
+})
+
 test('多人合作：敵人數量與血量隨人數增加；倒地可被隊友扶起；全員倒下才算失敗', () => {
   const count = (n) => { const s = new EmberSim({ seed: 3 }); for (let i = 0; i < n; i++) s.addPlayer('p' + i); s.startJourney(); run(s, 2.4); return s.enemies.filter(e=>!e.def.prop); };
   const solo = count(1), duo = count(2), four = count(4);
@@ -321,7 +344,12 @@ test('多人合作：敵人數量與血量隨人數增加；倒地可被隊友�
   assert.equal(a.state, 'down'); run(sim, 1);
   assert.equal(sim.phase, 'fight', '還有人站著就繼續');
   put(b, 0.6, 0); run(sim, 2.6, () => put(b, 0.6, 0));
-  assert.equal(a.state, 'idle', '隊友靠近 2.5 秒後扶起'); assert.equal(a.hp, 40);
+  assert.equal(a.state, 'down', '只靠近不能扶起')
+  sim.setInput(b.id,{c:true})
+  run(sim,10-TICK)
+  assert.equal(a.state, 'down')
+  sim.tick()
+  assert.equal(a.state, 'idle', '持續搖晃十秒後扶起'); assert.equal(a.hp, 40);
   a.inv = 0; b.inv = 0; sim.hurtPlayer(a, 999, 0, 0); sim.hurtPlayer(b, 999, 0, 0); run(sim, 0.1);
   assert.equal(sim.phase, 'defeat');
   sim.setInput('p0', { mx: 1 }); const x = a.x; run(sim, 0.5); assert.equal(a.x, x, '失敗後停住');

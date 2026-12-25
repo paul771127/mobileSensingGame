@@ -67,7 +67,7 @@ const shake = shaker()
 let grav = null,
   shaking = false,
   chantKey = false
-const chanting = () => (shaking = shaking && shake(0, performance.now())) || chantKey
+const chanting = () => (shaking = shaking && shake(0, performance.now())) || (chantKey && !view?.rescue)
 function send(a = false, d = false) {
   const c = chanting()
   el('chant').classList.toggle('on', c)
@@ -90,9 +90,20 @@ function neutral() {
 function showGauge(m) {
   const label = el('ult').querySelector('span')
   if (!label) return
-  el('ultBar').classList.toggle('on', !!m.chant)
-  el('ultBar').firstElementChild.style.width = m.chant * 100 + '%'
+  view.rescue = m.rescue
+  const progress = m.down ? m.revive : m.chant
+  el('chant').disabled = !!(m.rescue || m.down)
+  el('chant').textContent = m.rescue ? '搖晃救援' : m.down ? '已倒地' : '按住詠唱'
+  el('ultBar').classList.toggle('on', !!progress)
+  el('ultBar').firstElementChild.style.width = progress * 100 + '%'
+  el('ultBar').firstElementChild.style.background = m.rescue || m.down ? '#69ffb0' : ''
   paintRing(el('ult').querySelector('svg'),m)
+  if (m.rescue || m.down) {
+    const remaining = Math.ceil((1-progress)*10)
+    label.textContent = progress ? (m.down ? '隊友救援中' : '持續上下搖晃')+' · 剩 '+remaining+' 秒'
+      : m.down ? '倒地 · 等待隊友救援' : '上下搖晃 10 秒救援 · 離開或停搖歸零'
+    return
+  }
   label.textContent = m.ult + (m.chant ? ' 詠唱 '+Math.round(m.chant*100)+'%' : m.ultReady ? ' 就緒 · 上下搖晃手機詠唱' : (m.ultBroken?' 中斷 ':' 冷卻 ')+m.ultCd+' 秒')
 }
 function show(m) {
@@ -105,6 +116,8 @@ function show(m) {
   el('pick').hidden = !picking || !!m.paused
   el('seat').textContent = '旅人 ' + m.seat
   el('ult').innerHTML = m.ult ? crest(m.race,m.color)+'<span></span>' : ''
+  el('chant').disabled = false
+  el('chant').textContent = '按住詠唱'
   el('ultBar').classList.remove('on')
   if (m.ult) showGauge(m)
   const over = { defeat: '全隊倒下 · 稍候按攻擊開新旅途', victory: '通關 · 稍候按攻擊再走一趟' }[m.phase]
