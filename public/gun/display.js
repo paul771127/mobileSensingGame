@@ -134,7 +134,7 @@ function handleEvents(events) {
   }
 }
 // 末班車模式的事件：命中演出交給 train-view，這裡只處理音效與分數字
-let trainMode = false, railMode = false, bossLine = null;
+let trainMode = false, railMode = false, bossLine = null, hazardNow = null;
 const wtext = (w, str, col, size = 34) => { const q = worldToScreen(w); fx.push({ k: 'text', x: q.x, y: q.y - 40, t: 0, life: 1, text: str, col, size }); };
 // 末班車 3D 的 HUD：可互動物件的靶心、拾取標記、首領部位與狀態、特殊彈量、反擊倒數
 function drawSurge(lt, wx, now) {
@@ -186,6 +186,17 @@ function drawSurge(lt, wx, now) {
     const left = sh.ab * BEAT - lt, q = worldToScreen([sh.to[0] + sh.safe * 0.9, 0.1, -0.6]), hot = left < 0.4;
     text(sh.safe < 0 ? '◀' : '▶', q.x, q.y - 30, { size: 64, weight: 900, col: hot ? '#ffb42e' : '#ffffff' });
     const c = worldToScreen([sh.to[0], 0.1, -1.6]); text(sh.band === 'steam' ? '蒸汽帶 · 打閥可關' : '沖壓帶', c.x, c.y - 96, { size: 22, weight: 900, col: hot ? '#ffb42e' : '#ff9aa5' });
+  }
+  // 跳蹲障礙：2 秒前亮出形狀與文字，最後 0.58 秒白邊提醒；每位槍手頭上各自提示
+  hazardNow = null;
+  if (playing) for (const h of U.hazards || []) {
+    const left = h.at - lt; if (h.done || left > 2 || left <= 0) continue;
+    hazardNow = h;
+    const jump = h.act === 'jump', col = jump ? '#7dffc8' : '#ff8fd0', hot = left < 0.58, label = jump ? '跳 ↑' : '蹲 ↓';
+    ctx.fillStyle = 'rgba(6,10,24,.72)'; ctx.fillRect(W / 2 - 190, 176, 380, 84);
+    ctx.strokeStyle = hot ? '#ffffff' : col; ctx.lineWidth = hot ? 8 : 4; ctx.strokeRect(W / 2 - 190, 176, 380, 84);
+    text(`${label}　${jump ? '手機往上' : '手機往下'}`, W / 2, 232, { size: 44, weight: 900, col });
+    for (const sd of SIDES) { const p = state.players[sd]; if (!p.connected) continue; const q = worldToScreen([wx[sd], PLAYER_Y + 2.75, 0]); const did = p.act && p.act.k === h.act && h.at - p.act.at <= (jump ? 0.84 : 0.98); text(did ? '✓' : label, q.x, q.y, { size: hot ? 50 : 38, weight: 900, col: did ? '#ffffff' : col }); }
   }
   if (bossLine && playing) { bossLine.t += 1 / 60; if (bossLine.t < 2.6) { ctx.globalAlpha = Math.min(1, (2.6 - bossLine.t) * 2); text(bossLine.text, W / 2, 226, { size: 46, weight: 900, col: '#ffe5ae' }); ctx.globalAlpha = 1; } }
   // 左下 / 右下：特殊彈量與槓數；反擊倒數跟在角色旁邊
@@ -241,6 +252,9 @@ function handleTrainEvent(ev, col) {
       case 'cell': if (ev.up) fx.push({ k: 'text', x: 250, y: 150, t: 0, life: 1.2, text: '電量 +1', col: '#7dff8a', size: 30 }); return true;
       case 'band': case 'crush': sfx.play('lock'); return true;
       case 'unlock': case 'propin': case 'level': return true;
+      case 'act': sfx.play(ev.act === 'jump' ? 'reload' : 'magout'); return true;
+      case 'obpass': { const q = worldToScreen([state.players[ev.side].wx ?? 0, PLAYER_Y + 2.6, 0]); fx.push({ k: 'text', x: q.x, y: q.y, t: 0, life: 0.8, text: ev.act === 'jump' ? '跳過！' : '蹲過！', col: COLOR[ev.side], size: 34 }); sfx.play('head'); return true; }
+      case 'obhit': { const q = worldToScreen([ev.wx, PLAYER_Y + 2.6, 0]); fx.push({ k: 'text', x: q.x, y: q.y, t: 0, life: 1.3, text: ({ none: ev.act === 'jump' ? '沒跳！' : '沒蹲！', wrong: '動作錯了！', late: '太晚！', early: '太早！' })[ev.why] || '失誤', col: '#ff5364', size: 40 }); sfx.play('boom'); return true; }
       case 'cannon': wtext(ev.w, `${LVL().id === 2 ? '渦輪停轉' : LVL().id === 3 ? '綠鎖拆除' : '砲台擊毀'} +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
       case 'latch': wtext(ev.w, `${LVL().id === 2 ? '繫扣脫落' : LVL().id === 3 ? '插銷射斷' : '扣鎖破壞'} +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
       case 'slam': sfx.play('lock'); return true;
@@ -626,8 +640,9 @@ function frameRail(now, dt) {
   }
   drawSurge(lt, wx, now);
   const LV = LVL(), names = LV.sceneName;
-  const sceneName = state.surge?.deadAt != null ? names.arrival : state.surge?.boss ? `首領 · ${LV.bossName}` : names[LV.sceneAt(lt)];
-  tv.draw(state, lt, dt, list, aims, now, { overlay: true, hints: state.surge?.deadAt != null ? [] : LV.hints, sceneName: state.surge?.retry ? `${sceneName} · 再戰（練習）` : sceneName,
+  const sceneName = state.surge?.deadAt != null ? names.arrival : state.surge?.boss ? `首領 · ${LV.bossName}` : names[LV.areaAt(lt) || LV.sceneAt(lt)];
+  tv.draw(state, lt, dt, list, aims, now, { overlay: true, hints: state.surge?.deadAt != null || hazardNow ? [] : LV.hints,   // 障礙預告時暫時收起其他教學字幕
+    sceneName: state.surge?.retry ? `${sceneName} · 再戰（練習）` : sceneName,
     marks: [...(LV.id === 1 ? [[62, 70, 'rgba(0,0,0,.75)']] : []), [LV.routeSec, LV.deadline, 'rgba(255,83,100,.55)']] });
   drawFx(dt);
   if (state.phase === 'over') {
@@ -729,6 +744,9 @@ addEventListener('keydown', (e) => {
   else if (k === 'm') toggleMouse();
   else if (k === 'r' && mouseSide) ws.send({ type: 'reload', side: mouseSide, stage: 'done' });
   else if (k === '0') ws.send({ type: 'reset' });
+  else if ((k === ' ' || k === 's' || k === 'arrowdown') && mouseSide && state?.mode === 'rail' && state.phase === 'playing') { // 空白鍵跳、S / ↓ 蹲（只在 3D 遊戲中攔截；長按的重複事件忽略）
+    e.preventDefault(); if (!e.repeat) ws.send({ type: 'act', side: mouseSide, k: k === ' ' ? 'jump' : 'duck' });
+  }
   else if (k === 'a' || k === 'arrowleft') keyHeld.l = true;
   else if (k === 'd' || k === 'arrowright') keyHeld.r = true;
   else if (k === 'g') showDev = !showDev;

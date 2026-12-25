@@ -15,7 +15,7 @@ const slideTo = (g, side, pos) => g.slide(side, { p: pos, seq: ++seq, t: seq * 1
 const run = (g, until) => { while (g.phase === 'playing' && g.lt < until - 1e-9) g.update(DT); };
 const reloadNow = (g, side) => { g.reload(side, 'up'); g.reload(side, 'done'); };
 const shoot = (g, side, w) => { g.players[side].cd = 0; if (g.players[side].weapon === 'pulse' && g.players[side].ammo === 0) reloadNow(g, side); return g.fire(side, ...aimAtWorld(w)); };
-const newGame = (level, two = false, opt = {}) => { const g = new GunGame({ seed: 1 }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start(opt.mode || 'rail', { level, ...opt }); return g; };
+const newGame = (level, two = false, opt = {}) => { const g = new GunGame({ seed: 1 }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start(opt.mode || 'rail', { level, ...opt }); if (!opt.hz) g.rail.hazards = []; return g; };   // 預設不含跳蹲障礙（另見 gun-bends.test.mjs）
 function tap(g, log, ids) { for (const e of g.events) if (!ids.has(e.id)) { ids.add(e.id); log.push(e); } }
 const evs = (log, k) => log.filter((e) => e.k === k);
 const button = (g, f) => g.buttons.find(f);
@@ -25,6 +25,7 @@ const hitButton = (g, side, b) => { g.players[side].cd = 0; g.players[side].ammo
 function bot(g, side, opt, mem) {
   const p = g.players[side], R = g.rail, beat = g.lt / BEAT, lt = g.lt;
   if (!p.connected) return;
+  { const hz = R.hazards.find((x) => !x.done && x.at - g.lt < 0.55); if (hz && !(p.act && g.lt < p.act.at + 1.2)) g.act(side, { k: hz.act, seq: ++seq }); } // 障礙：提前半秒跳 / 蹲
   if (opt.dodge) {
     const threats = R.shots.filter((s) => !s.done && s.target === side && s.as - lt < 1.2);
     const B = R.boss, crush = B && B.crush && lt < B.crush.at + PUNCH.crushHit + 0.1 ? PUNCH.crushSafe[g.humans > 1 ? 1 : 0] + 0.15 : 0;

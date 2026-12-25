@@ -189,6 +189,55 @@ export function createLateralReader() {
     const ax = wx * c - wy * s;                 // 右軸 = (cos yaw, −sin yaw, 0)
     const fwd = wx * s + wy * c;                // 槍口方向 = (sin yaw, cos yaw, 0)
     const av = rot ? Math.hypot(rot.alpha || 0, rot.beta || 0, rot.gamma || 0) : 0;
-    return { ax, other: Math.hypot(fwd, wz), av, gravity: !useAcc };
+    return { ax, other: Math.hypot(fwd, wz), av, gravity: !useAcc, az: wz, lat: Math.hypot(wx, wy) };   // az = 去重力後的世界垂直加速度（跳 / 蹲手勢用）
+  };
+}
+
+// ---------- 上下平移手勢：整支手機短促往上＝跳、往下＝蹲 ----------
+// 用去重力後的世界垂直加速度 az（不是機身 Y 軸）。判定：第一段超過門檻而且明顯大於橫向分量，維持一小段時間，
+// 接著在時窗內看到反向的煞車才成立；以第一段的方向為準，回程與煞車不會再觸發反方向。
+// 回傳的 startT 是第一段開始的時刻（不是確認的時刻），送給伺服器當動作起點。這些數值都還要靠實機調整。
+export const LIFT = { th: 1.0, noiseK: 4, ratio: 1.4, sustain: 35, brakeFrom: 80, brakeTo: 260, brakeK: 0.6, refractory: 520, gap: 120, maxAv: 260 };
+export function createLiftDetector({ sign = 1 } = {}) {
+  let sigma = 0.12, st = 'idle', dir = 0, t0 = 0, lastT = null, quietUntil = -Infinity, peak = 0, held = 0;
+  const reset = (until) => { st = 'idle'; dir = 0; peak = 0; held = 0; if (until != null) quietUntil = Math.max(quietUntil, until); };
+  return {
+    get sigma() { return sigma; }, get state() { return st; },
+    get threshold() { return Math.max(LIFT.th, LIFT.noiseK * sigma); },
+    mute(t, ms) { reset(t + ms); },                    // 校正、點射之後短暫不收
+    // sample = { t（毫秒）, az, lat, av（度/秒）, frozen（抬槍換彈 / 校正中）}
+    feed({ t, az, lat = 0, av = 0, frozen = false }) {
+      const a = az * sign, gap = lastT != null && t - lastT > LIFT.gap, dt = lastT == null ? 0 : t - lastT;
+      lastT = t;
+      if (gap || frozen) { reset(t + 200); return null; }                       // 感測中斷、抬槍換彈：整個重來，而且再等一下
+      const th = Math.max(LIFT.th, LIFT.noiseK * sigma), mag = Math.abs(a);
+      if (st === 'idle' && mag < 0.6) sigma += (mag - sigma) * 0.02;            // 靜止雜訊（只在安靜時更新）
+      if (t < quietUntil) return null;
+      if (st === 'idle') {
+        if (mag > th && mag > LIFT.ratio * lat && av < LIFT.maxAv) { st = 'rise'; dir = Math.sign(a); t0 = t; peak = mag; held = 0; }
+        return null;
+      }
+      if (st === 'rise') {                                                       // 第一段：同方向維持 35 ms 才算（濾掉點射的孤立尖峰）
+        if (av >= LIFT.maxAv) { reset(t + 150); return null; }                  // 純轉腕
+        if (Math.sign(a) === dir && mag > 0.5 * th) {
+          held += dt; peak = Math.max(peak, mag);
+          if (mag < LIFT.ratio * lat * 0.7 && lat > th) { reset(t + 100); return null; }   // 其實是橫移或前後甩
+          if (held >= LIFT.sustain) st = 'armed';
+          return null;
+        }
+        reset(); return null;
+      }
+      // armed：等反向煞車
+      const el = t - t0;
+      if (el > LIFT.brakeTo) { reset(t + 120); return null; }                    // 一直沒煞車：是慢慢抬高或換姿勢，不算
+      if (Math.sign(a) === -dir && mag > LIFT.brakeK * th) {
+        if (el < LIFT.brakeFrom) { reset(t + 150); return null; }               // 太快反向：震動 / 敲擊
+        const out = { k: dir > 0 ? 'jump' : 'duck', startT: t0, peak };
+        reset(t + LIFT.refractory);                                              // 回程不再觸發反方向
+        return out;
+      }
+      if (Math.sign(a) === dir) peak = Math.max(peak, mag);
+      return null;
+    },
   };
 }

@@ -18,7 +18,7 @@ let seq = 0;
 const slideTo = (g, side, pos, extra) => g.slide(side, { p: pos, seq: ++seq, t: seq * 16, ...extra });
 function moveTo(g, side, pos, sec = 0.6) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { slideTo(g, side, pos); g.update(DT); } }
 const run = (g, until) => { while (g.phase === 'playing' && g.lt < until - 1e-9) g.update(DT); };
-const newGame = (two = false, mode = 'rail') => { const g = new GunGame({ seed: 1 }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start(mode); return g; };
+const newGame = (two = false, mode = 'rail') => { const g = new GunGame({ seed: 1 }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start(mode); if (g.rail) g.rail.hazards = []; return g; };   // 這個檔的場景不含跳蹲障礙（另見 gun-bends.test.mjs）
 const reloadNow = (g, side) => { g.reload(side, 'up'); g.reload(side, 'done'); };
 const shoot = (g, side, w) => { g.players[side].cd = 0; return g.fire(side, ...aimAtWorld(w)); };
 // 事件收集（去重）
@@ -29,6 +29,7 @@ const wxToPos = (p, x) => Math.max(-1, Math.min(1, (x - p.base) / p.range));
 function bot(g, side, opt, mem) {
   const p = g.players[side], R = g.rail, beat = g.lt / BEAT;
   if (!p.connected) return;
+  { const hz = R.hazards.find((x) => !x.done && x.at - g.lt < 0.55); if (hz && !(p.act && g.lt < p.act.at + 1.2)) g.act(side, { k: hz.act, seq: ++seq }); } // 障礙：提前半秒跳 / 蹲
   if (opt.dodge) {
     const threats = R.shots.filter((s) => !s.done && s.target === side && s.as - g.lt < 1.1);
     let want = mem.want ?? 0;
@@ -237,7 +238,7 @@ const FULL = { dodge: true, gun: true, boss: true };
   assert.equal(r.pickup, 'scatter'); assert.equal(p.weapon, 'scatter'); assert.equal(p.special, 6); assert.equal(p.ammo, 0, '手槍剩彈保留'); assert.equal(p.combo, 3, '不斷連擊'); assert.equal(p.shots, 0);
   reloadNow(g, 'A'); assert.equal(p.ammo, 8); assert.equal(p.special, 6, '抬槍只補手槍');
   run(g, 16.2);                               // 右邊三台聚在一起
-  const grp = g.enemies.filter((e) => e.side === 1 && !e.cross && e.pos[0] > 0.5);
+  const grp = g.enemies.filter((e) => e.side === 1 && !e.cross);
   assert.equal(grp.length, 3);
   const k0 = p.kills; shoot(g, 'A', enemyCenter('grunt', grp.find((e) => e.type === 'grunt').pos));
   assert.equal(p.kills - k0, 3, '霰彈一發群擊三台'); assert.equal(p.special, 5); assert.equal(p.ammo, 8, '特殊彈不扣手槍彈匣'); assert.equal(p.hits, 1, '一次扳機只計一次命中 / 連擊');

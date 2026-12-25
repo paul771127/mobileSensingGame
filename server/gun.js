@@ -7,7 +7,7 @@
 // 兩種模式：endless = 原版無限守線；train = 「末班車」節拍關卡（資料與判定在 public/gun/train-shared.js，與顯示端共用）。
 import { BEAT, LEVEL_SEC, COUNT_IN, ON_BEAT_WINDOW, ON_BEAT_BONUS, TRAIN_TYPES, LEVEL_1, projectTrain, hitTestTrain, weakPoint, beatError } from '../public/gun/train-shared.js';
 
-import { railInitPlayer, railStart, railUpdate, railTrigger, railHold, railSlide, railSnapshot, MODS, modCost } from './gun-rail.js';
+import { railInitPlayer, railStart, railUpdate, railTrigger, railHold, railSlide, railAct, railSnapshot, MODS, modCost } from './gun-rail.js';
 import { levelOf, LEVEL_COUNT } from '../public/gun/rail-levels.js';
 
 export const FIELD = { w: 1600, h: 900 };
@@ -86,6 +86,7 @@ export class GunGame {
     p.connected = !!on; p.kb = !!on && !!kb;
     p.name = on ? (name || (kb ? '滑鼠' : side === 'A' ? '藍槍手' : '橘槍手')) : '';
     p.reloading = false; p.hold = false; p.seenAt = this.time;
+    if (on) { p.joinLt = this.mode === 'rail' && this.phase === 'playing' ? this.lt : -Infinity; p.act = null; p.actSeq = -1; p.actT = -Infinity; } // 中途加入：障礙從下一道開始算
     p.slideSeq = -1; p.slideT = -Infinity; p.posHist = []; // 重連：清掉舊序號與舊片段（位置保留）
   }
   setBot() { /* 射擊遊戲沒有電腦搭檔 */ }
@@ -123,6 +124,7 @@ export class GunGame {
   slide(side, msg) { return railSlide(this, side, msg); }
   // 雙管連射的按下 / 放開；seen = 這位玩家的任何訊息（心跳），太久沒有就停火
   hold(side, on) { return railHold(this, side, on); }
+  act(side, msg) { return this.mode === 'rail' ? railAct(this, side, msg) : false; }   // 跳 / 蹲（只有末班車 3D）
   seen(side) { const p = this.players[side]; if (p) p.seenAt = this.time; }
   // 機甲改造：零件夠就升一級（只能在大廳 / 結算）
   upgrade(side, key) {

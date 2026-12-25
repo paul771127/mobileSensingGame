@@ -2,6 +2,7 @@
 // 規格：docs/GUN_THIRD_PERSON.md（視角與平移）＋ docs/GUN_3D_HANDOFF.md（場景、敵人、子彈）。
 // 座標：公尺、Y 朝上。玩家站在 z=0 面向 −Z，右手邊是 +X；街景以每秒 6 m 往 +Z 流過。
 // 敵人與子彈都用「玩家座標系」（跟著玩家走的座標），不用再疊加街段位移。
+import { pathOf, bendPos } from './rail-path.js';
 
 export const BPM = 120;
 export const BEAT = 60 / BPM;
@@ -146,7 +147,13 @@ export function planEnemy(s) {
   return { type: s.type, side, atk: !!s.atk, skiff: !!s.skiff, group: s.group || null, bonus: !!s.bonus, sb, cb: s.cue, as: s.atk ? as : null, fb: s.atk ? fb : null, ab: s.atk ? ab : null, lb, eb, from, hold, exit, cross };
 }
 // 敵人在某一拍的位置與動作：{ pos, anim: 'Move'|'Idle'|'Attack', at（動作已播放秒數）, leaving }
+// 有 lv（第幾關）的敵人跟著那一關的軌道彎：伺服器的判定與畫面用同一個位置
 export function enemyAt(e, beat) {
+  const st = enemyAtStraight(e, beat), path = e.lv && pathOf(e.lv);
+  if (path) st.pos = bendPos(path, beat * BEAT * SPEED, st.pos);
+  return st;
+}
+function enemyAtStraight(e, beat) {
   if (e.cross) { // 橫飛：等速通過
     const u = clamp01((beat - e.sb) / (e.eb - e.sb));
     return { pos: mix(e.from, e.exit, u), anim: 'Move', at: (beat - e.sb) * BEAT, leaving: false };
@@ -227,13 +234,18 @@ export const PROP_R = 0.22;                 // 靶心圓片半徑（乘上模型
 export const PROP_Z = -8.8;
 // 物件在某一秒的位置：{ pos, yaw, vis }。一般物件提前 2 秒滑到側方、停約 3 秒，再順路往後掠過
 export function propAt(p, t) {
+  const a = propAtStraight(p, t), path = p.lv && !p.pos && pathOf(p.lv);
+  if (path) a.pos = bendPos(path, t * SPEED, a.pos);
+  return a;
+}
+function propAtStraight(p, t) {
   const P = PROPS[p.kind];
   if (p.kind === 'truck') { // 從一側橫切到另一側；車頭斜向鏡頭，看得到冷卻器上的圓靶
     const u = (t - p.t0) / (p.t1 - p.t0);
     return { pos: [p.side * (-11 + 22 * u), 0, P.z], yaw: p.side * P.yaw, vis: u >= 0 && u <= 1 };
   }
   if (p.pos) return { pos: p.pos, yaw: 0, vis: t >= p.t0 && t <= p.t1 };          // 首領戰中直接擺在定點的（繫扣、插銷、閥）
-  const t0 = p.at - 2, t1 = p.at + (P.model ? 3 : 1.5), Z = P.z ?? PROP_Z;        // 第二、三關的物件提示後保留 3 秒
+  const t0 = p.at - 2, t1 = p.at + (P.model ? 3 : 1.5) + (p.ext || 0), Z = P.z ?? PROP_Z;        // 第二、三關的物件提示後保留 3 秒
   let z = Z;
   if (t < t0 + 1) z = -34 + (Z + 34) * ease(clamp01(t - t0));
   else if (t > t1) z = Z + (t - t1) * SPEED;
@@ -244,7 +256,7 @@ export function propTarget(p, t) {
   return addv(a.pos, rotY([P.target[0] * P.scale, P.target[1] * P.scale, P.target[2] * P.scale], a.yaw));
 }
 // 物件什麼時候可以打
-export function propWindow(p) { return p.pos ? [p.t0, p.t1] : p.kind === 'truck' ? [p.h0, p.h1] : [p.at - 1.6, p.at + (PROPS[p.kind].model ? 3 : 2.6)]; }
+export function propWindow(p) { return p.pos ? [p.t0, p.t1] : p.kind === 'truck' ? [p.h0, p.h1] : [p.at - 1.6, p.at + (PROPS[p.kind].model ? 3 : 2.6) + (p.ext || 0)]; }
 export const propRadius = (kind) => TARGET_R[kind] || PROP_R * PROPS[kind].scale;
 // 招牌落地的範圍中心
 export const signLanding = (p, t) => { const a = propAt(p, t); return [p.side * PROPS.sign.landX, 0, a.pos[2]]; };

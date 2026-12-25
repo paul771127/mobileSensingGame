@@ -3,7 +3,7 @@
 //   點螢幕任何地方 = 射擊；槍口朝上再朝前 = 換彈夾；角落「校正」= 把目前槍口方向設為螢幕正中間。
 import { connect, qs } from '/common.js';
 import * as sfx from '/gun/sfx.js';
-import { createSlideEstimator, createLateralReader, calibrationFromSegments, CALIB_PATTERN } from '/gun/slide-motion.js';
+import { createSlideEstimator, createLateralReader, calibrationFromSegments, CALIB_PATTERN, createLiftDetector } from '/gun/slide-motion.js';
 
 const $ = (id) => document.getElementById(id);
 const joinScreen = $('join'), playScreen = $('play'), calibScreen = $('calibScreen');
@@ -15,6 +15,8 @@ let mySide = null;
 let joined = false;
 let motionOK = false;
 let vibrate = true, sound = true;
+let actSeq = 0, liftOn = true, lastActAt = 0;   // 跳 / 蹲
+try { liftOn = localStorage.getItem('gunLift') !== '0'; } catch { /* ignore */ }
 let flipX = false, flipY = false;
 // 瞄準範圍：槍口左右轉多少度會從螢幕中間到邊緣（越小越靈敏）
 const RANGES = [{ label: '窄（坐得遠）', deg: 13 }, { label: '中', deg: 19 }, { label: '寬（站得近）', deg: 27 }];
@@ -54,6 +56,7 @@ function onMessage(msg) {
     lastState = msg.state;
     const me = msg.state.players?.[mySide];
     if (me) { ammo = me.ammo; mag = msg.state.mag; setWeapon(me.weapon || 'pulse', me.special || 0); }
+    playScreen.classList.toggle('rail', msg.state.mode === 'rail' && msg.state.phase === 'playing');   // 跳 / 蹲鍵只在末班車 3D 出現
     if (holding && (msg.state.phase !== 'playing' || weapon !== 'twin')) stopHold(false); // 局末、切回手槍：停火，要重新按下
     render();
   } else if (msg.type === 'pong') {
@@ -281,6 +284,7 @@ $('fireZone').addEventListener('pointerdown', (e) => {
   sfx.unlock();
   est.tap(lastMotionT);                       // 敲螢幕的尖峰不算平移
   if (reloadState === 'up') { flash('empty', '⬇ 先把槍口朝前'); return; }
+  lift.mute(performance.now(), 90);          // 點螢幕的震動不算上下手勢
   const a = aimForShot();
   ws.send({ type: 'fire', x: +a.x.toFixed(4), y: +a.y.toFixed(4), lag: tapLag() });
   try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -298,7 +302,7 @@ addEventListener('blur', () => stopHold());
 
 // ---------- 角落：校正 / 設定 ----------
 $('calib').addEventListener('pointerdown', (e) => {
-  e.preventDefault(); e.stopPropagation();
+  e.preventDefault(); e.stopPropagation(); lift.mute(performance.now(), 400);
   const ok = captureBase();
   const b = $('calib');
   b.textContent = ok ? '✔ 已校正' : orient ? '槍口請朝前' : '沒有感測器';
@@ -315,6 +319,8 @@ $('flipUi').onclick = () => { const on = playScreen.classList.toggle('flip'); $(
 const showTapLag = () => { const v = TAP_LAGS[tapLagIdx]; $('tapLag').textContent = `節拍校準：${v > 0 ? '+' : ''}${v} ms（總是太晚就加大）`; };
 $('tapLag').onclick = () => { tapLagIdx = (tapLagIdx + 1) % TAP_LAGS.length; showTapLag(); try { localStorage.setItem('gunTapLag', TAP_LAGS[tapLagIdx]); } catch { /* ignore */ } };
 showTapLag();
+$('liftMode').onclick = () => { liftOn = !liftOn; $('liftMode').textContent = `跳蹲手勢：${liftOn ? '上下平移手機' : '只用按鍵'}`; try { localStorage.setItem('gunLift', liftOn ? '1' : '0'); } catch { /* ignore */ } };
+$('liftMode').textContent = `跳蹲手勢：${liftOn ? '上下平移手機' : '只用按鍵'}`;
 $('vib').onclick = () => { vibrate = !vibrate; $('vib').textContent = `震動：${vibrate ? '開' : '關'}`; };
 $('snd').onclick = () => { sound = !sound; $('snd').textContent = `手機音效：${sound ? '開' : '關'}`; };
 $('manualReload').onclick = () => { reloadState = 'idle'; finishReload(); $('panel').classList.remove('on'); };
@@ -327,6 +333,22 @@ const SENS = [{ label: '低', v: 0.7 }, { label: '中', v: 1 }, { label: '高', 
 let sensIdx = 1;
 const est = createSlideEstimator({ sign: isIOS ? -1 : 1 });   // iOS 的加速度正負號與 Android 相反；量過幅度之後以量到的為準
 const readLateral = createLateralReader();
+const lift = createLiftDetector({ sign: isIOS ? -1 : 1 });   // 上下平移 → 跳 / 蹲；正負號跟左右一樣，iOS 相反
+// 送出跳 / 蹲：lag = 手勢起點到現在（毫秒，含半趟網路延遲），伺服器據此有限回溯
+function sendAct(k, startT) {
+  const now = performance.now();
+  if (!joined || now - lastActAt < 300) return;
+  lastActAt = now;
+  ws.send({ type: 'act', k, seq: ++actSeq, t: Date.now(), lag: Math.round((startT != null ? Math.max(0, now - startT) : 0) + (rtt || 0) / 2) });
+  buzz(k === 'jump' ? 18 : 30);
+  const b = $(k === 'jump' ? 'jumpBtn' : 'duckBtn'); b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 220);
+}
+const isRail = () => lastState?.mode === 'rail' && lastState.phase === 'playing';
+// 觸控鍵：手勢不可靠時直接按。自己的區域，不會誤射；支援多指（另一指照樣開火）
+for (const [id, k] of [['jumpBtn', 'jump'], ['duckBtn', 'duck']]) {
+  $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (isRail()) sendAct(k, null); });
+  for (const t of ['pointerup', 'click']) $(id).addEventListener(t, (e) => { e.preventDefault(); e.stopPropagation(); });
+}
 let rawAlpha = null, rawBeta = null, rawGamma = null;
 let motionDenied = false, accelOK = false, accelGravity = false;
 let lastMotionT = 0, motionCount = 0, motionHz = 0, hzT0 = 0;
@@ -353,6 +375,9 @@ function onMotion(e) {
   const sample = { t, ax: r.ax, other: r.other, av: r.av, frozen };
   devEst = est.feed(sample);
   if (dev) { rec.push({ ...sample, pos: devEst.pos, alpha: rawAlpha, beta: rawBeta, gamma: rawGamma }); while (rec.length && t - rec[0].t > 60000) rec.shift(); }
+  // 上下手勢：校正中、抬槍換彈、剛點射完都不收；跟左右估計器各算各的
+  const up = lift.feed({ t, az: r.az, lat: r.lat, av: r.av, frozen: frozen || !!moveCal || !playScreen.classList.contains('on') });
+  if (up && liftOn && isRail()) sendAct(up.k, up.startT);
   if (moveCal) return;
   if (slideMode !== 'imu') return;
   if (devEst.started) lastLat = Math.round(devEst.startAge + Math.max(0, performance.now() - t) + (rtt || 0) / 2); // 起步 → 送到伺服器大約多久

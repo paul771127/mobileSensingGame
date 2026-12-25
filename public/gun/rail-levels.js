@@ -3,6 +3,7 @@
 import {
   BEAT, planEnemy, segmentKind as seg1, sceneAt as scene1, SCENE_NAME, HINTS, SURGE_ENEMIES, SURGE_PROPS, SURGE_DROPS, SURGE_TEACH,
 } from './rail-shared.js';
+import { registerPath, pathOf } from './rail-path.js';
 
 const L = -1, R = 1;
 // [秒, 種類, 左右, 記號]：'p' = ★ 鎖玩家、's' = ◆ 鎖送電艇、沒有 = 不開火的加分目標
@@ -142,3 +143,43 @@ export const PUNCH = {
 };
 export const SKIFF = { y: 1.15, z: -4.8, x: 1.65, center: [0, 0.1, 0.76], move: 1.5, cells: 3 };
 export const skiffCenter = (x) => [x + SKIFF.center[0], SKIFF.y + SKIFF.center[1], SKIFF.z + SKIFF.center[2]];
+
+// ---------- 彎道與區域覆寫、跳蹲障礙（docs/GUN_BENDS_ROUTE.md） ----------
+// [起始段號, 素材前綴, 依序放置]：S 直、L 左彎、R 右彎，每個字母一段（12 m、2 秒）；每兩組一左一右，朝向回到原方向
+const BENDS = {
+  1: [[2, 'shrine', 'SRRS'], [6, 'arcade', 'SLLS'], [16, 'arcade', 'SLLS'], [20, 'shrine', 'SRRS'], [35, 'trawlers', 'RRS'], [38, 'cape', 'LLS']],
+  2: [[1, 'cape', 'SLLS'], [5, 'trawlers', 'SRRS'], [12, 'trawlers', 'SRRS'], [16, 'cape', 'LLS'], [23, 'cape', 'SRRS'], [27, 'trawlers', 'SLLS'], [41, 'trawlers', 'LLS'], [44, 'cape', 'SRRS']],
+  3: [[2, 'glass', 'SRRS'], [6, 'smelter', 'SLLS'], [12, 'smelter', 'SLLS'], [16, 'glass', 'SRRS'], [29, 'glass', 'SLLS'], [33, 'smelter', 'SRRS'], [46, 'smelter', 'SRRS'], [50, 'glass', 'SLLS']],
+};
+// 障礙：T = 玩家通過的關卡秒數（里程 6×T），全寬、不能繞、不能射掉。theme = 模型款式
+const HAZARDS = {
+  1: [[5.5, 'jump', 'market'], [17.5, 'duck', 'market'], [61.5, 'jump', 'works'], [72, 'duck', 'coast'], [95, 'jump', 'works']],
+  2: [[5.5, 'duck', 'coast'], [23, 'jump', 'coast'], [47.5, 'duck', 'coast'], [72, 'jump', 'coast'], [95, 'duck', 'coast']],
+  3: [[6, 'jump', 'works'], [37, 'duck', 'works'], [49, 'jump', 'works'], [71.5, 'duck', 'works'], [108.5, 'jump', 'works']],
+};
+const WORD = { S: 'straight', L: 'left', R: 'right' };
+export const AREA_NAME = { shrine: '廟口', arcade: '電玩街', trawlers: '漁船外堤', cape: '燈塔岬角', glass: '水下觀察廊', smelter: '澆鑄線' };
+// 動作的有效片段（從動畫起點算，秒）：跳在 0.31–0.84 離地夠高，蹲在 0.22–0.98 維持低姿。整段動畫 1.2 秒；可預先緩衝 0.12 秒
+export const ACTION = { jump: { from: 0.31, to: 0.84 }, duck: { from: 0.22, to: 0.98 }, len: 1.2, buffer: 0.12 };
+export const HAZARD = { see: 3, label: 2, flash: 0.58, hide: 0.08, ext: 1.5 };
+for (const n of [1, 2, 3]) {
+  const L = LEVELS[n], over = new Map();
+  for (const [from, area, seq] of BENDS[n]) [...seq].forEach((c, i) => over.set(from + i, { area, turn: c, kind: `${area}-${WORD[c]}` }));
+  const kind0 = L.segmentKind, asset0 = L.segAsset, scene0 = L.sceneAt, names0 = L.sceneName;
+  L.over = over;
+  L.turnOf = (i) => over.get(i)?.turn || 'S';
+  L.segmentKind = (i, arriveSeg = Infinity) => (i < arriveSeg && over.has(i) ? over.get(i).kind : kind0(i, arriveSeg));  // 進站優先
+  L.segAsset = (kind) => (AREA_NAME[kind.split('-')[0]] && kind.includes('-') ? `bends/stage/${kind}` : asset0 ? asset0(kind) : null);
+  L.sceneName = { ...names0, ...AREA_NAME };
+  L.areaAt = (s) => over.get(Math.floor(s / 2))?.area || null;                   // 顯示名稱依覆寫後的段落
+  L.sceneAt0 = scene0;
+  L.hazards = HAZARDS[n].map(([at, act, theme], i) => ({ id: i + 1, at, act, theme }));
+  const near = (t, d) => L.hazards.some((h) => Math.abs(h.at - t) <= d);
+  // 障礙預警期間的物件與補給：可射擊／拾取時間延長 1.5 秒
+  L.props = L.props.map((p) => (near(p.at, 2) ? { ...p, ext: HAZARD.ext } : p));
+  L.drops = L.drops.map((d) => (near(d.at, 2.5) ? { ...d, life: (d.life || 3) + HAZARD.ext } : d));
+  L.bendFiles = [...new Set([...over.values()].map((o) => `bends/stage/${o.kind}`)), ...new Set(L.hazards.map((h) => `bends/hazard/${h.theme}-${h.act}`))];
+  if (n === 1) L.hints = [{ from: 0, to: 3.4, text: '新動作：手機短促往上＝跳　往下＝蹲（也可以按手機上的跳／蹲鍵）' }, ...L.hints.filter((h) => h.from >= 3.4 || h.to <= 0)];   // 開場示範兩種動作
+  registerPath(n, L.turnOf);
+}
+export { pathOf };

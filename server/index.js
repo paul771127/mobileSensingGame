@@ -309,6 +309,13 @@ function handleGunMessage(ws, room, msg) {
   const sendPlayers = () => room.broadcast({ type: 'players', players: { A: game.players.A.connected, B: game.players.B.connected } });
   if (isCtrl && side) game.seen(side); // 心跳：任何訊息都算；連射中太久沒消息就停火
   switch (msg.type) {
+    case 'act': { // { k: 'jump' | 'duck', seq, t, lag } 跳 / 蹲：伺服器記起始時間，障礙抵達時才結算
+      if (!side || (isDisplay && !game.players[side].kb)) return true;
+      if (isDisplay) game.seen(side);
+      room.lastActivity = Date.now();
+      if (game.act(side, msg)) room.broadcast({ type: 'state', state: game.snapshot() });
+      return true;
+    }
     case 'hold': { // { on } 雙管連射：按下 / 放開。射速由伺服器控制
       if (!side || (isDisplay && !game.players[side].kb)) return true;
       if (isDisplay) game.seen(side);

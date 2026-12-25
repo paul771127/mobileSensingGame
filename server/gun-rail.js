@@ -10,7 +10,7 @@ import {
   laneOf, planEnemy, enemyAt, weakWorld, muzzleWorld, enemyCenter, hitEnemy, hitSphere, shotAt,
   worldToScreen, screenRay, raySphere, rayBox, beatError,
 } from '../public/gun/rail-shared.js';
-import { levelOf, LEVEL_COUNT, skiffCenter } from '../public/gun/rail-levels.js';
+import { levelOf, LEVEL_COUNT, skiffCenter, ACTION } from '../public/gun/rail-levels.js';
 import { STAGES } from './gun-rail-stages.js';
 
 const SIDES = ['A', 'B'];
@@ -38,6 +38,7 @@ const freshStats = () => ({
   dodged: 0, intercepts: 0, hurtBy: 0, perfects: 0, saves: 0, env: 0,
   weapon: 'pulse', special: 0, hold: false, twinWeak: 0, got: {}, taught: false, threats: [],
   counter: 0, counterLeft: null, perfectAt: -Infinity, dmgN: 0,
+  act: null, actSeq: -1, actT: -Infinity, joinLt: -Infinity, cleared: 0, crashed: 0,   // 跳 / 蹲：目前的動作 { k, at }、已過 / 撞到的障礙數
 });
 export function railInitPlayer(p) {
   Object.assign(p, { pos: 0, base: 0, range: 1.55, wx: 0, slideSeq: -1, slideT: -Infinity, slideAt: -Infinity, seenAt: 0, posHist: [] }, freshStats());
@@ -48,7 +49,8 @@ export function railStart(g, opt = {}) {
   g.level = level;
   const R = g.rail = {
     level, L, idx: 0, shots: [], shotSeq: 0, turn: 0, tokens: [], tokenSeq: 0, rockets: [], volleySeq: 0, propSeq: 1000,
-    props: L.props.map((p) => ({ ...p, state: from ? 'gone' : 'idle', hits: 0, hitAt: null, by: null, fired: false })),
+    hazards: (L.hazards || []).map((h) => ({ ...h, done: h.at < from, fail: [] })),   // 再戰首領：不補算過去的障礙
+    props: L.props.map((p) => ({ ...p, lv: level, state: from ? 'gone' : 'idle', hits: 0, hitAt: null, by: null, fired: false })),
     drops: L.drops.map((d) => ({ ...d, done: d.at < from })), teach: L.teach.map((t, i) => ({ ...t, i, stage: t.at < from ? 3 : 0, targets: [] })),
     maxHp: MAX_HP, gain: null, cancelled: [], healed: false, boss: null, deadAt: null, retry: from > 0, timeout: false, from, opt,
   };
@@ -73,6 +75,48 @@ function pushHist(g, side, extra) {
 }
 // 手機送來的橫向位置：{ p: -1..1, seq, t }。限幅、限速，拒絕重播與過舊的資料
 // 手機自己的時間戳 t 只拿來跟「同一支手機」的上一筆比，不同手機之間不互比；歷史一律記伺服器收到時的關卡時間
+// ---------- 跳 / 蹲 ----------
+// msg = { k: 'jump' | 'duck', seq, t, lag }。伺服器只記「什麼動作、幾秒開始」，過不過障礙在障礙抵達時依當下姿勢結算；不接受客戶端自報成功
+export function railAct(g, side, msg) {
+  const p = g.players[side], R = g.rail;
+  if (!p || !p.connected || g.phase !== 'playing' || !R) return false;
+  const k = msg.k === 'jump' || msg.k === 'duck' ? msg.k : null, seq = Number(msg.seq), t = Number(msg.t);
+  if (!k) return false;
+  if (!p.kb) {
+    if (!Number.isFinite(seq) || seq <= p.actSeq) return false;                // 重播或亂序：丟掉
+    if (Number.isFinite(t) && t < p.actT - 50) return false;
+    p.actSeq = seq; if (Number.isFinite(t)) p.actT = Math.max(p.actT, t);
+  }
+  const lt = g.lt;
+  if (p.act && lt < p.act.at + ACTION.len) return false;                       // 一次只有一個上下動作（跳蹲互斥、限速）
+  // 有限回溯：手勢開始到伺服器收到的延遲，最多算 0.15 秒（跟射擊的延遲補償同一個量級）
+  let at = lt - clamp(Number(msg.lag) / 1000 || 0, 0, 0.15);
+  // 預先緩衝：按早了一點（有效片段會在障礙前 0.12 秒內結束）就把動畫起點往後挪，畫面與判定一致
+  const W = ACTION[k], h = R.hazards.find((x) => !x.done && x.act === k && x.at >= lt);
+  if (h && at + W.to < h.at && at + W.to + ACTION.buffer >= h.at) at = h.at - W.to;
+  p.act = { k, at };
+  ev(g, { k: 'act', side, act: k, at: r3(at) });
+  return true;
+}
+// 障礙抵達（里程 6×T）：T 前 2 秒到通過都在線的玩家各自判定；任何人失敗，全隊共用生命只扣 1
+function updateHazards(g) {
+  const R = g.rail, lt = g.lt;
+  for (const h of R.hazards) {
+    if (h.done || lt < h.at) continue;
+    h.done = true;
+    const fails = [];
+    for (const s of SIDES) {
+      const p = g.players[s];
+      if (!p.connected || p.joinLt > h.at - 2) continue;                       // 剛加入的人從下一道開始
+      const a = p.act, u = a ? h.at - a.at : -1, W = ACTION[h.act];
+      const ok = !!a && a.k === h.act && u >= W.from - 1e-6 && u <= W.to + 1e-6; // 動作錯、沒做、太早結束、太晚都算失敗
+      if (ok) { p.cleared++; ev(g, { k: 'obpass', side: s, hid: h.id, act: h.act }); }
+      else { p.crashed++; p.hurtBy++; fails.push(s); ev(g, { k: 'obhit', side: s, hid: h.id, act: h.act, wx: r3(p.wx), why: !a || lt >= a.at + ACTION.len ? 'none' : a.k !== h.act ? 'wrong' : u < W.from ? 'late' : 'early' }); }
+    }
+    h.fail = fails;
+    if (fails.length) { g.takeHit({ obstacle: h.id, sides: fails, x: 800, y: 450, lt: r3(lt) }); if (g.phase !== 'playing') return; } // 直接扣，不經過任何無敵窗；兩人都失敗也只扣一次
+  }
+}
 export function railSlide(g, side, msg) {
   const p = g.players[side];
   if (!p || !p.connected) return false;
@@ -191,7 +235,7 @@ export function railUpdate(g, dt) {
     if (e.as != null && beat >= e.as && !st.leaving) {
       if (!e.target) {
         // ◆ 鎖送電艇（艇有自己的狀態，不在 players 裡）；★ 輪流鎖玩家，跟地面帶或別的來彈撞期就取消
-        e.target = e.skiff ? (R.skiff ? 'skiff' : null) : (R.L.bands || []).some((b) => Math.abs(b.at - e.ab * BEAT) < ATTACK_GAP) ? null : pickTarget(g, e.ab * BEAT);
+        e.target = e.skiff ? (R.skiff ? 'skiff' : null) : [...(R.L.bands || []), ...R.hazards].some((b) => Math.abs(b.at - e.ab * BEAT) < ATTACK_GAP) ? null : pickTarget(g, e.ab * BEAT);
         if (!e.target) { cancelAttack(g, e); continue; }                       // 撞期：取消後一發，連紅色預警一起
         ev(g, { k: 'lock', side: e.target, eid: e.id });
       }
@@ -208,6 +252,8 @@ export function railUpdate(g, dt) {
   updateDrops(g);
   updateProps(g);
   updateRockets(g);
+  updateHazards(g);
+  if (g.phase !== 'playing') return;
   STAGE(g).update?.(g, dt);
   // 絕對截止：沒擊破就失敗。練習模式取消時間上限
   if (g.phase === 'playing' && R.deadAt == null && !g.practice && lt >= R.L.deadline) { R.timeout = true; finish(g, 'fail'); }
@@ -216,7 +262,7 @@ export function railUpdate(g, dt) {
 }
 function spawnEnemy(g, plan) {
   const T = RAIL_TYPES[plan.type];
-  const e = { id: ++g.enemySeq, ...plan, hp: T.hp, maxHp: T.hp, flash: 0, target: null, lockPt: null, fired: false, pos: plan.from, t: 0 };
+  const e = { id: ++g.enemySeq, ...plan, lv: g.rail.level, hp: T.hp, maxHp: T.hp, flash: 0, target: null, lockPt: null, fired: false, pos: plan.from, t: 0 };
   g.enemies.push(e);
   return e;
 }
@@ -776,6 +822,7 @@ export function railSnapshot(g) {
     const p = g.players[s];
     players[s] = {
       pos: r3(p.pos), wx: r3(p.wx), base: r3(p.base), range: r3(p.range), dodged: p.dodged, intercepts: p.intercepts, hurtBy: p.hurtBy,
+      act: p.act && g.lt < p.act.at + ACTION.len + 0.3 ? { k: p.act.k, at: r3(p.act.at) } : null, cleared: p.cleared, crashed: p.crashed,
       perfects: p.perfects, saves: p.saves, env: p.env, weapon: p.weapon, special: p.special, hold: p.hold,
       counter: p.counter > 0 ? r1(p.counterLeft ?? Math.min(p.counter, COUNTER_SEC)) : 0, counterOn: p.counter > 0 && p.counterLeft != null,
     };
@@ -786,7 +833,7 @@ export function railSnapshot(g) {
       const foot = worldToScreen(e.pos), w = weakWorld(e.type, e.pos), ws = worldToScreen(w), T = RAIL_TYPES[e.type];
       const hPx = ENEMY_HEIGHT[e.type] * foot.ppm, fly = isFlyer(e.type), leaving = beat >= e.lb;
       return {
-        id: e.id, type: e.type, hp: e.hp, maxHp: e.maxHp, flash: e.flash > 0, side: e.side, atk: e.atk, bonus: e.bonus || undefined,
+        id: e.id, type: e.type, lv: e.lv, hp: e.hp, maxHp: e.maxHp, flash: e.flash > 0, side: e.side, atk: e.atk, bonus: e.bonus || undefined,
         sb: e.sb, cb: e.cross ? null : e.cb, as: e.as, fb: e.fb, ab: e.ab, lb: e.lb, eb: e.eb, from: e.from, hold: e.hold, exit: e.exit, cross: e.cross,
         target: e.target, lockX: e.lockPt ? r3(e.lockPt[0]) : null, fired: e.fired, openUntil: e.openUntil == null ? undefined : r3(e.openUntil),
         // HUD 用的畫面座標：腳底、身高、弱點
@@ -797,9 +844,10 @@ export function railSnapshot(g) {
     }),
     shots: R.shots.map((s) => ({ id: s.id, kind: s.kind, band: s.band, hp: s.hp > 1 ? s.hp : undefined, safe: s.safe, from: r3v(s.from), to: r3v(s.to), target: s.target, fb: r3(s.fb), ab: r3(s.ab), src: s.srcKind, teach: s.teach || undefined, done: s.done, result: s.result })),
     surge: {
-      level: R.level, from: R.from, retry: R.retry, deadAt: R.deadAt == null ? null : r3(R.deadAt), timeout: R.timeout, cancelled: R.cancelled,
+      level: R.level, from: R.from,
+      hazards: R.hazards.filter((h) => g.lt >= h.at - 3.2 && g.lt < h.at + 1).map((h) => ({ id: h.id, at: h.at, act: h.act, theme: h.theme, done: h.done, fail: h.fail })), retry: R.retry, deadAt: R.deadAt == null ? null : r3(R.deadAt), timeout: R.timeout, cancelled: R.cancelled,
       tokens: R.tokens.map((t) => ({ id: t.id, weapon: t.weapon, side: t.side, pos: r3v(t.pos), from: r3(t.from), until: r3(t.until), taken: t.side ? undefined : SIDES.filter((s) => g.players[s].got[t.key]) })),
-      props: R.props.filter((p) => p.state !== 'gone').map((p) => ({ id: p.id, kind: p.kind, side: p.side, at: p.at, t0: p.t0, t1: p.t1, h0: p.h0, h1: p.h1, pos: p.pos, live: !PROPS[p.kind].model || STAGE(g).propLive(g, p), state: p.state, hits: p.hits, hitAt: p.hitAt == null ? null : r3(p.hitAt) })),
+      props: R.props.filter((p) => p.state !== 'gone').map((p) => ({ id: p.id, kind: p.kind, lv: p.lv, ext: p.ext, side: p.side, at: p.at, t0: p.t0, t1: p.t1, h0: p.h0, h1: p.h1, pos: p.pos, live: !PROPS[p.kind].model || STAGE(g).propLive(g, p), state: p.state, hits: p.hits, hitAt: p.hitAt == null ? null : r3(p.hitAt) })),
       lamps: R.teach.filter((t) => t.stage > 0 && lt < t.at + 0.6).map((t) => ({ i: t.i, at: t.at, from: t.from, targets: t.targets.map((x) => ({ side: x.side, lockX: x.lockPt ? r3(x.lockPt[0]) : null })) })),
       rockets: R.rockets.map((r) => ({ side: r.side, at: r3(r.at) })),
       boss: B && STAGE(g).snap(g),

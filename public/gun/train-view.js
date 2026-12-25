@@ -372,7 +372,7 @@ export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker
       const acc = p.shots ? `${Math.round(p.hits / p.shots * 100)}%` : '—';
       const onb = p.hits ? `${Math.round(p.onBeat / p.hits * 100)}%` : '—';   // 合拍率 = 合拍命中 ÷ 全部命中
       text(`${p.name || (s === 'A' ? '藍槍手' : '橘槍手')}　命中 ${acc}　合拍 ${onb}　紅燈 ${p.weak}　擊倒 ${p.kills}${p.dodged != null ? `　閃避 ${p.dodged}　攔截 ${p.intercepts}` : ''}`, W / 2, y, { size: p.dodged != null ? 26 : 30, col: COLOR[s] }); y += rail ? 34 : 46;
-      if (rail) { text(`完美閃避 ${p.perfects}　環境擊破 ${p.env}　隊友救援 ${p.saves}${state.gain?.[s] ? `　·　零件 +${state.gain[s]}（共 ${p.parts}）` : ''}`, W / 2, y, { size: 24, col: '#ffe5ae' }); y += 44; }
+      if (rail) { text(`完美閃避 ${p.perfects}　環境擊破 ${p.env}　隊友救援 ${p.saves}${p.cleared != null && p.cleared + p.crashed ? `　障礙 ${p.cleared}/${p.cleared + p.crashed}` : ''}${state.gain?.[s] ? `　·　零件 +${state.gain[s]}（共 ${p.parts}）` : ''}`, W / 2, y, { size: 24, col: '#ffe5ae' }); y += 44; }
     }
     for (const b of state.buttons) drawButton(b);
   }

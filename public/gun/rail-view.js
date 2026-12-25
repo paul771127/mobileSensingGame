@@ -7,11 +7,12 @@ import {
   BEAT, CAM, SPEED, SEG_LEN, PLAYER_Y, CENTER_Y, RAIL_TYPES, DODGE_TOL, ARRIVE_SEC, PROPS, BOSS, SURGE_TEACH,
   enemyAt, weakWorld, muzzleWorld, shotAt, screenRay, hitEnemy, worldToScreen, propAt, bossPart, GROUND, WEAPONS, bastionOpenAt,
 } from '/gun/rail-shared.js';
-import { levelOf, SKIFF, skiffCenter } from '/gun/rail-levels.js';
+import { levelOf, SKIFF, skiffCenter, pathOf, ACTION, HAZARD } from '/gun/rail-levels.js';
+import { poseAt, toCar, onTrack, SEG } from '/gun/rail-path.js';
 
 const ROOT = '/assets/gun/market3d/';
 const FILES = [
-  'player/blue', 'player/orange', 'enemy/grunt', 'enemy/runner', 'enemy/tank', 'enemy/drone',
+  'bends/player/blue', 'bends/player/orange', 'bends/fx/up', 'bends/fx/down', 'bends/fx/land', 'bends/fx/crash', 'enemy/grunt', 'enemy/runner', 'enemy/tank', 'enemy/drone',
   'fx/burst', 'fx/evade', 'fx/flash', 'fx/impact', 'fx/lock', 'fx/plasma', 'fx/shell', 'fx/trail',
   'scene/market-1', 'scene/market-2', 'scene/market-3', 'scene/tunnel', 'scene/bridge', 'scene/station', 'scene/rain', 'scene/skyline',
   // 第一關改版的美術包（surge/）：首領、武器與拾取標記、可互動物件、場地、特效
@@ -61,8 +62,9 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   }
   load(FILES);
   // 第二、三關的模型進關才載入（不一次載三關）；過關結算時先在背景載下一關
-  const preload = (n) => { const L = levelOf(n); if (L.files) load([...L.files, ...L.enemyFiles]); };
+  const preload = (n) => { const L = levelOf(n); load([...(L.files || []), ...(L.enemyFiles || []), ...(L.bendFiles || [])]); };   // 含這一關用到的彎道區域與障礙
   let LV = levelOf(1), backdrop = null;
+  preload(1);
   // 產生一份模型：{ obj, mixer, actions }
   function make(name, { ownMaterials = false } = {}) {
     const g = assets[name];
@@ -84,11 +86,11 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   // ---------- 街景：每段 12 m，以每秒 6 m 往 +Z 流過 ----------
   const segPool = {}, segActive = new Map();
   function updateSegments(dist, arriveSeg) {
-    const lo = Math.floor((dist - 22) / SEG_LEN), hi = lo + 12;
+    const lo = Math.floor((dist - 22) / SEG_LEN), hi = lo + 12, path = pathOf(LV.id);
     for (const [i, s] of segActive) if (i < lo || i > hi) { scene.remove(s.obj); (segPool[s.kind] ||= []).push(s.obj); segActive.delete(i); }
     for (let i = lo; i <= hi; i++) {
       let s = segActive.get(i);
-      const kind = LV.segmentKind(i, arriveSeg), segAsset = LV.segAsset || segAsset1;
+      const kind = LV.segmentKind(i, arriveSeg), segAsset = (k) => LV.segAsset(k) || segAsset1(k);   // 彎道區域 → 這一關自己的場景 → 第一關原本的
       if (s && s.kind !== kind) { scene.remove(s.obj); (segPool[s.kind] ||= []).push(s.obj); segActive.delete(i); s = null; } // 擊破首領後，前方的碼頭換成車站
       if (!s) {
         let obj = segPool[kind]?.pop();
@@ -103,7 +105,9 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
         if (clips.length) { const mx = s.obj.userData.mixer = new THREE.AnimationMixer(s.obj); for (const c of clips) mx.clipAction(c).play(); }
       }
       if (s.obj.userData.mixer && !calm) s.obj.userData.mixer.setTime(lastState.lt || 0);
-      s.obj.position.z = -i * SEG_LEN + dist;
+      // 段首的世界姿態換到車體座標：位置與朝向每幀一起更新（池化重用的物件也在這裡重設完整姿態）
+      const q = toCar(path, dist, i < 0 ? { x: 0, z: -i * SEG_LEN, h: 0 } : path.segs[Math.min(i, path.count - 1)]);
+      s.obj.position.set(q.x, 0, q.z); s.obj.rotation.y = q.yaw;
     }
   }
   let skyline = null, rain = null, cranes = null;
@@ -126,7 +130,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   const players = {};
   function ensurePlayer(side) {
     if (players[side]) return players[side];
-    const m = make(side === 'A' ? 'player/blue' : 'player/orange', { ownMaterials: true });
+    const m = make(side === 'A' ? 'bends/player/blue' : 'bends/player/orange', { ownMaterials: true });
     const box = new THREE.Group(); box.add(m.obj); scene.add(box);       // 外層容器負責平移；動畫只管姿勢
     const p = { ...m, box, x: null, v: 0, lean: 0, opacity: 1, reloading: false, muzzle: m.obj.getObjectByName('Muzzle'), gun: m.obj.getObjectByName('Gun'), weapon: null, wm: null, barrel: 0 };
     // 新槍掛在 Gun 底下的獨立容器：沿用 Gun 的動畫變換，只藏掉原本的舊槍網格（不能藏整個 Gun，否則新槍也不見）
@@ -159,7 +163,13 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     const want = calm ? 0 : clamp(p.v / 1.6, -1, 1);
     p.lean += (want - p.lean) * (1 - Math.exp(-dt / 0.1));
     const l = Math.max(0, -p.lean), r = Math.max(0, p.lean);
-    p.actions.LeanLeft?.setEffectiveWeight(l); p.actions.LeanRight?.setEffectiveWeight(r); p.actions.Cruise?.setEffectiveWeight(1 - l - r);
+    // 跳 / 蹲：動畫時間跟伺服器的起始時間走（低動態也一樣追幀）；播放期間壓低巡航與傾身，免得稀釋姿勢
+    const a = sp.act, au = a ? lastState.lt - a.at : -1, on = a && au >= 0 && au < ACTION.len;
+    const aw = on ? Math.min(1, au / 0.08, (ACTION.len - au) / 0.12) : 0, rest = 1 - 0.92 * aw;
+    for (const n of ['Jump', 'Duck']) { const act = p.actions[n]; if (!act) continue; const me = on && (a.k === 'jump') === (n === 'Jump'); if (me) pose(p, n, au, aw); else act.setEffectiveWeight(0); }
+    if (p.wasAct && !on && p.wasAct === 'jump') spawnFx('bends/fx/land', new THREE.Vector3(wx, 0.234, 0), { rotX: -Math.PI / 2, scale: 1.2 });
+    p.wasAct = on ? a.k : null;
+    p.actions.LeanLeft?.setEffectiveWeight(l * rest); p.actions.LeanRight?.setEffectiveWeight(r * rest); p.actions.Cruise?.setEffectiveWeight((1 - l - r) * rest);
     // 換彈：抬槍階段停在一半，回正才播尾段
     const rl = p.actions.Reload;
     if (rl) {
@@ -376,6 +386,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       case 'clang': spawnFx('surge/fx/spark', V(ev.hw), { scale: 0.6 }); break;
       case 'cannon': spawnFx('surge/fx/detonate', V(ev.w), { scale: 1.3 }); if (!calm) shake = 0.6; break;
       case 'level': setLevel(ev.level); break;
+      case 'obhit': if (players[ev.side]) { playOnce(players[ev.side], 'Hit'); spawnFx('bends/fx/crash', new THREE.Vector3(ev.wx, ev.act === 'jump' ? 0.9 : 1.9, -0.2), { scale: 2.6 }); if (!calm) shake = 0.8; } break;
       case 'latch': spawnFx('surge/fx/detonate', V(ev.w), { scale: 0.9 }); spawnFx('surge/fx/spark', V(ev.w), { scale: 2 }); break;
       case 'slamland': spawnFx('surge/fx/shock', new THREE.Vector3(ev.w[0], 0.06, ev.w[2]), { rotX: -Math.PI / 2, scale: 1.6 }); if (!calm) shake = 0.5; break;
       case 'volley': if (lastState.ref?.surge?.boss) spawnFx('surge/fx/volley', V(bossPart(BOSS.core, 1, lastState.ref.surge.boss.z)).add(new THREE.Vector3(0, 0, 0.7)), { scale: 1.5 }); break;
@@ -413,6 +424,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     if (boss) { scene.remove(boss.obj); boss = null; }
     if (skiff) { scene.remove(skiff.obj, skiff.ward.obj); skiff = null; }
     for (const m of bands.values()) scene.remove(m.obj); bands.clear();
+    for (const m of hazards.values()) scene.remove(m.obj, m.cue.obj); hazards.clear();
     slow.clear(); lastVolleyAt = null;
     tracers.length = 0; shake = 0;
     for (const s of SIDES) if (players[s]) { players[s].x = null; players[s].v = 0; players[s].lean = 0; }
@@ -421,7 +433,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   // ---------- 拾取標記、環境物件、首領（全部由快照的狀態與起始時間決定姿勢：重連直接還原，不重播） ----------
   const tokens = new Map(), props = new Map(), rockets = [], decoys = [], lanes = new Map();
   let boss = null, lastVolleyAt = null, skiff = null;
-  const bands = new Map();
+  const bands = new Map(), hazards = new Map();
   // 把一段動畫釘在指定時間（暫停著由我們設定 time）
   function pose(m, name, t, w = 1) {
     const a = m.actions[name]; if (!a) return;
@@ -484,6 +496,28 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     skiff.cells.forEach((c, i) => { if (c) c.visible = i < K.cells; });
     skiff.ward.obj.visible = !!K.ward; skiff.ward.obj.position.set(skiff.x, SKIFF.y + 0.25, SKIFF.z + 1.3); skiff.ward.obj.scale.setScalar(1.25);
     skiff.mixer.update(dt); skiff.ward.mixer.update(dt);
+  }
+  // 跳蹲障礙：固定在軌道里程 6×T，跟著軌道朝向；提前 3 秒可見、2 秒亮出箭頭，穿過後 0.08 秒收掉（判定在伺服器，跟這裡無關）
+  function updateHazards(U, lt, dist, dt) {
+    const seen = new Set(), path = pathOf(LV.id);
+    for (const h of U?.hazards || []) {
+      const left = h.at - lt;
+      if (left > HAZARD.see || left < -HAZARD.hide) continue;
+      seen.add(h.id);
+      let m = hazards.get(h.id);
+      if (!m) {
+        m = make(`bends/hazard/${h.theme}-${h.act}`, { ownMaterials: true }); m.actions.Warn?.play();
+        m.obj.traverse((o) => { if (o.isMesh) { o.material.opacity = 0.72; o.material.depthWrite = false; } });   // 半透明：不擋後面的補給與物件
+        m.cue = make(h.act === 'jump' ? 'bends/fx/up' : 'bends/fx/down'); m.cue.actions.Cue?.play();
+        hazards.set(h.id, m); scene.add(m.obj, m.cue.obj);
+      }
+      const q = onTrack(path, dist, h.at * SPEED - dist);
+      m.obj.position.set(q.x, 0, q.z); m.obj.rotation.y = q.yaw;
+      m.cue.obj.visible = left <= HAZARD.label && left > 0.25;                   // 箭頭在路面上方 2.86 m，接近時隱藏
+      m.cue.obj.position.set(q.x, 2.86, q.z); m.cue.obj.rotation.y = q.yaw; m.cue.obj.scale.setScalar(left < HAZARD.flash ? 1.9 : 1.5);
+      m.mixer.update(dt * (left < HAZARD.flash ? 2 : 1)); m.cue.mixer.update(dt);
+    }
+    for (const [id, m] of hazards) if (!seen.has(id)) { scene.remove(m.obj, m.cue.obj); hazards.delete(id); }
   }
   // 地面警示帶：沖壓 / 蒸汽帶（第三關）、俯衝與鉗口標記（首領）
   function updateBands(state, B, lt, dt) {
@@ -559,7 +593,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
 
   // ---------- 一格畫面 ----------
   // wx = { A, B }：顯示端插值後的槍手世界 X；aims = 準星畫面座標
-  let built = false, curSky = 'market';
+  let built = false, curSky = 'market', bank = 0;
   const sky = SKY.market.clone();
   function frame(state, lt, dt, { wx, aims }) {
     if (state.level && state.level !== LV.id) setLevel(state.level);
@@ -571,7 +605,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     // 擊破首領後：列車 4 秒內減速停靠（多走一段 12 m），前方接上車站；沒擊破就不會進站
     let run = lt, arriveSeg = Infinity;
     if (deadAt != null) { const u = clamp(lt - deadAt, 0, ARRIVE_SEC); run = deadAt + u - u * u / (2 * ARRIVE_SEC); arriveSeg = Math.floor(deadAt * SPEED / SEG_LEN) + 1; }
-    const beat = lt / BEAT, dist = (calm && deadAt == null ? Math.round(run * 2) / 2 : run) * SPEED;   // 減少動態：街景半秒才跳一格
+    const beat = lt / BEAT, dist = run * SPEED;                    // 低動態也逐幀更新位置與朝向（只取消側傾與震動）
     updateSegments(dist, arriveSeg);
     const one = LV.id === 1;
     curSky = deadAt != null && lt - deadAt > 1.5 ? 'arrival' : one ? LV.sceneAt(lt) : 'level';
@@ -582,12 +616,19 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     // 隧道：熄掉環境主光，只留輪廓；66 秒場內短暫亮起
     const dim = curSky === 'tunnel' ? (lt >= 66 && lt < 66.7 ? 1.1 : 0.22) : curSky === 'arrival' ? 1.25 : 1;
     hemi.intensity += (1.5 * dim - hemi.intensity) * Math.min(1, dt * 4); sun.intensity += (1.7 * dim - sun.intensity) * Math.min(1, dt * 4);
+    // 遠景保留世界方位：放在玩家前方世界 −Z 的固定距離，相對鏡頭反轉累計朝向（轉彎時地標會換到視野另一邊）
+    const hd = poseAt(pathOf(LV.id), dist).h, far = (obj, d, y = 0) => { obj.position.set(-d * Math.sin(hd), y, -d * Math.cos(hd)); obj.rotation.y = hd; };
+    far(skyline, 78);
+    if (backdrop && LV.backdropFrom == null) far(backdrop.obj, 58, LV.backdrop[1][1]);
+    const kNow = pathOf(LV.id).segs[Math.max(0, Math.min(pathOf(LV.id).count - 1, Math.floor(dist / SEG)))].k;
+    bank += ((calm ? 0 : -kNow * 1.6) - bank) * Math.min(1, dt * 3);            // 過彎時鏡頭微微側傾；低動態取消
     skyline.visible = one && curSky !== 'tunnel';
     rain.visible = one && (curSky === 'market' || curSky === 'crossing' || curSky === 'bridge');
     rain.position.set(0, calm ? 0 : -((lt * 9) % 1.5), 1.5 + (calm ? 0 : (lt * 4) % 1));
     // 吊車：跟著街景靠近到 z=−17 就留在首領兩側；擊破後再被街景帶走
     const cz = Math.min(-17, -17 - (BOSS.enterAt - 2 - lt) * SPEED) + (deadAt != null ? (run - deadAt) * SPEED : 0);
     cranes.visible = one && cz > -120 && cz < 20; cranes.position.set(0, 0, cz);
+    updateHazards(U, lt, dist, dt);
     updateProps(U, lt); updateTokens(U, dt); updateBoss(U, lt, dt); updateFlyers(dt); updateSkiff(U, lt, dt); updateBands(state, U?.boss, lt, dt);
 
     updateEnemies(state, beat, dt);
@@ -605,7 +646,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     }
     flushTracers();
     for (let i = fx.length - 1; i >= 0; i--) { const m = fx[i]; m.life -= dt; m.mixer.update(dt); if (m.life <= 0) { scene.remove(m.obj); fx.splice(i, 1); } }
-    camera.position.set(...CAM.pos);
+    camera.position.set(...CAM.pos); camera.rotation.z = bank;
     if (shake > 0) { shake = Math.max(0, shake - dt * 3.5); camera.position.x += (Math.random() - 0.5) * 0.14 * shake; camera.position.y += (Math.random() - 0.5) * 0.14 * shake; }
     renderer.render(scene, camera);
     return true;
