@@ -37,3 +37,7 @@
 ## 種族大招與詠唱
 
 每族一招大招（`sim.js` 的 `ULTS`，規格見 docs/ember-travelers.md 的「種族大招」）：手機上下搖晃或按住詠唱鍵 各族指定時間（1.5～3 秒）後施放，被打中就中斷，冷卻依強度而定且全部在 30 秒內——這是使用者指定的。閃身冷卻不能被任何卡片、裝備或被動縮短，原本縮短閃身冷卻的（凝神、流雲、風神之羽、踏雪）一律改成縮短大招冷卻——也是使用者指定的。輸入欄位是 `c`，前後端與手把（pad.js、pair-pad.js、server/ember-pad.js、server/ember.js）一起更新。八族施放與詠唱動作在 ultimate-art.js，主畫面與手機共用 ultimate-ui.js，音效由 audio/mixer.js 播放 ultimates.wav。接線與測試見 docs/ember-travelers.md。更新時一起部署 server/ember-pad.js、server/ember.js 和網頁。
+
+## 燼之祭壇
+
+[傳承技能原型與資料格式](docs/ember-altar.md) 收錄十二職 120 招及五級成長。試抽頁位於 `/ember/altar.html`，與正式遊戲存檔分開。
