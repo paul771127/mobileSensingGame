@@ -44,7 +44,7 @@ const near = (a, b, eps) => Math.abs(a - b) <= eps;
 
 // 3. 大廳兩個靶：原版與末班車都進得去
 {
-  const g = new GunGame({ seed: 1 });
+  const g = new GunGame({ seed: 1, story: false });
   g.setConnected('A', true);
   assert.deepEqual(g.buttons.filter((b) => b.mode).map((b) => b.mode), ['endless', 'rail', 'rail', 'rail', 'rail', 'rail'], '預設進 3D 版（五關）');
   g.use3d = false; // 顯示端不能跑 3D：改進 2D 版
@@ -52,7 +52,7 @@ const near = (a, b, eps) => Math.abs(a - b) <= eps;
   g.fire('A', ...toAim(g.buttons[1].x, g.buttons[1].y));
   assert.equal(g.phase, 'playing'); assert.equal(g.mode, 'train');
   assert.equal(g.snapshot().mode, 'train');
-  const g2 = new GunGame({ seed: 1 });
+  const g2 = new GunGame({ seed: 1, story: false });
   g2.setConnected('A', true);
   g2.fire('A', ...toAim(g2.buttons[0].x, g2.buttons[0].y));
   assert.equal(g2.mode, 'endless'); assert.equal(g2.wave, 1);
@@ -85,7 +85,7 @@ function play(g, { sides = ['A'], offset = 0, skipDrones = true, stopAt = Infini
 
 // 4. 單人合拍跑完：60 秒通關、不掉血、隧道沒有敵人、空中機沒打也能過關
 {
-  const g = new GunGame({ seed: 2 });
+  const g = new GunGame({ seed: 2, story: false });
   g.setConnected('A', true); g.start('train');
   const { quiet } = play(g);
   assert.equal(g.phase, 'over'); assert.equal(g.result, 'clear');
@@ -110,7 +110,7 @@ function play(g, { sides = ['A'], offset = 0, skipDrones = true, stopAt = Infini
 
 // 5. 雙人：多出 duo 敵人，一樣能通關
 {
-  const g = new GunGame({ seed: 3 });
+  const g = new GunGame({ seed: 3, story: false });
   g.setConnected('A', true); g.setConnected('B', true); g.start('train');
   play(g, { sides: ['A', 'B'], skipDrones: false });
   assert.equal(g.result, 'clear');
@@ -122,21 +122,21 @@ function play(g, { sides = ['A'], offset = 0, skipDrones = true, stopAt = Infini
 
 // 6. 脫拍也有傷害，只是沒有合拍加成；延遲補償會把晚到的點按拉回拍點
 {
-  const g = new GunGame({ seed: 4 });
+  const g = new GunGame({ seed: 4, story: false });
   g.setConnected('A', true); g.start('train');
   play(g, { offset: 0.25, stopAt: 11 });
   const p = g.players.A;
   assert.ok(p.kills >= 4, '半拍外開槍一樣打得掉');
   assert.equal(p.onBeat, 0, '但不算合拍');
   assert.equal(g.hp, MAX_HP);
-  const g2 = new GunGame({ seed: 4 });
+  const g2 = new GunGame({ seed: 4, story: false });
   g2.setConnected('A', true); g2.start('train');
   while (g2.lt < 4.2) g2.update(DT);            // 第 8.4 拍：晚了 0.2 秒
   const e = g2.enemies.find((x) => x.type === 'grunt'), w = weakPoint('grunt', projectTrain(e));
   const before = g2.players.A.score;
   assert.equal(g2.fire('A', ...toAim(w.x, w.y), 0.2).beat, true, '回報 200 ms 延遲 → 算合拍');
   const withBeat = g2.players.A.score - before;
-  const g3 = new GunGame({ seed: 4 });
+  const g3 = new GunGame({ seed: 4, story: false });
   g3.setConnected('A', true); g3.start('train');
   while (g3.lt < 4.2) g3.update(DT);
   assert.equal(g3.fire('A', ...toAim(w.x, w.y), 0).beat, false);
@@ -150,7 +150,7 @@ function play(g, { sides = ['A'], offset = 0, skipDrones = true, stopAt = Infini
 
 // 7. 放著不管：停車失敗；失敗後也能射靶重試；斷線時關卡時間暫停
 {
-  const g = new GunGame({ seed: 5 });
+  const g = new GunGame({ seed: 5, story: false });
   g.setConnected('A', true); g.start('train');
   while (g.lt < 3) g.update(DT);
   g.setConnected('A', false);

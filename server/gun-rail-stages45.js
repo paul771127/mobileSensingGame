@@ -131,11 +131,14 @@ function forkDecide(g, i, pick, by, pr) {
   g.memo = { ...(g.memo || {}), level: 4, picks: [...K.picks] };
   // 選中的牌翻面（Confirm），另一面收掉；沒人射就走左（花園）
   for (const id of f.props) { const p = R.props.find((x) => x.id === id); if (!p) continue; if ((p.kind === 'express') === (pick === 'R')) { p.conf = g.lt; p.t1 = g.lt + 0.9; } else p.state = 'gone'; }
-  K.queue.push(...forkWave(i, pick)); K.queue.sort((a, b) => a.sb - b.sb);
-  const S = FORK.start[i];
+  const S = forksOf(R)[i].start, ob = (S - FORK.start[i]) / BEAT, lim = R.L.express ? (Math.floor(S / 60) * 60 + 57) / BEAT : Infinity;   // 夜班快線：整段平移到這一區，尾段超界的不出
+  K.queue.push(...forkWave(i, pick).map((e) => { const o = { ...e, zl: 4 }; for (const k of ['sb', 'cb', 'as', 'fb', 'ab', 'lb', 'eb']) if (typeof o[k] === 'number') o[k] += ob; return o; }).filter((e) => (e.atk ? e.ab : e.cb) <= lim));
+  K.queue.sort((a, b) => a.sb - b.sb);
   if (pick === 'R') R.drops.push({ id: `x${i}`, at: S + FORK.rewardAt, weapon: 'twin', done: false });   // 快線：投放雙管；獎勵以區間去重
   ev(g, { k: 'pick', i, pick, side: by || null, timeout: !by, w: pr ? propTarget(pr, g.lt).map(r3) : [(pick === 'R' ? 1 : -1) * FORK.pos[0], FORK.pos[1], FORK.pos[2]] });
 }
+// 這一趟有哪幾次分流：正式關卡三次；夜班快線只留第一次
+const forksOf = (R) => R.L.forks || FORK.at.map((at, i) => ({ at, start: FORK.start[i] }));
 STAGES[4] = {
   init(g, R) {
     // 整關重開：清空分流紀錄。再戰首領：沿用這個房間上一趟的選擇（沒有紀錄就當全走花園）
@@ -143,25 +146,26 @@ STAGES[4] = {
     if (!R.from) g.memo = null;
     R.metro = { picks: keep ? [...keep] : R.from ? ['L', 'L', 'L'] : [null, null, null], fork: null, express: keep ? keep.filter((x) => x === 'R').length : 0, queue: [], gave: {}, shown: R.from ? 3 : 0 };
   },
-  update(g) {
-    const R = g.rail, K = M(g), lt = g.lt, beat = lt / BEAT;
-    if (K.shown < 3 && lt >= FORK.at[K.shown]) {                               // 亮出兩面路牌：先清場、停敵火
+  boss: (g) => updatePeacock(g),
+  update(g, dt) { this.route(g, dt); this.boss(g); },
+  route(g) {
+    const R = g.rail, K = M(g), lt = g.lt, beat = lt / BEAT, F = forksOf(R);
+    if (K.shown < F.length && lt >= F[K.shown].at) {                               // 亮出兩面路牌：先清場、停敵火
       const i = K.shown++;
       clearShots(g);
-      const mk = (kind, sgn, tag) => spawnProp(g, { kind, panel: 1, fork: i, tag, pos: [sgn * FORK.pos[0], FORK.pos[1], FORK.pos[2]], t0: lt, t1: FORK.at[i] + FORK.show + 0.9 });
-      K.fork = { i, t0: FORK.at[i], until: FORK.at[i] + FORK.show, props: [mk('local', -1, '花園 ＋補給').id, mk('express', 1, '快線 ×1.5').id] };
+      const mk = (kind, sgn, tag) => spawnProp(g, { kind, panel: 1, fork: i, tag, pos: [sgn * FORK.pos[0], FORK.pos[1], FORK.pos[2]], t0: lt, t1: F[i].at + FORK.show + 0.9 });
+      K.fork = { i, t0: F[i].at, until: F[i].at + FORK.show, props: [mk('local', -1, '花園 ＋補給').id, mk('express', 1, '快線 ×1.5').id] };
       ev(g, { k: 'fork', i });
     }
     if (K.fork && lt >= K.fork.until) forkDecide(g, K.fork.i, 'L', null, null); // 逾時走左
-    for (let i = 0; i < 3; i++) {                                              // 花園：區間第 2 秒補滿彈匣、回血 1（每個區間只發一次）
-      if (K.picks[i] !== 'L' || K.gave[i] || lt < FORK.start[i] + FORK.rewardAt || lt > FORK.start[i] + FORK.len) continue;
+    for (let i = 0; i < F.length; i++) {                                       // 花園：區間第 2 秒補滿彈匣、回血 1（每個區間只發一次）
+      if (K.picks[i] !== 'L' || K.gave[i] || lt < F[i].start + FORK.rewardAt || lt > F[i].start + FORK.len) continue;
       K.gave[i] = true; refillAll(g);
       if (g.hp < R.maxHp) { g.hp++; ev(g, { k: 'heal' }); }
     }
     while (K.queue.length && K.queue[0].sb <= beat) spawnEnemy(g, K.queue.shift());
-    updatePeacock(g);
   },
-  killMult(g) { const K = M(g), lt = g.lt; return FORK.start.some((S, i) => K.picks[i] === 'R' && lt >= S + FORK.multFrom && lt < S + FORK.multTo) ? FORK.mult : 1; },
+  killMult(g) { const K = M(g), lt = g.lt; return forksOf(g.rail).some((f, i) => K.picks[i] === 'R' && lt >= f.start + FORK.multFrom && lt < f.start + FORK.multTo) ? FORK.mult : 1; },
   // 路牌：只收玩家直接點射的第一個交點（連射代扣、穿透到後面的都不算）
   prop(g, ctx, pr) {
     const K = M(g), B = g.rail.boss;
@@ -184,7 +188,7 @@ STAGES[4] = {
   extra(g) {
     const K = M(g), lt = g.lt;
     return { picks: K.picks, express: K.express, gave: Object.keys(K.gave).map(Number), fork: K.fork && { i: K.fork.i, t0: K.fork.t0, until: K.fork.until }, mult: STAGES[4].killMult(g) > 1,
-      next: FORK.start.findIndex((S, i) => K.picks[i] && lt < S) };             // HUD「下一站」：已經選好、還沒開到的那一段
+      next: forksOf(g.rail).findIndex((f, i) => K.picks[i] && lt < f.start), forks: g.rail.L.forks };             // HUD「下一站」：已經選好、還沒開到的那一段
   },
   targets: (g) => duelTargets(g, PEACOCK),
   damage: (g, ctx, b, dmg, hw) => duelDamage(g, PEACOCK, ctx, b, hw),
@@ -202,7 +206,7 @@ function updatePeacock(g) {
   if (B.phase === 0) {
     if (lt < R.L.fightAt) return;
     duelStart(g, G, B);
-    B.max = B.hp = Math.max(G.minHp, G.hp[B.tier] - M(g).express);              // 每條快線讓開場少 1 格
+    B.max = B.hp = Math.max(G.minHp, G.hp[B.tier] - (R.L.express ? 0 : M(g).express));   // 夜班快線：不帶快線減血              // 每條快線讓開場少 1 格
   }
   if (tier(g) < B.tier && g.humans > 0) { B.tier = tier(g); const to = Math.max(G.minHp, G.hp[B.tier] - M(g).express); if (B.max > to) { B.hp = Math.ceil(B.hp * to / B.max); B.max = to; } }
   if (!B.rd || lt >= B.rd.t0 + G.round) {                                      // 新的一輪：亮一側尾羽，在那一側炮口外放截斷牌
@@ -282,11 +286,12 @@ STAGES[5] = {
     const rec = keep ? [...keep] : R.from ? ['assist', 'assist', 'assist'] : [null, null, null];
     R.nexus = { echo: null, echoSeq: 0, next: R.from ? 3 : 0, saved: R.from ? 27 : 0, rec, hints: rec.filter((x) => x === 'solo').length, beamSeq: 0 };
   },
-  update(g) {
-    const K = N(g), lt = g.lt;
-    if (K.next < 3 && lt >= ECHO.at[K.next]) { const i = K.next++; echoStart(g, ECHO.seq[i], { t0: ECHO.at[i], route: i, auto: g.practice, pos: (k) => [ECHO.x[k], ECHO.y, ECHO.z] }); }
+  boss: (g) => updateOrrery(g),
+  update(g, dt) { this.route(g, dt); this.boss(g); },
+  route(g) {
+    const K = N(g), lt = g.lt, EA = g.rail.L.echoAt || ECHO.at;                 // 夜班快線：只留這一區前 60 秒內的兩組
+    if (K.next < EA.length && lt >= EA[K.next]) { const i = K.next++; echoStart(g, ECHO.seq[i], { t0: EA[i], route: i, auto: g.practice, pos: (k) => [ECHO.x[k], ECHO.y, ECHO.z] }); }
     echoUpdate(g);
-    updateOrrery(g);
   },
   // 稜鏡：左右各一條地面光束，中央留 1.4 m 以上；兩束同時到，每人至多中一次。單人兩條都算他的，雙人各管自己那一側
   beam(g, e) {

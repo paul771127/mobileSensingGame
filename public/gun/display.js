@@ -4,9 +4,10 @@ import { connect, qs } from '/common.js';
 import * as sfx from '/gun/sfx.js';
 import { createTrainView } from '/gun/train-view.js';
 import { BEAT, HINTS as RAIL_HINTS, RAIL_TYPES, CENTER_Y, PLAYER_Y, enemyAt, weakWorld, worldToScreen, sceneAt as railSceneAt, SCENE_NAME, WEAPONS, PROPS, PROP_R, BOSS, BOSS_LINES, BOSS_DEADLINE, ROUTE_SEC, propTarget, propWindow } from '/gun/rail-shared.js';
-import { levelOf, skiffCenter, ECHO, FORK, AREA_NAME } from '/gun/rail-levels.js';
+import { levelOf, skiffCenter, ECHO, FORK, AREA_NAME, EXPRESS, ZONE_KEY } from '/gun/rail-levels.js';
 import { propRadius, GROUND } from '/gun/rail-shared.js';
 const LVL = () => levelOf(state.level || 1);
+const BL = () => state.surge?.bossLv ?? LVL().id;   // 首領是哪一關的（夜班快線的首領是抽的）
 
 const $ = (id) => document.getElementById(id);
 const W = 1600, H = 900, HORIZON = 400;
@@ -33,6 +34,15 @@ let shake = 0, hurtFlash = 0, banner = null;
 
 // ---------- 連線 ----------
 const ws = connect(onMessage, (api) => { skipOldEvents = true; api.send({ type: 'join', role: 'display', game: 'gun', room: roomCode }); if (mouseSide) api.send({ type: 'kb', side: mouseSide, on: true }); sendGfx(); });
+import { createStoryView } from '/gun/story-view.js';
+const story = createStoryView({ stage: document.getElementById('stage'), send: (m) => ws.send(m), calm: () => !!tv?.calm, setSfxMuted: sfx.setMuted });
+addEventListener('pagehide', () => story.leave());
+function saveExpress() {
+  try {
+    if (state.expressOpen && localStorage.getItem('gunExpressOpen') !== '1') localStorage.setItem('gunExpressOpen', '1');
+    if (state.bestExpress > (Number(localStorage.getItem('gunExpressBest')) || 0)) localStorage.setItem('gunExpressBest', String(state.bestExpress));
+  } catch { /* ignore */ }
+}
 function onMessage(msg) {
   if (msg.type === 'joined') {
     joinedMsg = msg; roomCode = msg.room;
@@ -40,11 +50,15 @@ function onMessage(msg) {
     if (u.searchParams.get('room') !== roomCode) { u.searchParams.set('room', roomCode); history.replaceState(null, '', u); }
     $('roomCode').textContent = roomCode; $('roomCodeBig').textContent = roomCode;
     loadQr(); buildHostPicker();
+    // 夜班快線：只記「已解鎖」與最佳成績（存在這台顯示器），換房間也帶得走
+    try { const xq = qs('express'); if (localStorage.getItem('gunExpressOpen') === '1' || xq) ws.send({ type: 'unlock', best: Number(localStorage.getItem('gunExpressBest')) || 0, fixed: xq === 'fixed', seed: xq && /^\d+$/.test(xq) && xq !== '1' ? Number(xq) : undefined }); } catch { /* 沒有儲存空間：這個房間破關後照樣解鎖 */ }   // ?express=1 直接解鎖、=fixed 固定路線、=數字 指定種子（驗證用）
   } else if (msg.type === 'state') {
     if (msg.state.game !== 'gun') return;
     state = msg.state; stateAt = performance.now();
     for (const s of SIDES) setAim(s, state.players[s].x, state.players[s].y);
     handleEvents(state.events || []);
+    story.sync(state);
+    saveExpress();
     const lobby = state.phase === 'lobby';
     $('lobby').style.display = lobby ? 'flex' : 'none';
     $('howto').style.display = lobby ? 'block' : 'none';
@@ -140,11 +154,77 @@ const wtext = (w, str, col, size = 34) => { const q = worldToScreen(w); fx.push(
 // 末班車 3D 的 HUD：可互動物件的靶心、拾取標記、首領部位與狀態、特殊彈量、反擊倒數
 // 第四關（分流、快線燈）與第五關（回聲解碼、乘客數、結局）的 HUD
 const SHAPE = ECHO.sign;
+// 夜班快線的音效（現成的 wav）；畫面沒解鎖音訊時不播
+const wavs = {};
+function playWav(name) { if (!sfx.ready() || story.active) return; try { const a = (wavs[name] ||= new Audio(`/assets/gun/market3d/express/sound/${name}.wav`)); a.currentTime = 0; a.volume = 0.7; a.play().catch(() => {}); } catch { /* 沒聲音也能玩 */ } }
+const pics = {};
+const pic = (src) => { let im = pics[src]; if (!im) { im = pics[src] = new Image(); im.src = src; } return im.complete && im.naturalWidth ? im : null; };
+const EXR = '/assets/gun/market3d/express/';
+// 夜班快線 HUD：路線（三區 + 首領）、每人的改裝與充能、改裝選擇
+function drawExpress(U, lt, playing, pulse) {
+  const X = U.ex, x0 = 44, y0 = 136;
+  X.zones.forEach((lv, i) => {
+    const on = X.zone === i, done = X.zone > i, im = pic(`${EXR}icon/zone-${ZONE_KEY[lv]}.svg`);
+    ctx.globalAlpha = done ? 0.45 : 1;
+    ctx.fillStyle = on ? '#ffcf4a' : 'rgba(10,14,32,.8)'; ctx.fillRect(x0 + i * 58, y0, 50, 50);
+    if (im) ctx.drawImage(im, x0 + i * 58 + 5, y0 + 5, 40, 40);
+    ctx.globalAlpha = 1;
+  });
+  text(`▶ ${LVL().bossName}`, x0 + 3 * 58 + 6, y0 + 34, { size: 22, weight: 900, col: X.zone >= 3 ? '#ff9aa5' : 'rgba(255,255,255,.7)', align: 'left' });
+  let y = y0 + 62;
+  for (const s of SIDES) {                                                       // 改裝圖示：充能好的那一顆加亮框
+    const m = X.mods[s]; if (!m || !state.players[s].connected || !m.own.length) continue;
+    ctx.fillStyle = COLOR[s]; ctx.fillRect(x0, y + 4, 6, 36);
+    m.own.forEach((id, i) => {
+      const im = pic(`${EXR}icon/${id}.svg`), bx = x0 + 14 + i * 46, hot = (id === 'impact' && m.impact) || (id === 'pierce' && m.pierce);
+      if (im) ctx.drawImage(im, bx, y, 42, 42);
+      if (hot) { ctx.strokeStyle = `rgba(125,246,255,${0.6 + 0.4 * pulse})`; ctx.lineWidth = 4; ctx.strokeRect(bx - 2, y - 2, 46, 46); }
+      if (id === 'focus' && m.focus) text('●'.repeat(m.focus), bx + 21, y + 58, { size: 14, col: '#7df6ff' });
+    });
+    y += 54;
+  }
+  const d = U.draft;
+  if (!d || !playing) return;
+  ctx.fillStyle = 'rgba(4,6,16,.45)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(4,6,16,.82)'; ctx.fillRect(W / 2 - 420, 70, 840, 150);
+  text(`改裝 ${d.n + 1}／2　選一張`, W / 2, 140, { size: 60, weight: 900, col: '#ffe5ae' });
+  text(d.done ? '發車！' : `${Math.ceil(d.left)} 秒後自動選　·　${d.duo ? '各自在手機上選' : '射徽章選卡'}`, W / 2, 192, { size: 28, col: d.left < 3 && !d.done ? '#ff9aa5' : '#ffffff' });
+  const card = (id, cx, cy, w, sel, off, col) => {
+    const im = pic(`${EXR}card/${id}.svg`), h = w * 464 / 360;
+    ctx.globalAlpha = off ? 0.3 : 1;
+    if (im) ctx.drawImage(im, cx - w / 2, cy - h / 2, w, h);
+    else { ctx.fillStyle = '#0b162d'; ctx.fillRect(cx - w / 2, cy - h / 2, w, h); text(EXPRESS.mods[id][0], cx, cy, { size: 26, weight: 900 }); }
+    ctx.globalAlpha = 1;
+    if (sel) { ctx.strokeStyle = col; ctx.lineWidth = 8; ctx.strokeRect(cx - w / 2 - 6, cy - h / 2 - 6, w + 12, h + 12); text('已確認', cx, cy + h / 2 + 38, { size: 28, weight: 900, col }); }
+  };
+  if (d.duo) {                                                                   // 雙人：藍在左、橘在右，各兩張；選定後亮自己的顏色
+    for (const s of SIDES) {
+      const o = d.opts[s]; if (!o) continue;
+      const cx = s === 'A' ? W / 2 - 370 : W / 2 + 370, pk = d.pick[s];
+      text(state.players[s].name || (s === 'A' ? '藍槍手' : '橘槍手'), cx, 240, { size: 30, weight: 900, col: COLOR[s] });
+      o.forEach((id, i) => card(id, cx + (i ? 135 : -135), 440, 230, pk === i, pk != null && pk !== i, COLOR[s]));
+    }
+  } else {                                                                       // 單人：卡片在改裝門的徽章位置，下面寫名稱與說明
+    const s = SIDES.find((k) => d.opts[k]), o = s && d.opts[s], pk = s && d.pick[s];
+    if (o) o.forEach((id, i) => {
+      const q = worldToScreen([(i ? 1 : -1) * EXPRESS.badge[0], EXPRESS.badge[1], EXPRESS.gantry[2]]), r = EXPRESS.badgeR * q.ppm;
+      const cx = W / 2 + (i ? 1 : -1) * 500, cy = 520, cw = 280, off = pk != null && pk !== i;
+      ctx.globalAlpha = off ? 0.3 : 1;                                           // 卡片放兩側（名稱與說明在卡上），拉一條線指到門上要射的徽章
+      ctx.strokeStyle = pk === i ? COLOR[s] : 'rgba(255,226,122,.8)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx - (i ? 1 : -1) * cw / 2, cy - 120); ctx.lineTo(q.x + (i ? 1 : -1) * (r + 8), q.y); ctx.stroke();
+      ctx.globalAlpha = 1;
+      card(id, cx, cy, cw, pk === i, off, COLOR[s]);
+      if (!rv?.ok) { const im = pic(`${EXR}icon/${id}.svg`); if (im) ctx.drawImage(im, q.x - r, q.y - r, r * 2, r * 2); }   // 2D 備援：門上的徽章用圖示代替
+      ctx.strokeStyle = pk === i ? COLOR[s] : `rgba(255,226,122,${0.55 + 0.45 * pulse})`; ctx.lineWidth = pk === i ? 8 : 4; ctx.beginPath(); ctx.arc(q.x, q.y, r + (pk == null ? 5 * pulse : 0), 0, 7); ctx.stroke();
+      if (pk == null) text('射這裡', q.x, q.y + r + 34, { size: 24, weight: 900, col: '#ffe27a' });
+    });
+  }
+}
 function drawLate(U, lt, playing, pulse) {
   const x0 = 44, y0 = 96;
+  if (U.ex) drawExpress(U, lt, playing, pulse);
   if (U.picks) {                                                               // 04：三次分流的結果與終點燈（每條快線讓首領開場少 1 格）
     text('航線', x0, y0 + 18, { size: 22, col: 'rgba(255,255,255,.85)', align: 'left' });
-    U.picks.forEach((pk, i) => { ctx.fillStyle = pk === 'R' ? '#ffcf4a' : pk === 'L' ? '#ff9ad0' : 'rgba(255,255,255,.16)'; ctx.fillRect(x0 + 60 + i * 56, y0, 44, 22); if (pk) text(pk === 'R' ? '快' : '花', x0 + 82 + i * 56, y0 + 18, { size: 18, col: '#1a1230', stroke: false }); });
+    (U.forks ? U.picks.slice(0, U.forks.length) : U.picks).forEach((pk, i) => { ctx.fillStyle = pk === 'R' ? '#ffcf4a' : pk === 'L' ? '#ff9ad0' : 'rgba(255,255,255,.16)'; ctx.fillRect(x0 + 60 + i * 56, y0, 44, 22); if (pk) text(pk === 'R' ? '快' : '花', x0 + 82 + i * 56, y0 + 18, { size: 18, col: '#1a1230', stroke: false }); });
     const tail = U.mult ? ['快線　擊殺 ×1.5', '#ffcf4a'] : U.next >= 0 && !U.fork ? [`下一站　${AREA_NAME[U.picks[U.next] === 'R' ? 'exchange' : 'orchard']}`, '#ffe5ae'] : U.express ? [`終點燈 ${'●'.repeat(U.express)}`, '#ffcf4a'] : null;
     if (tail) text(tail[0], x0 + 240, y0 + 18, { size: 22, weight: 900, col: tail[1], align: 'left' });
     if (U.fork && playing) { const left = Math.max(0, U.fork.until - lt); text(`選一條路　${left.toFixed(1)}`, W / 2, 452, { size: 34, weight: 900, col: left < 1 ? '#ff9aa5' : '#ffffff' }); }
@@ -171,7 +251,7 @@ function drawLate(U, lt, playing, pulse) {
         if (E.hint === idx) { ctx.strokeStyle = `rgba(255,255,255,${0.7 + 0.3 * pulse})`; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(q.x, q.y, r + 10, 0, 7); ctx.stroke(); text('這一面', q.x, q.y + r + 34, { size: 24, weight: 900, col: '#ffffff' }); }
       }
     }
-    if (U.deadAt != null && state.phase === 'playing') {                       // 結局四秒：9 → 18 → 27，然後「終點站　家」；最後一秒畫面漸亮
+    if (U.deadAt != null && state.phase === 'playing' && !U.ex) {                // 結局四秒：9 → 18 → 27，然後「終點站　家」；最後一秒畫面漸亮
       const u = lt - U.deadAt, n = u < 1 ? 9 : u < 2 ? 18 : 27;
       text(`${n}／27`, W / 2, 300, { size: 110, weight: 900, col: '#ffe5ae' });
       if (u >= 2) text('終點站　家', W / 2, 420, { size: 76, weight: 900, col: '#ffffff' });
@@ -213,7 +293,7 @@ function drawSurge(lt, wx, now) {
     else if (B.phase === 1) { bar(W / 2 - 250, 220, B.cannon.L.hp, B.cannon.L.max, '左砲'); bar(W / 2 + 30, 220, B.cannon.R.hp, B.cannon.R.max, '右砲'); }
     if (!B.model && B.phase === 2) text(`扣鎖 ${'◆'.repeat(B.latches)}${'◇'.repeat(BOSS.latches - B.latches)}${B.slam?.lit ? '　拳頭亮了，打！' : ''}`, W / 2, 172, { size: 30, weight: 900, col: B.slam?.lit ? '#fff27a' : '#ff9aa5' });
     if (!B.model && B.phase === 3) bar(W / 2 - 220, 440, B.coreHp, B.coreMax, B.coreOpen ? '核心' : '核心門開啟中…');
-    if (B.deadline != null && B.phase < 4 && lt >= B.deadline - 10) text(`${{ 2: '電力即將耗盡', 3: '即將緊急停機', 4: '航線即將被收回', 5: '時刻表即將封鎖' }[LVL().id] || '列車即將被拖走'}　${Math.max(0, Math.ceil(B.deadline - lt))}`, W / 2, 262, { size: 40, weight: 900, col: '#ff5364' });
+    if (B.deadline != null && B.phase < 4 && lt >= B.deadline - 10) text(`${{ 2: '電力即將耗盡', 3: '即將緊急停機', 4: '航線即將被收回', 5: '時刻表即將封鎖' }[BL()] || '列車即將被拖走'}　${Math.max(0, Math.ceil(B.deadline - lt))}`, W / 2, 262, { size: 40, weight: 900, col: '#ff5364' });
   }
   // 第二關：送電艇的三格電；第三關：冷卻電。地面帶：白箭頭指最寬的安全方向，最後 0.4 秒轉琥珀
   if (U.skiff || U.cells != null) {
@@ -243,7 +323,8 @@ function drawSurge(lt, wx, now) {
     for (const sd of SIDES) { const p = state.players[sd]; if (!p.connected) continue; const q = worldToScreen([wx[sd], PLAYER_Y + 2.75, 0]); const did = p.act && p.act.k === h.act && h.at - p.act.at <= (jump ? 0.84 : 0.98); text(did ? '✓' : label, q.x, q.y, { size: hot ? 50 : 38, weight: 900, col: did ? '#ffffff' : col }); }
   }
   drawLate(U, lt, playing, pulse);
-  if (bossLine && playing) { bossLine.t = (performance.now() - (bossLine.t0 ??= performance.now())) / 1000; if (bossLine.t < 2.6) { ctx.globalAlpha = Math.min(1, (2.6 - bossLine.t) * 2); text(bossLine.text, W / 2, LVL().id === 5 && state.surge?.deadAt != null ? 620 : LVL().id >= 4 ? 480 : 226, { size: LVL().id >= 4 ? 40 : 46, weight: 900, col: '#ffe5ae' }); ctx.globalAlpha = 1; } }
+  if (story.arriving(state)) text('進站中…', W / 2, 560, { size: 44, weight: 900, col: '#ffe5ae' });
+  if (bossLine && playing) { bossLine.t = (performance.now() - (bossLine.t0 ??= performance.now())) / 1000; if (bossLine.t < 2.6) { ctx.globalAlpha = Math.min(1, (2.6 - bossLine.t) * 2); text(bossLine.text, W / 2, BL() === 5 && !state.surge?.ex && state.surge?.deadAt != null ? 620 : LVL().id >= 4 ? 480 : 226, { size: LVL().id >= 4 ? 40 : 46, weight: 900, col: '#ffe5ae' }); ctx.globalAlpha = 1; } }
   // 左下 / 右下：特殊彈量與槓數；反擊倒數跟在角色旁邊
   for (const s of SIDES) {
     const p = state.players[s]; if (!p.connected) continue;
@@ -260,9 +341,10 @@ function drawMods() {
   for (const s of SIDES) {
     const p = state.players[s]; if (!p.connected || !p.mods) continue;
     const x = s === 'A' ? 40 : W - 40, align = s === 'A' ? 'left' : 'right';
-    text(`${p.name}　零件 ${p.parts}`, x, 730, { size: 26, weight: 900, col: COLOR[s], align });
-    text(`攻速 Lv${p.mods.rate}　傷害 Lv${p.mods.dmg}　裝甲 Lv${p.mods.armor}`, x, 764, { size: 22, col: '#fff', align });
-    text('射下方的靶改造機甲（升級花 等級+1 個零件）', x, 792, { size: 16, col: 'rgba(255,255,255,.6)', align });
+    const y = state.phase === 'lobby' ? 52 : 0;                                // 大廳的靶排成一排，零件資訊往下讓
+    text(`${p.name}　零件 ${p.parts}`, x, 730 + y, { size: 26, weight: 900, col: COLOR[s], align });
+    text(`攻速 Lv${p.mods.rate}　傷害 Lv${p.mods.dmg}　裝甲 Lv${p.mods.armor}`, x, 764 + y, { size: 22, col: '#fff', align });
+    text(s === 'A' ? '射中間的靶改造機甲' : '升級花 等級+1 個零件', x, 792 + y, { size: 16, col: 'rgba(255,255,255,.6)', align });
   }
 }
 function handleTrainEvent(ev, col) {
@@ -290,6 +372,18 @@ function handleTrainEvent(ev, col) {
       case 'cut': wtext(ev.w, '截斷！+300', COLOR[ev.side], 36); sfx.play('head'); return true;
       case 'bosscap': wtext(ev.hw, '本輪上限', '#9aa3c7', 24); return true;
       case 'round': return true;
+      case 'zone': if (ev.boss) fx.push({ k: 'text', x: W / 2, y: 330, t: 0, life: 2.2, text: `首領　${LVL().bossName}　保險絲 +1`, col: '#ffe5ae', size: 56 }); sfx.play('wave'); return true;   // 區名等選完改裝、發車時才打
+      case 'draft': return true;
+      case 'draftpick': playWav('select'); fx.push({ k: 'text', x: ev.side === 'A' ? W / 2 - 300 : W / 2 + 300, y: 250, t: 0, life: 1.6, text: `${EXPRESS.mods[ev.mod][0]}${ev.auto ? '（自動）' : ''}`, col: COLOR[ev.side], size: 40 }); return true;
+      case 'depart': playWav('depart'); fx.push({ k: 'text', x: W / 2, y: 330, t: 0, life: 2.2, text: `第 ${ev.zone + 1} 區　${levelOf(LVL().express.zones[ev.zone]).name}`, col: '#ffe5ae', size: 56 }); return true;
+      case 'ex': {                                                             // 能力觸發：音效 + 槍手頭上一行字
+        if (!ev.charge) playWav(ev.mod);
+        const say = { recover: `餘電 +${ev.n}`, impact: ev.charge ? '震爆就緒' : '落地反擊！', pierce: ev.charge ? '貫穿就緒' : '貫穿！', salvage: `連擊保護 ${ev.sec?.toFixed?.(0) ?? ''} 秒`, reserve: `緊急供電 +${ev.n}`, focus: `精準 +${ev.pts}` }[ev.mod];
+        const h = worldToScreen([state.players[ev.side]?.wx ?? 0, CENTER_Y + 1.5, 0]);
+        fx.push({ k: 'text', x: h.x, y: h.y, t: 0, life: 1.1, text: say, col: '#7df6ff', size: 28 });
+        return true;
+      }
+      case 'exopen': fx.push({ k: 'text', x: W / 2, y: 700, t: 0, life: 4, text: '解鎖　夜班快線', col: '#ffcf4a', size: 54 }); return true;
       case 'echo':
         if (ev.ok) { wtext(ev.w, `${ev.step}／${ev.n}`, COLOR[ev.side], 36); sfx.play('head'); }
         else if (ev.ok === false) { wtext(ev.w, '不是這一面', '#ff5364', 30); sfx.play('empty'); }
@@ -312,8 +406,8 @@ function handleTrainEvent(ev, col) {
       case 'act': sfx.play(ev.act === 'jump' ? 'reload' : 'magout'); return true;
       case 'obpass': { const q = worldToScreen([state.players[ev.side].wx ?? 0, PLAYER_Y + 2.6, 0]); fx.push({ k: 'text', x: q.x, y: q.y, t: 0, life: 0.8, text: ev.act === 'jump' ? '跳過！' : '蹲過！', col: COLOR[ev.side], size: 34 }); sfx.play('head'); return true; }
       case 'obhit': { const q = worldToScreen([ev.wx, PLAYER_Y + 2.6, 0]); fx.push({ k: 'text', x: q.x, y: q.y, t: 0, life: 1.3, text: ({ none: ev.act === 'jump' ? '沒跳！' : '沒蹲！', wrong: '動作錯了！', late: '太晚！', early: '太早！' })[ev.why] || '失誤', col: '#ff5364', size: 40 }); sfx.play('boom'); return true; }
-      case 'cannon': wtext(ev.w, `${LVL().id === 2 ? '渦輪停轉' : LVL().id === 3 ? '綠鎖拆除' : '砲台擊毀'} +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
-      case 'latch': wtext(ev.w, `${LVL().id === 2 ? '繫扣脫落' : LVL().id === 3 ? '插銷射斷' : '扣鎖破壞'} +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
+      case 'cannon': wtext(ev.w, `${BL() === 2 ? '渦輪停轉' : BL() === 3 ? '綠鎖拆除' : '砲台擊毀'} +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
+      case 'latch': wtext(ev.w, `${BL() === 2 ? '繫扣脫落' : BL() === 3 ? '插銷射斷' : '扣鎖破壞'} +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
       case 'slam': sfx.play('lock'); return true;
       case 'slamland': sfx.play('boom'); return true;
       case 'volley': sfx.play('lock'); return true;
@@ -813,6 +907,8 @@ addEventListener('keydown', (e) => {
   sfx.unlock();
   const k = e.key.toLowerCase();
   if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); }
+  else if ((k === 'enter' || k === 'escape') && state?.story) { if (mouseSide) ws.send({ type: 'skip', side: mouseSide }); }   // 滑鼠試玩：Enter 略過劇情
+  else if ((k === '1' || k === '2') && state?.surge?.draft && mouseSide) ws.send({ type: 'draft', side: mouseSide, pick: k === '1' ? 0 : 1 });   // 滑鼠試玩：雙人時用 1 / 2 選改裝
   else if (k === 'm') toggleMouse();
   else if (k === 'r' && mouseSide) ws.send({ type: 'reload', side: mouseSide, stage: 'done' });
   else if (k === '0') ws.send({ type: 'reset' });

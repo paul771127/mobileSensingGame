@@ -200,7 +200,7 @@ const SURGE = {
 };
 export const LEVELS = { 1: SURGE, 2: SKYWAY, 3: FOUNDRY, 4: METRO, 5: NEXUS };
 export const LEVEL_COUNT = 5;
-export const levelOf = (n) => LEVELS[n] || SURGE;
+export const levelOf = (n) => LEVELS[n] || (n >= 100 ? expressLevel(n) : null) || SURGE;
 
 // ---------- 首領的幾何（模型局部值，要加上根位置） ----------
 export const MANTA = {
@@ -269,5 +269,94 @@ for (const n of [1, 2, 3, 4, 5]) {
   L.bendFiles = [...[...kinds].map((k) => L.segAsset(k)), ...new Set(L.hazards.map(hazardAsset))];
   if (n === 1) L.hints = [{ from: 0, to: 3.4, text: '新動作：手機短促往上＝跳　往下＝蹲（也可以按手機上的跳／蹲鍵）' }, ...L.hints.filter((h) => h.from >= 3.4 || h.to <= 0)];   // 開場示範兩種動作
   registerPath(n, L.turnOf);
+}
+
+// ====================== 夜班快線：三個隨機區（各 60 秒）＋一隻隨機首領 ======================
+// 關卡編號 = 100 + 區域排列 × 5 +（首領 − 1）。伺服器與顯示端用同一個編號各自組出同一份關卡資料（決定性的，不靠傳輸）。
+// 每區取該關的前 60 秒重新收尾：末三秒停火（尾段預警超界的敵人整組移除）、彎道補回正、障礙只留 56 秒前的。
+export const ZONE_KEY = { 1: 'market', 2: 'skyway', 3: 'foundry', 4: 'metro', 5: 'nexus' };
+export const EXPRESS = { zoneSec: 60, zones: 3, quiet: 3, draftSec: 10, gantry: [0, 0, -8], badge: [1.69, 2.33, 0], badgeR: 0.84, impactR: 1.8, reserve: 4, recover: 2, focusN: 3, focusPts: 150, guardStep: 1, guardMax: 3,
+  mods: { recover: ['餘電回收', '完美側閃回復兩發彈藥'], impact: ['落地反擊', '跳過障礙後，下一發震爆'], pierce: ['低姿蓄能', '蹲過橫桿後，下一發貫穿'],
+    salvage: ['拆解專家', '破壞場景物件延長連擊'], reserve: ['緊急供電', '每區首次空彈自動補四發'], focus: ['精準校準', '連中三次弱點獲得額外分數'] } };
+export const EX_IDS = Object.keys(EXPRESS.mods);
+const PERMS = [];
+for (let a = 1; a <= 5; a++) for (let b = 1; b <= 5; b++) for (let c = 1; c <= 5; c++) if (a !== b && b !== c && a !== c) PERMS.push([a, b, c]);
+export const expressId = (zones, boss) => 100 + PERMS.findIndex((q) => q.every((v, i) => v === zones[i])) * 5 + (boss - 1);
+export const expressSpec = (id) => { const k = id - 100, zones = PERMS[Math.floor(k / 5)]; return zones ? { zones, boss: k % 5 + 1 } : null; };
+const BEAT_KEYS = ['sb', 'cb', 'as', 'fb', 'ab', 'lb', 'eb'];
+const EXPRESS_CACHE = new Map();
+// 這一區的 30 段轉向：頭尾各留一段直線，從尾端把沒成對的彎改回直線，直到出口朝向回正
+export function zoneTurns(L) {
+  const t = Array.from({ length: 30 }, (_, i) => L.turnOf(i));
+  t[0] = 'S'; t[29] = 'S';
+  const net = () => t.reduce((n, c) => n + (c === 'R') - (c === 'L'), 0);
+  for (let i = 28; i > 0 && net() !== 0; i--) if ((t[i] === 'R' && net() > 0) || (t[i] === 'L' && net() < 0)) t[i] = 'S';
+  return t;
+}
+export function expressLevel(id) {
+  if (EXPRESS_CACHE.has(id)) return EXPRESS_CACHE.get(id);
+  const spec = expressSpec(id);
+  if (!spec) return null;
+  const { zones, boss } = spec, Z = EXPRESS.zoneSec, Lb = LEVELS[boss], route = Z * zones.length, routeB = Lb.routeSec, last = Z - EXPRESS.quiet;
+  const turns = zones.flatMap((lv) => zoneTurns(LEVELS[lv]));
+  const enemies = [], props = [], drops = [], hazards = [], bands = [], skiff = [], hints = [];
+  zones.forEach((lv, z) => {
+    const L = LEVELS[lv], off = z * Z, ob = off / BEAT;
+    for (const e of L.enemies) {
+      const end = (e.atk ? e.ab : e.cb) * BEAT;                                 // 開火的看抵達、加分機看亮燈
+      if (e.sb < 0 || end > last) continue;
+      const o = { ...e, zl: lv }; for (const k of BEAT_KEYS) if (typeof o[k] === 'number') o[k] += ob;
+      enemies.push(o);
+    }
+    L.props.forEach((p, i) => { if (p.at + 2.5 <= last) props.push({ ...p, id: (z + 1) * 100 + i, at: p.at + off, zl: lv }); });
+    for (const d of L.drops) if (d.at <= Z - 8) drops.push({ ...d, id: `z${z}-${d.id}`, at: d.at + off, unless: undefined });
+    for (const h of L.hazards) if (h.at <= Z - 4) hazards.push({ ...h, at: h.at + off });
+    for (const b of L.bands || []) if (b.at <= Z - 4) bands.push({ ...b, id: `z${z}-${b.id}`, at: b.at + off });
+    if (lv === 2) for (const [from, sd] of L.skiff) if (from < Z) skiff.push([from + off, sd]);
+    hints.push({ from: off, to: off + 3.2, text: `夜班快線　第 ${z + 1} 區　${L.name}` });
+    if (lv === 4) { drops.push({ id: `z${z}-supply`, at: off + 46, refill: true }); hints.push({ from: off + 10, to: off + 14, text: '射左走花園，射右搶快線' }); }   // 第二次選牌改成直線補給
+  });
+  if (boss === 2) skiff.push([route, skiff.length ? skiff[skiff.length - 1][1] : 1]);   // 逆潮魟要有艇：沒抽到高架也給一艘
+  hints.push({ from: route - 3, to: route + 1.5, text: `前方首領　${Lb.bossName}　補一格保險絲、補滿彈匣` });
+  const zi = (s) => Math.min(zones.length - 1, Math.max(0, Math.floor(s / Z)));
+  const zoneOf = (i) => LEVELS[zones[Math.min(zones.length - 1, Math.floor(i / 30))]];
+  const bseg = (i) => Math.floor(routeB / 2) + (i - zones.length * 30);
+  const views = zones.map((lv, z) => { const L = LEVELS[lv]; return { id: lv, sky: L.sky, fog: L.fog, backdrop: L.backdrop, backdropFrom: L.backdropFrom != null ? L.backdropFrom + z * Z : undefined, sceneAt: (t) => L.sceneAt(t - z * Z) }; });
+  const bossView = { id: boss, sky: Lb.sky, fog: Lb.fog, backdrop: Lb.backdrop, backdropFrom: Lb.backdropFrom != null ? Lb.backdropFrom - routeB + route : undefined, sceneAt: (t) => Lb.sceneAt(routeB + (t - route)) };
+  const used = [...new Set([...zones, boss])];
+  const owner = new Map();
+  const L = {
+    id, key: 'express', express: { zones, boss }, name: '夜班快線', title: '夜班快線', bossShift: route - routeB,
+    routeSec: route, fightAt: route + 2, deadline: route + 2 + (Lb.deadline - Lb.fightAt), levelSec: route + 2 + (Lb.deadline - Lb.fightAt) + 4, retryAt: route - 4,
+    enemies: enemies.sort((a, b) => a.sb - b.sb), props, drops, hazards: hazards.map((h, i) => ({ ...h, id: i + 1 })), teach: [], bands, skiff, hints,
+    forks: zones.includes(4) ? [{ at: zones.indexOf(4) * Z + FORK.at[0], start: zones.indexOf(4) * Z + FORK.start[0] }] : [],
+    echoAt: zones.includes(5) ? [zones.indexOf(5) * Z + ECHO.at[0], zones.indexOf(5) * Z + ECHO.at[1]] : [],
+    skiffWin: zones.includes(2) ? [zones.indexOf(2) * Z, zones.indexOf(2) * Z + Z] : null,
+    turnOf: (i) => (i >= 0 && i < turns.length ? turns[i] : 'S'),
+    segmentKind: (i, arriveSeg = Infinity, picks) => {
+      if (i >= turns.length || i >= arriveSeg) return Lb.segmentKind(bseg(i), arriveSeg === Infinity ? Infinity : bseg(arriveSeg), picks);
+      const Lz = zoneOf(Math.max(0, i)), k0 = Lz.segmentKind(((i % 30) + 30) % 30, Infinity, picks), [area, dir] = k0.split('-');
+      return dir && AREA_NAME[area] ? `${area}-${WORD[i < 0 ? 'S' : turns[i]]}` : k0;
+    },
+    segAsset: (kind) => owner.get(kind) ?? null,                                   // 佈景種類 → 出產它的那一關的檔案（沒有就落回第一關原本的）
+    sceneAt: (s) => (s >= route ? 'boss' : LEVELS[zones[zi(s)]].sceneAt(s - zi(s) * Z)),
+    areaAt: (s, picks) => (s >= route ? null : LEVELS[zones[zi(s)]].areaAt(s - zi(s) * Z, picks)),
+    sceneName: Object.assign({}, ...used.map((lv) => LEVELS[lv].sceneName), { boss: `首領 · ${Lb.bossName}`, arrival: '夜班快線　收班' }),
+    view: (t) => (t >= route - 1 ? bossView : views[zi(t)]),
+    zoneAt: (t) => (t >= route ? null : zones[zi(t)]),
+    bossLines: Lb.bossLines, bossModel: Lb.bossModel, bossName: Lb.bossName, endLine: () => `本班路線：${zones.map((lv) => LEVELS[lv].name).join(' → ')} → ${Lb.bossName}`,
+    sky: Lb.sky, fog: Lb.fog, backdrop: null,
+    enemyFiles: [...new Set(used.flatMap((lv) => LEVELS[lv].enemyFiles || []))],
+    files: [...new Set([...used.flatMap((lv) => LEVELS[lv].files || []), 'express/ui/gantry', ...EX_IDS.flatMap((k) => [`express/card/${k}`, `express/fx/${k}`])])],
+  };
+  // 每一段用得到的佈景都列進預載（分流兩種區域都算）
+  for (let i = -3; i < turns.length + 50; i++) for (const pk of ['L', 'R']) for (const arr of [Infinity, turns.length + 2]) {
+    const k = L.segmentKind(i, arr, [pk, pk, pk]), own = i >= turns.length || i >= arr ? Lb : zoneOf(Math.max(0, i));
+    if (!owner.has(k)) owner.set(k, own.segAsset(k) || null);
+  }
+  L.bendFiles = [...new Set([...[...owner.values()].filter(Boolean), ...L.hazards.map(hazardAsset)])];
+  registerPath(id, L.turnOf, 170);                                               // 新路線自己取樣（不沿用原關 120 段的路徑）
+  EXPRESS_CACHE.set(id, L);
+  return L;
 }
 export { pathOf };

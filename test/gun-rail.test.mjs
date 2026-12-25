@@ -18,7 +18,7 @@ let seq = 0;
 const slideTo = (g, side, pos, extra) => g.slide(side, { p: pos, seq: ++seq, t: seq * 16, ...extra });
 function moveTo(g, side, pos, sec = 0.6) { const n = Math.round(sec / DT); for (let i = 0; i < n; i++) { slideTo(g, side, pos); g.update(DT); } }
 const run = (g, until) => { while (g.phase === 'playing' && g.lt < until - 1e-9) g.update(DT); };
-const newGame = (two = false, mode = 'rail') => { const g = new GunGame({ seed: 1 }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start(mode); if (g.rail) g.rail.hazards = []; return g; };   // 這個檔的場景不含跳蹲障礙（另見 gun-bends.test.mjs）
+const newGame = (two = false, mode = 'rail') => { const g = new GunGame({ seed: 1, story: false }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start(mode); if (g.rail) g.rail.hazards = []; return g; };   // 這個檔的場景不含跳蹲障礙（另見 gun-bends.test.mjs）
 const reloadNow = (g, side) => { g.reload(side, 'up'); g.reload(side, 'done'); };
 const shoot = (g, side, w) => { g.players[side].cd = 0; return g.fire(side, ...aimAtWorld(w)); };
 // 事件收集（去重）
@@ -388,7 +388,7 @@ let soloLog;
   assert.equal(g.result, 'clear'); assert.equal(g.bestTrain, best, '再戰的分數算練習，不進排行');
   assert.ok(log2.some((e) => e.k === 'pickup') && !log2.some((e) => e.k === 'kill' && e.lt < 106), '106 秒補給照常、前面的敵人不重播');
   // 練習：沒有時間上限
-  const pg = new GunGame({ seed: 1 }); pg.setConnected('A', true); pg.practice = true; pg.start('rail');
+  const pg = new GunGame({ seed: 1, story: false }); pg.setConnected('A', true); pg.practice = true; pg.start('rail');
   play(pg, { A: { dodge: true, gun: true } }, (x) => { if (x.lt > 150) x.phase = 'stop'; });
   assert.ok(pg.lt > 150 && pg.result == null, '練習模式取消時間上限');
   console.log('✓ 首領超時失敗、最後 2 秒無新攻擊、106 秒再戰、練習無時限');

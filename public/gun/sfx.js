@@ -51,7 +51,9 @@ const SOUNDS = {
   whoosh() { burst({ dur: 0.22, vol: 0.4, freq: 1200, type: 'bandpass', q: 1.2 }); },                         // 子彈擦身而過
   over() { tone({ dur: 0.3, vol: 0.3, from: 392, to: 330, type: 'triangle' }); tone({ at: 0.3, dur: 0.6, vol: 0.3, from: 262, to: 131, type: 'triangle' }); },
 };
+let muted = false;
+export const setMuted = (on) => { muted = !!on; };   // 劇情影片播放時：關掉原本的勝利音效，避免重複
 export function play(name) {
-  if (!ready() || !SOUNDS[name]) return;
+  if (muted || !ready() || !SOUNDS[name]) return;
   try { SOUNDS[name](); } catch { /* ignore */ }
 }

@@ -15,7 +15,7 @@ const slideTo = (g, side, pos) => g.slide(side, { p: pos, seq: ++seq, t: seq * 1
 const run = (g, until) => { while (g.phase === 'playing' && g.lt < until - 1e-9) g.update(DT); };
 const reloadNow = (g, side) => { g.reload(side, 'up'); g.reload(side, 'done'); };
 const shoot = (g, side, w) => { g.players[side].cd = 0; if (g.players[side].weapon === 'pulse' && g.players[side].ammo === 0) reloadNow(g, side); return g.fire(side, ...aimAtWorld(w)); };
-const newGame = (level, two = false, opt = {}) => { const g = new GunGame({ seed: 1 }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start(opt.mode || 'rail', { level, ...opt }); if (!opt.hz) g.rail.hazards = []; return g; };   // 預設不含跳蹲障礙（另見 gun-bends.test.mjs）
+const newGame = (level, two = false, opt = {}) => { const g = new GunGame({ seed: 1, story: false }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start(opt.mode || 'rail', { level, ...opt }); if (!opt.hz) g.rail.hazards = []; return g; };   // 預設不含跳蹲障礙（另見 gun-bends.test.mjs）
 function tap(g, log, ids) { for (const e of g.events) if (!ids.has(e.id)) { ids.add(e.id); log.push(e); } }
 const evs = (log, k) => log.filter((e) => e.k === k);
 const button = (g, f) => g.buttons.find(f);
@@ -269,7 +269,7 @@ let carry;
 
 // 8. 選關與銜接：大廳三個關卡靶；過關出現「下一關」並帶剩電；練習 / 再戰首領不覆寫；第三關不自動跳回第一關
 {
-  const g = new GunGame({ seed: 1 }); g.setConnected('A', true);
+  const g = new GunGame({ seed: 1, story: false }); g.setConnected('A', true);
   assert.deepEqual(g.buttons.filter((b) => b.mode === 'rail').map((b) => b.level), [1, 2, 3, 4, 5], '大廳五個關卡靶');
   hitButton(g, 'A', button(g, (b) => b.level === 2)); assert.ok(g.phase === 'playing' && g.level === 2 && g.snapshot().level === 2 && g.snapshot().levelSec === 160);
   assert.equal(g.buttons.length, 0, '進關後沒有靶可以再切換');

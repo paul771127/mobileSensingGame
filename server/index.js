@@ -17,7 +17,10 @@ const CERT_DIR = path.join(__dirname, '..', 'certs');
 const THREE_DIR = path.join(__dirname, '..', 'node_modules', 'three');
 const PORT = Number(process.env.PORT || 8443);
 
+const MEDIA = new Set(['.mp4', '.wav']);
 const MIME = {
+  '.mp4': 'video/mp4',
+  '.wav': 'audio/wav',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -64,7 +67,17 @@ async function handleHttp(req, res) {
   fs.readFile(filePath, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': baseDir === THREE_DIR ? 'public, max-age=86400' : 'no-cache' });
+    const head = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': baseDir === THREE_DIR ? 'public, max-age=86400' : 'no-cache' };
+    // 影片 / 音效：支援分段請求（iOS Safari 沒有 206 就不播，重連後也才能直接跳到目前秒數）
+    const m = MEDIA.has(ext) && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (MEDIA.has(ext)) head['Accept-Ranges'] = 'bytes';
+    if (m && (m[1] || m[2])) {
+      const size = data.length, from = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])), to = m[1] && m[2] ? Math.min(size - 1, Number(m[2])) : size - 1;
+      if (from >= size || from > to) { res.writeHead(416, { 'Content-Range': `bytes */${size}` }); return res.end(); }
+      res.writeHead(206, { ...head, 'Content-Range': `bytes ${from}-${to}/${size}`, 'Content-Length': to - from + 1 });
+      return res.end(data.subarray(from, to + 1));
+    }
+    res.writeHead(200, { ...head, 'Content-Length': data.length });
     res.end(data);
   });
 }
@@ -361,6 +374,22 @@ function handleGunMessage(ws, room, msg) {
       if (game.slide(side, msg)) room.broadcast({ type: 'pos', side, p: game.players[side].pos, lat: Number(msg.lat) || undefined }, { displaysOnly: true });
       return true;
     }
+    case 'draft': {  // 夜班快線改裝：手機選卡（或顯示端替鍵盤 / 滑鼠玩家送）
+      if (!side || (isDisplay && !game.players[side].kb)) return true;
+      if (game.draftPick(side, Number(msg.pick))) room.broadcast({ type: 'state', state: game.snapshot() });
+      return true;
+    }
+    case 'unlock':   // 顯示端帶著本機存的解鎖紀錄與最佳成績回來
+      if (isDisplay) { game.unlocked = true; if (msg.fixed) game.opts.expressFixed = true; if (Number.isFinite(msg.seed)) game.opts.expressSeed = msg.seed >>> 0; game.bestExpress = Math.max(game.bestExpress || 0, Math.min(9999999, Number(msg.best) || 0)); }
+      return true;
+    case 'skip': {   // 略過劇情：手機按鍵，或顯示端替鍵盤 / 滑鼠玩家送
+      if (!side || (isDisplay && !game.players[side].kb)) return true;
+      if (game.skipStory(side)) room.broadcast({ type: 'state', state: game.snapshot() });
+      return true;
+    }
+    case 'story':    // 顯示端：影片載入失敗或逾時 → 回到原本的尾聲 / 直接出發
+      if (isDisplay && msg.fail && game.story && game.story.id === msg.id) { game.endStory('fail'); room.broadcast({ type: 'state', state: game.snapshot() }); }
+      return true;
     case 'gfx':      // 顯示端回報能不能跑 3D（不能就讓末班車靶改進 2D 版）
       if (isDisplay) game.use3d = msg.three !== false;
       return true;

@@ -2,6 +2,7 @@
 // 相機固定在 (0, 3.30, 5.30)、俯角 0.21 弧度、垂直視角 58°，不跟著槍手橫移；HUD 與準星由 display.js 畫在上層的 2D 畫布。
 // 模型在 /assets/gun/market3d/；缺檔就用方塊代替並把路徑記在 missing。
 import * as THREE from 'three';
+import { EXPRESS } from '/gun/rail-levels.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   BEAT, CAM, SPEED, SEG_LEN, PLAYER_Y, CENTER_Y, RAIL_TYPES, DODGE_TOL, ARRIVE_SEC, PROPS, BOSS, SURGE_TEACH,
@@ -401,6 +402,11 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       case 'level': setLevel(ev.level); break;
       // 第四、五關
       case 'pick': spawnFx('metro/fx/slipstream', V(ev.w), { scale: 1.8 }); break;
+      case 'ex': {                                                              // 夜班快線的能力：在觸發點（沒有就在槍手身上）放一次 Burst
+        const pl = players[ev.side], at = ev.w ? V(ev.w) : new THREE.Vector3(pl ? pl.box.position.x : 0, 1.3, -0.4);
+        spawnFx(`express/fx/${ev.mod}`, at, { scale: ev.w ? 1.5 : 1.1 });
+        break;
+      }
       case 'cut': spawnFx('metro/fx/slipstream', V(ev.w), { scale: 1.4 }); spawnFx('surge/fx/spark', V(ev.w), { scale: 2 }); break;
       case 'echo': if (ev.ok && ev.w) spawnFx('nexus/fx/unlock', V(ev.w), { scale: 1.5 }); else if (ev.ok === false && ev.w) spawnFx('surge/fx/spark', V(ev.w), { scale: 0.8 }); break;
       case 'obhit': if (players[ev.side]) { playOnce(players[ev.side], 'Hit'); spawnFx('bends/fx/crash', new THREE.Vector3(ev.wx, ev.act === 'jump' ? 0.9 : 1.9, -0.2), { scale: 2.6 }); if (!calm) shake = 0.8; } break;
@@ -411,7 +417,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       case 'bossdown': {
         const c = V(ev.w);
         spawnFx('surge/fx/detonate', c, { scale: 2.6 });
-        if (LV.id === 4) spawnFx('metro/fx/plume', c, { scale: 3.4 }); if (LV.id === 5) spawnFx('nexus/fx/sundown', c, { scale: 4.2 });
+        if (bossLv() === 4) spawnFx('metro/fx/plume', c, { scale: 3.4 }); if (bossLv() === 5) spawnFx('nexus/fx/sundown', c, { scale: 4.2 });
         for (let i = 0; i < (calm ? 2 : 6); i++) spawnFx('surge/fx/scrap', new THREE.Vector3(c.x + (i - 2.5) * 1.3, c.y + ((i * 7) % 3) - 0.6, c.z + 0.6), { scale: 2.2 });
         if (!calm) shake = 1;
         break;
@@ -610,6 +616,37 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     }
     for (const [id, m] of lanes) if (!want.has(id)) { scene.remove(m.obj); lanes.delete(id); }
   }
+  const bossLv = () => (LV.express ? LV.express.boss : LV.id);
+  // ---------- 夜班快線：改裝門 ----------
+  // 門在前方 8 m（Arrive 之後循環 Pulse）；單人把兩張卡掛在門上的 Left / Right 節點，直接射徽章。雙人各自在手機選，門上只亮確認色
+  let gantry = null;
+  function updateDraft(U, state, dt) {
+    const d = U?.draft;
+    if (!d) { if (gantry) { scene.remove(gantry.obj); gantry = null; } return; }
+    if (!gantry || gantry.id !== d.id) {
+      if (gantry) scene.remove(gantry.obj);
+      gantry = make('express/ui/gantry'); gantry.id = d.id; gantry.t = 0; gantry.cards = []; gantry.picked = null;
+      gantry.obj.position.set(...EXPRESS.gantry); scene.add(gantry.obj);
+      once(gantry.actions.Arrive)?.play(); gantry.actions.Pulse?.play();
+      const side = SIDES.find((s) => d.opts[s]);
+      if (!d.duo && side) d.opts[side].forEach((id, i) => {
+        const c = make(`express/card/${id}`), node = gantry.obj.getObjectByName(i ? 'Right' : 'Left');
+        c.i = i; c.actions.Float?.play();
+        if (node) node.add(c.obj); else { c.obj.position.set((i ? 1 : -1) * EXPRESS.badge[0], EXPRESS.badge[1], 0); gantry.obj.add(c.obj); }
+        gantry.cards.push(c);
+      });
+      gantry.side = side;
+    }
+    const pk = gantry.side ? d.pick[gantry.side] : null;
+    if (pk != null && gantry.picked == null) {                                   // 選定：選中的 Select，另一張 Dismiss
+      gantry.picked = pk;
+      for (const c of gantry.cards) { c.actions.Float?.stop(); once(c.actions[c.i === pk ? 'Select' : 'Dismiss'])?.play(); }
+    }
+    const step = calm ? 0 : dt; gantry.t += dt;
+    if (calm && gantry.t < 0.1) gantry.mixer.setTime(0.62);                      // 低動態：直接到位，不播進場
+    gantry.mixer.update(step);
+    for (const c of gantry.cards) c.mixer.update(calm && gantry.picked == null ? 0 : dt);
+  }
   function updateFlyers(dt) {
     for (const list of [rockets, decoys]) for (let i = list.length - 1; i >= 0; i--) {
       const r = list[i]; r.t += dt;
@@ -637,30 +674,32 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     if (deadAt != null) { const u = clamp(lt - deadAt, 0, ARRIVE_SEC); run = deadAt + u - u * u / (2 * ARRIVE_SEC); arriveSeg = Math.floor(deadAt * SPEED / SEG_LEN) + 1; }
     const beat = lt / BEAT, dist = run * SPEED;                    // 低動態也逐幀更新位置與朝向（只取消側傾與震動）
     updateSegments(dist, arriveSeg);
-    const one = LV.id === 1;
-    curSky = deadAt != null && lt - deadAt > 1.5 ? 'arrival' : one ? LV.sceneAt(lt) : 'level';
+    const VW = LV.view ? LV.view(lt) : LV, one = VW.id === 1;                 // 夜班快線：天色、霧、遠景跟著現在這一區（首領前一秒換成首領場地）
+    if (backdrop && backdrop.of !== VW) { scene.remove(backdrop.obj); backdrop = null; }
+    curSky = deadAt != null && lt - deadAt > 1.5 ? 'arrival' : one ? VW.sceneAt(lt) : 'level';
     if (one) { sky.lerp(SKY[curSky], Math.min(1, dt * 4)); scene.background.copy(sky); scene.fog.color.copy(sky); scene.fog.near = 45; scene.fog.far = 118; }
-    else { sky.setHex(LV.sky); scene.background.copy(sky); scene.fog.color.setHex(LV.fog[0]); scene.fog.near = LV.fog[1]; scene.fog.far = LV.fog[2]; }
+    else { sky.setHex(VW.sky); scene.background.copy(sky); scene.fog.color.setHex(VW.fog[0]); scene.fog.near = VW.fog[1]; scene.fog.far = VW.fog[2]; }
     if (LV.id === 5 && deadAt != null) { const k = clamp(lt - deadAt - 3, 0, 1); if (k > 0) { sky.lerp(DAWN, k); scene.background.copy(sky); scene.fog.color.copy(sky); } }   // 結局最後一秒：黑底漸亮成清晨
-    if (!one && !backdrop && LV.backdrop) { backdrop = make(LV.backdrop[0], { ownMaterials: LV.id >= 4 }); if (LV.id >= 4) backdrop.obj.traverse((o) => { if (o.isMesh) { o.material.fog = false; o.material.transparent = false; } });   // 遠景不吃霧，才看得到地平線
-      backdrop.obj.position.set(...LV.backdrop[1]); for (const a of Object.values(backdrop.actions)) a.play(); scene.add(backdrop.obj); }
-    if (backdrop) { backdrop.mixer.update(calm || deadAt != null ? 0 : dt); const bf = LV.backdropFrom; backdrop.obj.visible = bf == null || (lt >= bf && deadAt == null); if (bf != null) backdrop.obj.position.z = LV.backdrop[1][2] - Math.max(0, bf + 4 - lt) * SPEED; }
+    if (!one && !backdrop && VW.backdrop) { backdrop = make(VW.backdrop[0], { ownMaterials: VW.id >= 4 }); backdrop.of = VW; if (VW.id >= 4) backdrop.obj.traverse((o) => { if (o.isMesh) { o.material.fog = false; o.material.transparent = false; } });   // 遠景不吃霧，才看得到地平線
+      backdrop.obj.position.set(...VW.backdrop[1]); for (const a of Object.values(backdrop.actions)) a.play(); scene.add(backdrop.obj); }
+    if (backdrop) { backdrop.mixer.update(calm || deadAt != null ? 0 : dt); const bf = VW.backdropFrom; backdrop.obj.visible = bf == null || (lt >= bf && deadAt == null); if (bf != null) backdrop.obj.position.z = VW.backdrop[1][2] - Math.max(0, bf + 4 - lt) * SPEED; }
     // 隧道：熄掉環境主光，只留輪廓；66 秒場內短暫亮起
     const dim = curSky === 'tunnel' ? (lt >= 66 && lt < 66.7 ? 1.1 : 0.22) : curSky === 'arrival' ? 1.25 : 1;
     hemi.intensity += (1.5 * dim - hemi.intensity) * Math.min(1, dt * 4); sun.intensity += (1.7 * dim - sun.intensity) * Math.min(1, dt * 4);
     // 遠景保留世界方位：放在玩家前方世界 −Z 的固定距離，相對鏡頭反轉累計朝向（轉彎時地標會換到視野另一邊）
     const hd = poseAt(pathOf(LV.id), dist).h, far = (obj, d, y = 0) => { obj.position.set(-d * Math.sin(hd), y, -d * Math.cos(hd)); obj.rotation.y = hd; };
     far(skyline, 78);
-    if (backdrop && LV.backdropFrom == null) far(backdrop.obj, LV.id >= 4 ? -LV.backdrop[1][2] : 58, LV.backdrop[1][1]);
+    if (backdrop && VW.backdropFrom == null) far(backdrop.obj, VW.id >= 4 ? -VW.backdrop[1][2] : 58, VW.backdrop[1][1]);
     const kNow = pathOf(LV.id).segs[Math.max(0, Math.min(pathOf(LV.id).count - 1, Math.floor(dist / SEG)))].k;
     bank += ((calm ? 0 : -kNow * 1.6) - bank) * Math.min(1, dt * 3);            // 過彎時鏡頭微微側傾；低動態取消
     skyline.visible = one && curSky !== 'tunnel';
     rain.visible = one && (curSky === 'market' || curSky === 'crossing' || curSky === 'bridge');
     rain.position.set(0, calm ? 0 : -((lt * 9) % 1.5), 1.5 + (calm ? 0 : (lt * 4) % 1));
     // 吊車：跟著街景靠近到 z=−17 就留在首領兩側；擊破後再被街景帶走
-    const cz = Math.min(-17, -17 - (BOSS.enterAt - 2 - lt) * SPEED) + (deadAt != null ? (run - deadAt) * SPEED : 0);
-    cranes.visible = one && cz > -120 && cz < 20; cranes.position.set(0, 0, cz);
+    const cz = Math.min(-17, -17 - (LV.routeSec - 2 - lt) * SPEED) + (deadAt != null ? (run - deadAt) * SPEED : 0);
+    cranes.visible = bossLv() === 1 && cz > -120 && cz < 20; cranes.position.set(0, 0, cz);
     updateHazards(U, lt, dist, dt);
+    updateDraft(U, state, dt);
     updateProps(U, lt); updateTokens(U, dt); updateBoss(U, lt, dt); updateFlyers(dt); updateSkiff(U, lt, dt); updateBands(state, U?.boss, lt, dt);
 
     updateEnemies(state, beat, dt);

@@ -54,7 +54,9 @@ STAGES[2] = {
     R.skiff = { x: s0 * SKIFF.x, side: s0, cells: R.from ? 2 : SKIFF.cells, ward: false, taught: !!R.from, jam: 0, gustAt: null, drift: 0 };
     for (const p of R.props) if (!p.side) p.side = sideAt(R.L, p.at) || 1;       // 浮標出現在靠艇的那一側
   },
-  update(g, dt) {
+  boss: (g) => updateManta(g),
+  update(g, dt) { this.route(g, dt); this.boss(g); },
+  route(g, dt) {
     const R = g.rail, K = R.skiff, lt = g.lt, L = R.L;
     // 換側：預告時停穩，威脅結束才換；每次 1.5 秒
     const want = sideAt(L, lt);
@@ -70,7 +72,6 @@ STAGES[2] = {
       if (p.kind === 'anchor' && !p.clasp && p.state === 'idle' && !p.gusted && lt >= p.at + 1) { p.gusted = true; p.state = 'gone'; K.gustAt = lt; ev(g, { k: 'gust', dir: K.side || 1 }); } // 漏掉繫留扣：側風
     }
     K.drift = K.gustAt != null && lt - K.gustAt < 2 ? 0.6 * Math.sin(Math.PI * (lt - K.gustAt) / 2) * (K.side || 1) : 0; // 只讓艇往外漂再回來，不動玩家的平移基準
-    updateManta(g);
   },
   prop(g, ctx, pr) {
     const K = g.rail.skiff, B = g.rail.boss;
@@ -226,7 +227,9 @@ STAGES[3] = {
     R.bands = R.L.bands.map((b) => ({ ...b, stage: b.at < R.from ? 2 : 0 }));
     if (R.cells === 0 && !R.from) R.props.push({ id: ++R.propSeq, kind: 'valve', at: 3, side: -1, hand: true, state: 'idle', hits: 0, hitAt: null, by: null, fired: false }); // 零電進廠：手動閥，打中回一格
   },
-  update(g) {
+  boss: (g) => updatePunch(g),
+  update(g, dt) { this.route(g, dt); this.boss(g); },
+  route(g) {
     const R = g.rail, lt = g.lt;
     for (const b of R.bands) {                                                 // 地面帶：提前 1.5 秒鎖在目標玩家原位置
       if (b.stage || lt < b.at - 1.5) continue;
@@ -237,7 +240,6 @@ STAGES[3] = {
       addShot(g, { srcKind: 'band', silent: true, band: b.kind, target, kind: 'band', fs: lt, as: b.at, from: [x, 0, -14], to: [x, 0, 0], safe: p.pos <= 0 ? 1 : -1 }); // safe = 比較寬的安全方向
       ev(g, { k: 'band', side: target, kind: b.kind, x: r3(x) });
     }
-    updatePunch(g);
   },
   prop(g, ctx, pr) {
     const R = g.rail, B = R.boss, lt = g.lt;

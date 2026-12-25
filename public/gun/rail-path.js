@@ -52,5 +52,5 @@ export function bendPos(path, s, p) {
 
 // 各關的路徑：由 rail-levels.js 登記每一段的轉向
 const PATHS = new Map();
-export function registerPath(level, turnOf) { PATHS.set(level, buildPath(turnOf)); }
+export function registerPath(level, turnOf, count) { PATHS.set(level, buildPath(turnOf, count)); }
 export const pathOf = (level) => PATHS.get(level) || null;

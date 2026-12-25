@@ -11,7 +11,7 @@ const DT = 1 / 120;
 const toAim = (x, y) => [x / (FIELD.w / 2) - 1, y / (FIELD.h / 2) - 1];
 const aimAtWorld = (p) => { const s = worldToScreen(p); return toAim(s.x, s.y); };
 let seq = 1e6;
-const newGame = (level, two = false, opt = {}) => { const g = new GunGame({ seed: 1 }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start('rail', { level, ...opt }); return g; };
+const newGame = (level, two = false, opt = {}) => { const g = new GunGame({ seed: 1, story: false }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start('rail', { level, ...opt }); return g; };
 const collect = (g, log) => { const ids = (log.ids ||= new Set()); for (const e of g.events) if (!ids.has(e.id)) { ids.add(e.id); log.push(e); } };
 const evs = (log, k) => log.filter((e) => e.k === k);
 const act = (g, side, k) => g.act(side, { k, seq: ++seq, t: seq * 16 });
@@ -365,9 +365,9 @@ function play(g, o = {}, until = Infinity, log = []) { let k = 0; while (g.phase
 {
   const out = [];
   for (const two of [false, true]) {
-    const g = new GunGame({ seed: 1 }); g.setConnected('A', true); if (two) g.setConnected('B', true);
+    const g = new GunGame({ seed: 1, story: false }); g.setConnected('A', true); if (two) g.setConnected('B', true);
     const lv = g.buttons.filter((b) => b.mode === 'rail'); assert.deepEqual(lv.map((b) => b.level), [1, 2, 3, 4, 5]);
-    const all = g.buttons.filter((b) => b.y === 480); for (let i = 1; i < all.length; i++) assert.ok(all[i].x - all[i - 1].x >= all[i].r + all[i - 1].r + 20, '選關靶不重疊'); assert.ok(all.at(-1).x + all.at(-1).r < FIELD.w);
+    const all = g.buttons.filter((b) => b.y === 545); for (let i = 1; i < all.length; i++) assert.ok(all[i].x - all[i - 1].x >= all[i].r + all[i - 1].r + 20, '選關靶不重疊'); assert.ok(all.at(-1).x + all.at(-1).r < FIELD.w); g.unlocked = true; const row = g.buttons.filter((b) => b.y === 545); assert.equal(row.length, 7, '解鎖後一排七個'); for (let i = 1; i < row.length; i++) assert.ok(row[i].x - row[i - 1].x >= row[i].r + row[i - 1].r + 20); assert.ok(row.at(-1).x + row.at(-1).r < FIELD.w && row[0].x - row[0].r > 0);
     for (const n of [3, 4, 5]) {
       if (n === 3) g.start('rail', { level: 3 }); else { g.update(2); const b = g.buttons.find((x) => x.next); assert.equal(b.level, n); g.players.A.cd = 0; g.players.A.ammo = 8; g.fire('A', ...toAim(b.x, b.y)); }
       assert.ok(g.phase === 'playing' && g.level === n && g.rail.hazards.every((h) => !h.done));
