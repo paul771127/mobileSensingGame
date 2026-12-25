@@ -323,9 +323,10 @@ STAGES[5] = {
   propLive(g, pr) { const E = N(g).echo; return !!E && pr.echo === E.id && E.open && E.done == null && g.lt < E.t0 + ECHO.close; },
   extra(g) {
     const K = N(g), E = K.echo, lt = g.lt;
+    const hold = [0, 0.5, 1, 1.5][g.rail.grow?.cards.orbit || 0];   // 回聲筆記：答題開始後序列多留一會（不代答、不加總時限）
     // show = 現在要不要把答案留在畫面上：播放回聲時、第一組全程、練習（輔助）模式；其餘作答時藏起還沒答的
     return { saved: K.saved, rec: K.rec, hints: K.hints,
-      echo: E && g.rail.deadAt == null && { id: E.id, t0: E.t0, seq: E.seq, step: E.step, open: E.open, show: !E.open || E.tutor || g.practice || E.done != null, hint: E.done == null && E.open && lt < E.t0 + ECHO.close ? (E.hint ?? (E.tutor && E.step === 0 ? E.seq[0] : null)) : null,
+      echo: E && g.rail.deadAt == null && { id: E.id, t0: E.t0, seq: E.seq, step: E.step, open: E.open, show: !E.open || E.tutor || g.practice || E.done != null || (hold > 0 && lt < E.t0 + ECHO.open + hold), hint: E.done == null && E.open && lt < E.t0 + ECHO.close ? (E.hint ?? (E.tutor && E.step === 0 ? E.seq[0] : null)) : null,
         done: E.done == null ? null : r3(E.done), copilot: E.copilot, assisted: E.assisted, boss: E.boss, route: E.route, failed: !!E.failed } };
   },
   targets: (g) => duelTargets(g, ORRERY),

@@ -56,7 +56,7 @@ function onMessage(msg) {
     lastState = msg.state;
     const me = msg.state.players?.[mySide];
     if (me) { ammo = me.ammo; mag = msg.state.mag; setWeapon(me.weapon || 'pulse', me.special || 0); }
-    updateCover(msg.state);
+    updateCover(msg.state); updateAlbumBar(msg.state);
     playScreen.classList.toggle('rail', msg.state.mode === 'rail' && msg.state.phase === 'playing');   // 跳 / 蹲鍵只在末班車 3D 出現
     if (holding && (msg.state.phase !== 'playing' || weapon !== 'twin')) stopHold(false); // 局末、切回手槍：停火，要重新按下
     render();
@@ -539,7 +539,7 @@ function updateCover(s) {
   if (holding) stopHold(false);
   if (st) {
     const others = ['A', 'B'].filter((k) => k !== mySide && s.players[k].connected);
-    $('cards').classList.remove('on'); $('coverSkip').style.display = '';
+    $('cards').classList.remove('on'); $('coverSkip').style.display = ''; $('coverReroll').style.display = 'none';
     $('coverTitle').textContent = st.ev === 'intro' ? '準備出發　看主畫面' : '劇情播放中　看主畫面';
     $('coverSkip').disabled = !!st.skip[mySide];
     $('coverSkip').textContent = st.skip[mySide] ? '已同意略過' : '略過';
@@ -550,6 +550,7 @@ function updateCover(s) {
   $('cards').classList.add('on'); $('coverSkip').style.display = 'none';
   $('coverTitle').textContent = `改裝 ${d.n + 1}／2　選一張`;
   $('coverSub').textContent = picked != null ? '已確認，等發車' : `${Math.max(0, Math.ceil(d.left))} 秒內沒選：自動選`;
+  $('coverReroll').style.display = d.reroll && picked == null ? 'block' : 'none';
   const key = `${d.id}:${mine.join()}:${picked}`;
   if (key === coverKey) return;
   coverKey = key;
@@ -563,3 +564,24 @@ function updateCover(s) {
 $('coverSkip').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (joined) ws.send({ type: 'skip' }); });
 for (const i of [0, 1]) $(`card${i}`).addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (joined) ws.send({ type: 'draft', pick: i }); });
 $('cover').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+$('coverReroll').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (joined) ws.send({ type: 'draft', reroll: true }); });
+
+// ---------- 我的車票：手機上的捷徑 ----------
+let albumKey = '';
+function updateAlbumBar(s) {
+  const A = s.album, idle = !!A && s.phase !== 'playing' && !s.story;
+  const key = !idle ? '' : A.open ? 'open' : `closed:${A.n}`;
+  if (key === albumKey) return;
+  albumKey = key;
+  const bar = $('albumBar'); bar.classList.toggle('on', !!key);
+  if (!key) { bar.innerHTML = ''; return; }
+  const btn = (cmd, label, go) => `<button data-cmd="${cmd}" class="${go ? 'go' : ''}">${label}</button>`;
+  bar.innerHTML = A.open ? `${btn('nav:tab:book', '乘客簿')}${btn('nav:tab:wardrobe', '衣櫃')}${btn('nav:tab:station', '支援站')}${btn('nav:mclose', '收下')}${btn('close', '✕ 關閉', true)}<div class="hint">指著電視、點螢幕就能選</div>`
+    : btn('open', `我的車票（${A.n}／27）`);
+}
+$('albumBar').addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('button'); e.preventDefault(); e.stopPropagation();
+  if (!b || !joined) return;
+  const c = b.dataset.cmd;
+  ws.send(c.startsWith('nav:') ? { type: 'album', op: 'nav', cmd: c.slice(4) } : { type: 'album', op: c });
+});

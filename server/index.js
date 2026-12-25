@@ -151,7 +151,7 @@ function getOrCreateRoom(code, kind) {
 
 function slimGunState(s) {
   const pl = (p) => ({ connected: p.connected, name: p.name, ammo: p.ammo, weapon: p.weapon, special: p.special, score: p.score, combo: p.combo, onBeat: p.onBeat, kb: p.kb });
-  return { game: s.game, phase: s.phase, mode: s.mode, mag: s.mag, wave: s.wave, score: s.score, result: s.result, level: s.level, story: s.story, players: { A: pl(s.players.A), B: pl(s.players.B) }, surge: s.surge ? { draft: s.surge.draft || null } : null };
+  return { game: s.game, phase: s.phase, mode: s.mode, mag: s.mag, wave: s.wave, score: s.score, result: s.result, level: s.level, story: s.story, album: s.album, expressOpen: s.expressOpen, players: { A: pl(s.players.A), B: pl(s.players.B) }, surge: s.surge ? { draft: s.surge.draft || null } : null };
 }
 function safeSend(ws, data) {
   if (ws && ws.readyState === 1) { try { ws.send(data); } catch { /* ignore */ } }
@@ -405,7 +405,9 @@ function handleGunMessage(ws, room, msg) {
       if (msg.load !== undefined) {
         if (!isDisplay) return true;
         // 第一個帶存檔進來的顯示端負責落盤；之後進來的螢幕只讀（除非它拿的是同一份存檔而原本的已經離開）
-        const r = msg.load === null ? { ok: true, fresh: true } : A.loaded && room.writer && room.writer !== ws ? { ok: true, readonly: true } : A.load(msg.load);
+        const mine = !room.writer || room.writer === ws || !room.displays.has(room.writer);
+        if (msg.force && mine && game.phase !== 'playing') A.loaded = false;        // 匯入 / 還原備份：整份換掉（遊戲中不換）
+        const r = msg.load === null ? { ok: true, fresh: true } : !mine ? { ok: true, readonly: true } : A.load(msg.load);
         if (!r.ok) { safeSend(ws, JSON.stringify({ type: 'albumBad', why: r.why })); return true; }
         if (!r.readonly && (!room.writer || !room.displays.has(room.writer))) { room.writer = ws; A.loaded = true; }
         room.sendAlbum('load', ws);

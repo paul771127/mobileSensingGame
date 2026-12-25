@@ -56,6 +56,13 @@
   #coverTitle { font-size: 24px; font-weight: 900; color: var(--accent); }
   #coverSub { font-size: 15px; color: var(--muted); min-height: 20px; }
   #coverSkip { font-size: 22px; padding: 18px 34px; }
+  #coverReroll { display: none; font-size: 18px; padding: 12px 22px; border-color: #ff9ad5; color: #ffd0ea; }
+  /* 我的車票：大廳 / 結算時的一排捷徑。開著的時候照樣「指著電視點螢幕」選，這一排只是快速切頁與關閉 */
+  #albumBar { position: absolute; left: 8px; right: 8px; top: 96px; z-index: 5; display: none; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  #albumBar.on { display: flex; }
+  #albumBar button { border-radius: 12px; border: 2px solid #2a3560; background: #141b33; color: var(--text); padding: 10px 12px; font-size: 15px; font-weight: 800; }
+  #albumBar button.go { background: var(--accent); color: #111; border-color: var(--accent); }
+  #albumBar .hint { width: 100%; text-align: center; font-size: 13px; color: var(--muted); }
   #cards { display: none; gap: 12px; width: 100%; max-width: 520px; justify-content: center; }
   #cards.on { display: flex; }
   #cards button { flex: 1; min-width: 0; border-radius: 18px; border: 3px solid #2a3560; background: #0b162d; color: var(--text); padding: 8px; font-weight: 800; font-size: 15px; }
@@ -128,9 +135,11 @@
     <button id="jumpBtn" class="act" aria-label="跳"><img src="/assets/gun/market3d/bends/hud/jump.svg" alt=""><span>跳</span></button>
     <button id="duckBtn" class="act" aria-label="蹲"><img src="/assets/gun/market3d/bends/hud/duck.svg" alt=""><span>蹲</span></button>
   </div>
+  <div id="albumBar"></div>
   <div id="cover">
     <div id="coverTitle"></div>
     <div id="cards"><button id="card0"><img alt=""><span></span></button><button id="card1"><img alt=""><span></span></button></div>
+    <button id="coverReroll" class="btn">調度特權：重抽</button>
     <button id="coverSkip" class="btn">略過</button>
     <div id="coverSub"></div>
   </div>

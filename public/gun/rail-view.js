@@ -53,12 +53,12 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   // ---------- 載入 ----------
   const assets = {}, missing = [];
   let pending = FILES.length;
-  const loader = new GLTFLoader(), asked = new Set();
+  const loader = new GLTFLoader(), asked = new Set(), bad = new Set();
   function load(files) {
     for (const f of files) {
       if (asked.has(f)) continue;
       asked.add(f); if (!FILES.includes(f)) pending++;
-      loader.load(`${ROOT}${f}.glb`, (g) => { assets[f] = g; pending--; }, undefined, () => { missing.push(`${ROOT}${f}.glb`); pending--; console.warn(`[gun/rail] 缺模型，用方塊代替：${ROOT}${f}.glb`); });
+      loader.load(`${ROOT}${f}.glb`, (g) => { assets[f] = g; pending--; }, undefined, () => { missing.push(`${ROOT}${f}.glb`); bad.add(f); pending--; console.warn(`[gun/rail] 缺模型，用方塊代替：${ROOT}${f}.glb`); });
     }
   }
   load(FILES);
@@ -68,8 +68,9 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   preload(1);
   // 換關時釋放別關的模型（基本包與目前這一關留著），五關不會一起常駐
   function release() {
-    const keep = new Set([...FILES, ...(LV.files || []), ...(LV.enemyFiles || []), ...(LV.bendFiles || [])]);
+    const keep = new Set([...FILES, ...(LV.files || []), ...(LV.enemyFiles || []), ...(LV.bendFiles || []), ...skinFiles()]);
     for (const f of Object.keys(assets)) {
+      if (f.startsWith('album/weapon/') && SIDES.some((s) => players[s]?.wkey === f)) continue;   // 手上正拿著的塗裝
       if (keep.has(f)) continue;
       assets[f].scene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose(); } });
       delete assets[f]; asked.delete(f);
@@ -140,14 +141,29 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
 
   // ---------- 槍手 ----------
   const players = {};
+  // ---------- 外觀（乘客簿的衣櫃）：A、B 各一組，角色 / 槍 / 磁浮板分開；只載目前穿的，載不到就用原裝 ----------
+  let outfit = { A: {}, B: {} };
+  const COLOR_OF = { A: 'blue', B: 'orange' };
+  const riderKey = (side) => { const s = outfit[side]?.rider, k = s && `album/rider/${s}-${COLOR_OF[side]}`; return k && assets[k] ? k : `bends/player/${COLOR_OF[side]}`; };
+  const boardKey = (side) => { const s = outfit[side]?.board, k = s && `album/board/${s}`; return k && assets[k] ? k : null; };
+  const weaponKey = (side, name) => { const s = outfit[side]?.weapon, k = s && `album/weapon/${s}-${name}`; if (k && !asked.has(k)) load([k]); return k && assets[k] ? k : WEAPONS[name].model || `surge/weapon/${name}`; };
+  function skinFiles() { const out = []; for (const s of SIDES) { const o = outfit[s] || {}; if (o.rider) out.push(`album/rider/${o.rider}-${COLOR_OF[s]}`); if (o.board) out.push(`album/board/${o.board}`); } return out; }
+  function setOutfit(o) { outfit = { A: { ...(o?.A || {}) }, B: { ...(o?.B || {}) } }; load(skinFiles()); }
+  const dropOwn = (obj) => obj.traverse((m) => { if (m.isMesh && m.material?.dispose) m.material.dispose(); });   // 只丟這一份自己複製的材質；幾何與貼圖留在原件上
   function ensurePlayer(side) {
-    if (players[side]) return players[side];
-    const m = make(side === 'A' ? 'bends/player/blue' : 'bends/player/orange', { ownMaterials: true });
+    const key = riderKey(side), old = players[side];
+    if (old && old.key === key) return old;
+    if (old) {                                                                  // 換角色：回收舊的 mixer、材質與外掛
+      old.mixer.stopAllAction(); old.wm?.mixer.stopAllAction(); old.bm?.mixer.stopAllAction();
+      scene.remove(old.box); dropOwn(old.box);
+    }
+    const m = make(key, { ownMaterials: true });
     const box = new THREE.Group(); box.add(m.obj); scene.add(box);       // 外層容器負責平移；動畫只管姿勢
-    const p = { ...m, box, x: null, v: 0, lean: 0, opacity: 1, reloading: false, muzzle: m.obj.getObjectByName('Muzzle'), gun: m.obj.getObjectByName('Gun'), weapon: null, wm: null, barrel: 0 };
-    // 新槍掛在 Gun 底下的獨立容器：沿用 Gun 的動畫變換，只藏掉原本的舊槍網格（不能藏整個 Gun，否則新槍也不見）
+    const p = { ...m, key, side, box, x: old ? old.x : null, v: old ? old.v : 0, lean: old ? old.lean : 0, opacity: 1, reloading: false, muzzle: m.obj.getObjectByName('Muzzle'), gun: m.obj.getObjectByName('Gun'), board: m.obj.getObjectByName('Board'), weapon: null, wkey: null, wm: null, bm: null, bkey: null, barrel: 0 };
+    // 新槍掛在 Gun 底下的獨立容器：沿用 Gun 的動畫變換，只藏掉原本的舊槍網格（不能藏整個 Gun，否則新槍也不見）。
+    // Gun 可能被載成 Group（底下才是網格）：逐一藏原裝網格，Gun 自己的姿態、Muzzle 與新掛架都留著
     if (p.gun) {
-      if (p.gun.isMesh) { p.gun.material = p.gun.material.clone(); p.gun.material.visible = false; p.gun.userData.hiddenGun = true; }
+      p.gun.traverse((x) => { if (x.isMesh) { x.material = x.material.clone(); x.material.visible = false; x.userData.hiddenGun = true; } });
       p.mount = new THREE.Group(); p.mount.position.set(0, 0.04, -0.12); p.gun.add(p.mount);
     }
     for (const n of ['Cruise', 'LeanLeft', 'LeanRight']) if (p.actions[n]) { p.actions[n].play(); p.actions[n].setEffectiveWeight(n === 'Cruise' ? 1 : 0); }
@@ -155,11 +171,13 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     return (players[side] = p);
   }
   function setWeapon(p, name) {
-    if (p.weapon === name || !p.mount) return;
-    if (p.wm) { p.wm.mixer.stopAllAction(); p.mount.remove(p.wm.obj); }         // 切槍：停掉舊動作，不讓不同模型的同名動畫互相綁定
-    const first = p.weapon == null;
-    p.weapon = name;
-    p.wm = make(WEAPONS[name].model || `surge/weapon/${name}`, { ownMaterials: true });
+    if (!p.mount) return;
+    const wkey = weaponKey(p.side, name);                                       // 槍種 + 塗裝一起當鍵：換塗裝、塗裝載好了都會換
+    if (p.wkey === wkey) return;
+    if (p.wm) { p.wm.mixer.stopAllAction(); p.mount.remove(p.wm.obj); dropOwn(p.wm.obj); }   // 切槍：停掉舊動作，不讓不同模型的同名動畫互相綁定
+    const first = p.weapon == null || p.weapon === name;                        // 同一把槍只是換塗裝：不重播上膛
+    p.weapon = name; p.wkey = wkey;
+    p.wm = make(wkey, { ownMaterials: true });
     once(p.wm.actions.Fire); once(p.wm.actions.Equip);
     p.mount.add(p.wm.obj);
     p.tips = ['Tip', 'BarrelL', 'BarrelR'].map((n) => p.wm.obj.getObjectByName(n));
@@ -195,6 +213,14 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     // 擋到準星或敵人弱點時把自己變淡
     p.opacity += ((fadeOut ? 0.45 : 1) - p.opacity) * Math.min(1, dt * 10);
     setWeapon(p, sp.weapon || 'pulse');
+    // 磁浮板外掛：直接掛在 Board 的局部原點（Board 是整個角色動作的父節點，不隱藏、不另外套跳躍）；原裝板只卸下外掛
+    const bkey = boardKey(side);
+    if (p.bkey !== bkey && p.board) {
+      if (p.bm) { p.bm.mixer.stopAllAction(); p.board.remove(p.bm.obj); dropOwn(p.bm.obj); p.bm = null; }
+      p.bkey = bkey;
+      if (bkey) { p.bm = make(bkey, { ownMaterials: true }); p.board.add(p.bm.obj); p.bm.actions.CruiseGlow?.play(); once(p.bm.actions.Boost); }
+    }
+    p.bm?.mixer.update(calm ? 0 : dt);
     p.obj.traverse((m) => { if (m.isMesh && !m.userData.hiddenGun) { m.material.opacity = p.opacity; m.material.depthWrite = p.opacity > 0.9; } });
     p.mixer.update(calm ? dt * 0.5 : dt);
     p.wm?.mixer.update(dt);
@@ -368,6 +394,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
         const c = V(ev.w);
         spawnFx('surge/fx/perfect', new THREE.Vector3(c.x, c.y, 0.25), { scale: 1.1 });
         if (!calm) { spawnFx('surge/fx/wake', new THREE.Vector3(c.x - ev.dir * 0.5, PLAYER_Y, 0.2), { mirror: ev.dir < 0 }); slow.set(ev.shot, true); }
+        if (!calm) players[ev.side]?.bm?.actions.Boost?.reset().play();        // 板的外掛：完美閃避後噴一下（0.51 秒）
         break;
       }
       case 'counter': case 'refill': case 'heal':
@@ -724,7 +751,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   }
 
   return {
-    ok: true, frame, onEvent, missing, reset,
+    ok: true, frame, onEvent, missing, reset, setOutfit,
     // 算出這一槍在目前畫面上會打到哪（開發用：H 顯示命中範圍時核對）
     probe(x, y) { const ray = screenRay(x, y); for (const m of enemies.values()) { const h = hitEnemy(ray, m.type, m.pos); if (h) return h.part; } return null; },
     resize(pr) { renderer.setSize(Math.round(W * pr), Math.round(H * pr), false); },
