@@ -315,6 +315,12 @@ function togglePause() {
   if (playing()) requestPause(!state.paused, state.pauseVersion)
 }
 $('pause').onclick = $('resume').onclick = togglePause
+// 暫停中回主選單：這趟旅途不保留，所以要按兩下確認（已入帳的逐關點數不受影響）
+const MENU_ASK = '回主選單', MENU_SURE = '再按一次確認（這趟旅途不保留）'
+$('toMenu').onclick = () => {
+  if ($('toMenu').textContent !== MENU_SURE) { $('toMenu').textContent = MENU_SURE; return }
+  leaveToMenu()
+}
 let pausedAt = null, frozenTime = 0
 function pauseUI() {
   const paused = !!state?.paused
@@ -326,6 +332,7 @@ function pauseUI() {
     touch.x = touch.z = 0
     touch.atk = false
     $('sound').open = false
+    $('toMenu').textContent = MENU_ASK
     $('resume').focus()
   } else if (!paused && pausedAt !== null) {
     const elapsed = performance.now() - pausedAt
