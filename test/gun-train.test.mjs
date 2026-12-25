@@ -46,7 +46,7 @@ const near = (a, b, eps) => Math.abs(a - b) <= eps;
 {
   const g = new GunGame({ seed: 1 });
   g.setConnected('A', true);
-  assert.deepEqual(g.buttons.filter((b) => b.mode).map((b) => b.mode), ['endless', 'rail', 'rail', 'rail'], '預設進 3D 版（三關）');
+  assert.deepEqual(g.buttons.filter((b) => b.mode).map((b) => b.mode), ['endless', 'rail', 'rail', 'rail', 'rail', 'rail'], '預設進 3D 版（五關）');
   g.use3d = false; // 顯示端不能跑 3D：改進 2D 版
   assert.deepEqual(g.buttons.map((b) => b.mode), ['endless', 'train']);
   g.fire('A', ...toAim(g.buttons[1].x, g.buttons[1].y));

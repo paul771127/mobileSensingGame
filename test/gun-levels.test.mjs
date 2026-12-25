@@ -270,7 +270,7 @@ let carry;
 // 8. 選關與銜接：大廳三個關卡靶；過關出現「下一關」並帶剩電；練習 / 再戰首領不覆寫；第三關不自動跳回第一關
 {
   const g = new GunGame({ seed: 1 }); g.setConnected('A', true);
-  assert.deepEqual(g.buttons.filter((b) => b.mode === 'rail').map((b) => b.level), [1, 2, 3], '大廳三個關卡靶');
+  assert.deepEqual(g.buttons.filter((b) => b.mode === 'rail').map((b) => b.level), [1, 2, 3, 4, 5], '大廳五個關卡靶');
   hitButton(g, 'A', button(g, (b) => b.level === 2)); assert.ok(g.phase === 'playing' && g.level === 2 && g.snapshot().level === 2 && g.snapshot().levelSec === 160);
   assert.equal(g.buttons.length, 0, '進關後沒有靶可以再切換');
   let log = play(g, { A: FULL }); assert.equal(g.result, 'clear');
@@ -286,7 +286,7 @@ let carry;
   hitButton(g, 'A', rb); assert.ok(g.level === 3 && g.rail.retry && g.rail.cells === 1 && Math.abs(g.lt - 112) < 0.1, '再戰驗票鉗：114 秒前 2 秒起跑、一格冷卻');
   log = play(g, { A: FULL }); assert.equal(g.result, 'clear');
   assert.deepEqual(g.campaign, { level: 2, cells: 2 }, '練習重試不覆寫正式通關的狀態'); assert.equal(g.cleared, 2);
-  g.update(2); assert.ok(!button(g, (b) => b.next) && g.buttons.filter((b) => b.mode).every((b) => b.level === 3), '第三關結算不自動跳回第一關');
+  g.update(2); assert.ok(button(g, (b) => b.next).level === 4 && g.buttons.filter((b) => b.mode && !b.next).every((b) => b.level === 3), '第三關結算不自動跳回第一關；現在接第四關');
   // 第二關再戰：106 秒、兩格電；練習模式沒有時限
   const g2 = newGame(2, false, { mode: 'railboss' }); assert.ok(g2.rail.skiff.cells === 2 && g2.rail.retry && Math.abs(g2.lt - 104) < 0.1);
   const g3 = newGame(3); keep(g3); g3.practice = true; run(g3, 177); assert.equal(g3.phase, 'playing', '練習沒有首領時限');

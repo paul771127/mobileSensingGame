@@ -4,7 +4,7 @@ import { connect, qs } from '/common.js';
 import * as sfx from '/gun/sfx.js';
 import { createTrainView } from '/gun/train-view.js';
 import { BEAT, HINTS as RAIL_HINTS, RAIL_TYPES, CENTER_Y, PLAYER_Y, enemyAt, weakWorld, worldToScreen, sceneAt as railSceneAt, SCENE_NAME, WEAPONS, PROPS, PROP_R, BOSS, BOSS_LINES, BOSS_DEADLINE, ROUTE_SEC, propTarget, propWindow } from '/gun/rail-shared.js';
-import { levelOf, skiffCenter } from '/gun/rail-levels.js';
+import { levelOf, skiffCenter, ECHO, FORK, AREA_NAME } from '/gun/rail-levels.js';
 import { propRadius, GROUND } from '/gun/rail-shared.js';
 const LVL = () => levelOf(state.level || 1);
 
@@ -138,13 +138,56 @@ function handleEvents(events) {
 let trainMode = false, railMode = false, bossLine = null, hazardNow = null;
 const wtext = (w, str, col, size = 34) => { const q = worldToScreen(w); fx.push({ k: 'text', x: q.x, y: q.y - 40, t: 0, life: 1, text: str, col, size }); };
 // 末班車 3D 的 HUD：可互動物件的靶心、拾取標記、首領部位與狀態、特殊彈量、反擊倒數
+// 第四關（分流、快線燈）與第五關（回聲解碼、乘客數、結局）的 HUD
+const SHAPE = ECHO.sign;
+function drawLate(U, lt, playing, pulse) {
+  const x0 = 44, y0 = 96;
+  if (U.picks) {                                                               // 04：三次分流的結果與終點燈（每條快線讓首領開場少 1 格）
+    text('航線', x0, y0 + 18, { size: 22, col: 'rgba(255,255,255,.85)', align: 'left' });
+    U.picks.forEach((pk, i) => { ctx.fillStyle = pk === 'R' ? '#ffcf4a' : pk === 'L' ? '#ff9ad0' : 'rgba(255,255,255,.16)'; ctx.fillRect(x0 + 60 + i * 56, y0, 44, 22); if (pk) text(pk === 'R' ? '快' : '花', x0 + 82 + i * 56, y0 + 18, { size: 18, col: '#1a1230', stroke: false }); });
+    const tail = U.mult ? ['快線　擊殺 ×1.5', '#ffcf4a'] : U.next >= 0 && !U.fork ? [`下一站　${AREA_NAME[U.picks[U.next] === 'R' ? 'exchange' : 'orchard']}`, '#ffe5ae'] : U.express ? [`終點燈 ${'●'.repeat(U.express)}`, '#ffcf4a'] : null;
+    if (tail) text(tail[0], x0 + 240, y0 + 18, { size: 22, weight: 900, col: tail[1], align: 'left' });
+    if (U.fork && playing) { const left = Math.max(0, U.fork.until - lt); text(`選一條路　${left.toFixed(1)}`, W / 2, 286, { size: 34, weight: 900, col: left < 1 ? '#ff9aa5' : '#ffffff' }); }
+  }
+  if (U.saved != null) {                                                       // 05：乘客數與提示額度
+    text(`乘客 ${U.saved}／27`, x0, y0 + 18, { size: 24, weight: 900, col: '#ffe5ae', align: 'left' });
+    if (U.hints) text(`終戰提示 ${'◆'.repeat(U.hints)}`, x0 + 190, y0 + 18, { size: 20, col: '#7df6ff', align: 'left' });
+    const E = U.echo;
+    if (E && playing && U.deadAt == null) {
+      const u = lt - E.t0, n = E.seq.length, cw = 78, bx = W / 2 - (n * cw) / 2, by = E.boss ? 196 : 250;
+      const cap = E.done != null ? (E.copilot ? '協助復原' : '復原完成！') : u < ECHO.open ? '看順序' : '照順序射';
+      text(cap, W / 2, by - 16, { size: 38, weight: 900, col: E.done != null ? '#7dff8a' : u < ECHO.open ? '#7df6ff' : '#ffe27a' });
+      for (let k = 0; k < n; k++) {                                              // 步數格：答對的填滿；答案只在該顯示的時候顯示（形狀 + 順序，不只靠顏色）
+        const done = k < E.step, lit = u < ECHO.open && u >= k * ECHO.cue && u < (k + 1) * ECHO.cue, show = done || (E.show && (E.open || u >= k * ECHO.cue));
+        ctx.fillStyle = done ? 'rgba(125,255,138,.9)' : lit ? 'rgba(255,255,255,.95)' : 'rgba(10,14,32,.8)'; ctx.fillRect(bx + k * cw + 4, by, cw - 8, 56);
+        ctx.strokeStyle = k === E.step && E.open && E.done == null ? '#ffffff' : 'rgba(255,255,255,.35)'; ctx.lineWidth = k === E.step && E.open ? 4 : 2; ctx.strokeRect(bx + k * cw + 4, by, cw - 8, 56);
+        text(show ? SHAPE[E.seq[k]] : '?', bx + k * cw + cw / 2, by + 42, { size: 38, weight: 900, col: done || lit ? '#10142a' : '#ffffff', stroke: false });
+        text(`${k + 1}`, bx + k * cw + 16, by + 18, { size: 14, col: done || lit ? '#10142a' : 'rgba(255,255,255,.7)', stroke: false });
+      }
+      for (const p of U.props) {                                                 // 牌上：亮牌時標第幾步；被提示的那一面加白色描邊
+        if (!p.panel || !ECHO.kinds.includes(p.kind)) continue;
+        const q = worldToScreen(propTarget(p, lt)), r = propRadius(p.kind, p.s) * q.ppm, idx = p.panel - 1;
+        if (u < ECHO.open) E.seq.forEach((v, k) => { if (v === idx && u >= k * ECHO.cue && u < (k + 1) * ECHO.cue) text(`${k + 1}`, q.x, q.y - r - 12, { size: 44, weight: 900, col: '#ffffff' }); });
+        if (E.hint === idx) { ctx.strokeStyle = `rgba(255,255,255,${0.7 + 0.3 * pulse})`; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(q.x, q.y, r + 10, 0, 7); ctx.stroke(); text('這一面', q.x, q.y + r + 34, { size: 24, weight: 900, col: '#ffffff' }); }
+      }
+    }
+    if (U.deadAt != null && state.phase === 'playing') {                       // 結局四秒：9 → 18 → 27，然後「終點站　家」；最後一秒畫面漸亮
+      const u = lt - U.deadAt, n = u < 1 ? 9 : u < 2 ? 18 : 27;
+      text(`${n}／27`, W / 2, 330, { size: 110, weight: 900, col: '#ffe5ae' });
+      if (u >= 2) text('終點站　家', W / 2, 450, { size: 76, weight: 900, col: '#ffffff' });
+      if (u > 3) { ctx.fillStyle = `rgba(255,236,214,${Math.min(0.55, (u - 3) * 0.55)})`; ctx.fillRect(0, 0, W, H); }
+    }
+  }
+  if (playing) for (const e of state.enemies) if (e.bonus && !e.atk) { const r = Math.max(34, e.wrx * 2.6); ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 4; ctx.strokeRect(e.wx - r, e.wy - r, r * 2, r * 2); text('加分', e.wx, e.wy - r - 10, { size: 22, weight: 900, col: '#ffd84a' }); }   // 黃框：不開火的加分機
+}
 function drawSurge(lt, wx, now) {
   const U = state.surge; if (!U) return;
   const playing = state.phase === 'playing', pulse = 0.5 + 0.5 * Math.sin(now / 90);
   if (playing) for (const p of U.props) { // 只有新的可互動靶心有短促脈衝
     const [w0, w1] = propWindow(p);
     if (p.state !== 'idle' || lt < w0 || lt > w1 || p.live === false) continue;   // 熄滅的閥門不畫靶心
-    const q = worldToScreen(propTarget(p, lt)), r = Math.max(14, propRadius(p.kind) * q.ppm + 8);
+    const q = worldToScreen(propTarget(p, lt)), r = Math.max(14, propRadius(p.kind, p.s) * q.ppm + 8);
+    if (p.tag) text(p.tag, q.x, q.y + r + 30, { size: 26, weight: 900, col: '#ffe27a' });
     ctx.strokeStyle = `rgba(255,226,122,${0.55 + 0.45 * pulse})`; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.arc(q.x, q.y, r + 6 * pulse, 0, 7); ctx.stroke();
     if (p.kind === 'truck') text(`冷卻器 ${p.hits}/2`, q.x, q.y - r - 14, { size: 22, col: '#ffe27a' });
@@ -170,7 +213,7 @@ function drawSurge(lt, wx, now) {
     else if (B.phase === 1) { bar(W / 2 - 250, 220, B.cannon.L.hp, B.cannon.L.max, '左砲'); bar(W / 2 + 30, 220, B.cannon.R.hp, B.cannon.R.max, '右砲'); }
     if (!B.model && B.phase === 2) text(`扣鎖 ${'◆'.repeat(B.latches)}${'◇'.repeat(BOSS.latches - B.latches)}${B.slam?.lit ? '　拳頭亮了，打！' : ''}`, W / 2, 172, { size: 30, weight: 900, col: B.slam?.lit ? '#fff27a' : '#ff9aa5' });
     if (!B.model && B.phase === 3) bar(W / 2 - 220, 440, B.coreHp, B.coreMax, B.coreOpen ? '核心' : '核心門開啟中…');
-    if (B.deadline != null && B.phase < 4 && lt >= B.deadline - 10) text(`${LVL().id === 3 ? '即將緊急停機' : LVL().id === 2 ? '電力即將耗盡' : '列車即將被拖走'}　${Math.max(0, Math.ceil(B.deadline - lt))}`, W / 2, 262, { size: 40, weight: 900, col: '#ff5364' });
+    if (B.deadline != null && B.phase < 4 && lt >= B.deadline - 10) text(`${{ 2: '電力即將耗盡', 3: '即將緊急停機', 4: '航線即將被收回', 5: '時刻表即將封鎖' }[LVL().id] || '列車即將被拖走'}　${Math.max(0, Math.ceil(B.deadline - lt))}`, W / 2, 262, { size: 40, weight: 900, col: '#ff5364' });
   }
   // 第二關：送電艇的三格電；第三關：冷卻電。地面帶：白箭頭指最寬的安全方向，最後 0.4 秒轉琥珀
   if (U.skiff || U.cells != null) {
@@ -186,7 +229,7 @@ function drawSurge(lt, wx, now) {
     if (sh.done || sh.kind !== 'band') continue;
     const left = sh.ab * BEAT - lt, q = worldToScreen([sh.to[0] + sh.safe * 0.9, 0.1, -0.6]), hot = left < 0.4;
     text(sh.safe < 0 ? '◀' : '▶', q.x, q.y - 30, { size: 64, weight: 900, col: hot ? '#ffb42e' : '#ffffff' });
-    const c = worldToScreen([sh.to[0], 0.1, -1.6]); text(sh.band === 'steam' ? '蒸汽帶 · 打閥可關' : '沖壓帶', c.x, c.y - 96, { size: 22, weight: 900, col: hot ? '#ffb42e' : '#ff9aa5' });
+    const c = worldToScreen([sh.to[0], 0.1, -1.6]); text(sh.band === 'steam' ? '蒸汽帶 · 打閥可關' : sh.band === 'beam' ? '光束' : '沖壓帶', c.x, c.y - 96, { size: 22, weight: 900, col: hot ? '#ffb42e' : '#ff9aa5' });
   }
   // 跳蹲障礙：2 秒前亮出形狀與文字，最後 0.58 秒白邊提醒；每位槍手頭上各自提示
   hazardNow = null;
@@ -199,6 +242,7 @@ function drawSurge(lt, wx, now) {
     text(`${label}　${jump ? '手機往上' : '手機往下'}`, W / 2, 232, { size: 44, weight: 900, col });
     for (const sd of SIDES) { const p = state.players[sd]; if (!p.connected) continue; const q = worldToScreen([wx[sd], PLAYER_Y + 2.75, 0]); const did = p.act && p.act.k === h.act && h.at - p.act.at <= (jump ? 0.84 : 0.98); text(did ? '✓' : label, q.x, q.y, { size: hot ? 50 : 38, weight: 900, col: did ? '#ffffff' : col }); }
   }
+  drawLate(U, lt, playing, pulse);
   if (bossLine && playing) { bossLine.t += 1 / 60; if (bossLine.t < 2.6) { ctx.globalAlpha = Math.min(1, (2.6 - bossLine.t) * 2); text(bossLine.text, W / 2, 226, { size: 46, weight: 900, col: '#ffe5ae' }); ctx.globalAlpha = 1; } }
   // 左下 / 右下：特殊彈量與槓數；反擊倒數跟在角色旁邊
   for (const s of SIDES) {
@@ -240,6 +284,18 @@ function handleTrainEvent(ev, col) {
       case 'swap': sfx.play('magout'); return true;
       case 'prop': wtext(ev.w, ev.note ? `${ev.note} +${ev.pts}` : `+${ev.pts}`, col, 32); sfx.play('head'); return true;
       case 'prophit': sfx.play('hit'); return true;
+      // 第四、五關
+      case 'fork': sfx.play('wave'); return true;
+      case 'pick': fx.push({ k: 'text', x: W / 2, y: 360, t: 0, life: 1.6, text: ev.pick === 'R' ? '搶快線！擊殺 ×1.5、投放雙管' : ev.timeout ? '沒人選：走花園（補彈 + 回血）' : '走花園！補彈 + 回血', col: ev.pick === 'R' ? '#ffcf4a' : '#ff9ad0', size: 40 }); sfx.play('head'); return true;
+      case 'cut': wtext(ev.w, '截斷！+300', COLOR[ev.side], 36); sfx.play('head'); return true;
+      case 'bosscap': wtext(ev.hw, '本輪上限', '#9aa3c7', 24); return true;
+      case 'round': return true;
+      case 'echo':
+        if (ev.ok) { wtext(ev.w, `${ev.step}／${ev.n}`, COLOR[ev.side], 36); sfx.play('head'); }
+        else if (ev.ok === false) { wtext(ev.w, '不是這一面', '#ff5364', 30); sfx.play('empty'); }
+        else if (ev.done && !ev.boss) fx.push({ k: 'text', x: W / 2, y: 380, t: 0, life: 1.8, text: ev.solo ? `九張車票復原！+${ev.pts}　終戰提示 +1` : '協助復原　九張車票', col: ev.solo ? '#7dff8a' : '#ffe5ae', size: 40 });
+        else if (ev.done) sfx.play('reload');
+        return true;
       case 'envhit': sfx.play(ev.kind === 'relay' ? 'zap' : 'boom'); return true;
       case 'bosshit': sfx.play('hit'); return true;
       case 'clang': sfx.play('empty'); return true;
@@ -656,7 +712,7 @@ function frameRail(now, dt) {
   }
   drawSurge(lt, wx, now);
   const LV = LVL(), names = LV.sceneName;
-  const sceneName = state.surge?.deadAt != null ? names.arrival : state.surge?.boss ? `首領 · ${LV.bossName}` : names[LV.areaAt(lt) || LV.sceneAt(lt)];
+  const sceneName = state.surge?.deadAt != null ? names.arrival : state.surge?.boss ? `首領 · ${LV.bossName}` : names[LV.areaAt(lt, state.surge?.picks) || LV.sceneAt(lt)];
   tv.draw(state, lt, dt, list, aims, now, { overlay: true, hints: state.surge?.deadAt != null || hazardNow ? [] : LV.hints,   // 障礙預告時暫時收起其他教學字幕
     sceneName: state.surge?.retry ? `${sceneName} · 再戰（練習）` : sceneName,
     marks: [...(LV.id === 1 ? [[62, 70, 'rgba(0,0,0,.75)']] : []), [LV.routeSec, LV.deadline, 'rgba(255,83,100,.55)']] });

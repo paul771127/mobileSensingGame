@@ -355,17 +355,23 @@ export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker
     const clear = state.result === 'clear', rail = state.mode === 'rail', U = state.surge;
     ctx.fillStyle = clear ? 'rgba(8,12,26,.55)' : 'rgba(3,5,12,.8)'; ctx.fillRect(0, 0, W, H);
     const lv = state.level || 1;
-    const RT = { 1: ['港灣站進站 · 車站復電', '列車被吞街者拖走了'], 2: ['抵達發電廠碼頭', '逆潮魟把電攔下了'], 3: ['末班車，乘客 27 名。驗票完成。', '緊急停機 · 驗票未完成'] }[lv];
+    const RT = { 1: ['港灣站進站 · 車站復電', '列車被吞街者拖走了'], 2: ['抵達發電廠碼頭', '逆潮魟把電攔下了'], 3: ['末班車，乘客 27 名。驗票完成。', '緊急停機 · 驗票未完成'], 4: ['第 27 位乘客已登車', '航線被收回'], 5: ['終點站　家　·　全劇終', '時刻表再次封鎖'] }[lv] || ['進站', '緊急停車'];
     const title = rail ? (clear ? (state.blown || U?.retry ? `練習完成 · ${RT[0]}` : RT[0]) : U?.timeout ? RT[1] : '緊急停車')
       : clear ? (state.blown ? '練習完成 · 末班車進站' : '末班車進站 · 店燈復亮') : '緊急停車';
     text(title, W / 2, 170, { size: 78, weight: 900, col: clear ? '#ffe5ae' : '#ff5364' });
     const note = U?.retry ? '再戰首領：練習成績，正式排行要從頭完成' : state.practice ? (state.blown ? '練習成績（保險絲曾耗盡，不列入最高分）' : '練習成績') : `最高 ${state.best}`;
     text(`隊伍總分 ${state.score}　·　保險絲 ${state.hp}/${state.maxHp}　·　${note}`, W / 2, 240, { size: 34 });
     let y = 310;
-    if (rail && lv > 1) { // 第二關：剩電帶進機廠；第三關：收尾字幕
+    if (rail && (lv === 2 || lv === 3)) { // 第二關：剩電帶進機廠；第三關：收尾字幕
       const cells = U?.skiff ? U.skiff.cells : U?.cells;
       const line = lv === 2 ? `送電艇剩 ${cells} 格電${clear ? `（每格 +300）${U?.retry || state.practice ? '' : '　→　帶進潮汐機廠'}` : ''}` : clear ? '車窗倒映出滿車乘客，末排的小孩把一張剪出星星的車票貼上玻璃。' : `冷卻電剩 ${cells} 格`;
       text(line, W / 2, 288, { size: 26, col: '#7dff8a' }); y = 334;
+    }
+    if (rail && lv === 4 && U?.picks) { text(`航線：${U.picks.map((p) => (p === 'R' ? '快線' : p === 'L' ? '花園' : '—')).join(' → ')}${clear ? '　目的地欄位遭刪除，下一站中央核心' : ''}`, W / 2, 288, { size: 26, col: '#ffcf4a' }); y = 334; }
+    if (rail && lv === 5 && U?.rec) {                                             // 結算：五站站名與本局復原紀錄
+      text(`乘客 ${U.saved}／27　復原紀錄：${U.rec.map((r, i) => `第 ${i + 1} 組${r === 'solo' ? '獨立完成' : r === 'assist' ? '協助復原' : '—'}`).join('　')}`, W / 2, 288, { size: 24, col: '#7dff8a' });
+      if (clear) text('雨棚夜市 → 跨海高架 → 潮汐機廠 → 雲端都會 → 中央核心', W / 2, 322, { size: 22, col: '#ffe5ae' });
+      y = 362;
     }
     for (const s of ['A', 'B']) {
       const p = state.players[s]; if (!p.connected && !p.shots) continue;

@@ -68,6 +68,7 @@ export class GunGame {
     this.players = {};
     for (const s of SIDES) this.players[s] = { connected: false, name: '', kb: false, bot: false, x: 0, y: 0, ammo: MAG_SIZE, reloading: false, score: 0, shots: 0, hits: 0, kills: 0, combo: 0, cd: 0, onBeat: 0, weak: 0 };
     this.best = 0; this.bestTrain = 0; this.bestLv = {};
+    this.memo = null;                                         // 這個房間目前這一關的分流 / 乘客紀錄（再戰首領沿用；整關重開清空）
     this.level = 1; this.campaign = null; this.cleared = 0;   // 末班車 3D：目前關卡、正式通關後帶到下一關的狀態（剩電）、最遠通到第幾關
     this.practice = false;      // 末班車練習：保險絲耗盡仍跑完，成績註明為練習
     this.mode = 'endless';      // endless | rail（末班車 3D 第三人稱）| train（末班車 2D 備援）| range（2D 靜止靶場）
@@ -159,8 +160,8 @@ export class GunGame {
       return [{ x: FIELD.w / 2, y: this.mode === 'rail' ? 560 : 620, r: this.mode === 'rail' ? 75 : 90, label: this.isLevel ? (this.result === 'clear' ? '再搭一班' : '射靶重試') : '再來一局', mode: this.mode, locked }, ...mods];
     }
     if (this.use3d) return [ // 3D：直接射靶選關
-      { x: 440, y: 480, r: 72, label: '無限守線', sub: '撐越久越好', mode: 'endless', locked: false },
-      ...[1, 2, 3].map((n) => { const L = levelOf(n); return { x: 440 + n * 240, y: 480, r: 72, label: `${n} ${L.name}`, sub: `${this.practice ? '練習 · ' : ''}首領 ${L.bossName}`, mode: 'rail', level: n, done: this.cleared >= n, locked: false }; }),
+      { x: 250, y: 480, r: 72, label: '無限守線', sub: '撐越久越好', mode: 'endless', locked: false },
+      ...Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1).map((n) => { const L = levelOf(n); return { x: 265 + n * 215, y: 480, r: 68, label: `${n} ${L.name}`, sub: `${this.practice ? '練習 · ' : ''}首領 ${L.bossName}`, mode: 'rail', level: n, done: this.cleared >= n, locked: false }; }),
       ...mods,
     ];
     return [

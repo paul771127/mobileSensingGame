@@ -1,7 +1,7 @@
 // 《末班車》三關的關卡定義：時長、街段、時間表、提示、首領時間。伺服器與顯示端共用。
 // 第一關的資料在 rail-shared.js（SURGE_*）；第二、三關的表在這裡，一律用秒寫，建立排程時轉成拍（只轉一次）。
 import {
-  BEAT, planEnemy, segmentKind as seg1, sceneAt as scene1, SCENE_NAME, HINTS, SURGE_ENEMIES, SURGE_PROPS, SURGE_DROPS, SURGE_TEACH,
+  BEAT, RAIL_TYPES, planEnemy, segmentKind as seg1, sceneAt as scene1, SCENE_NAME, HINTS, SURGE_ENEMIES, SURGE_PROPS, SURGE_DROPS, SURGE_TEACH,
 } from './rail-shared.js';
 import { registerPath, pathOf } from './rail-path.js';
 
@@ -122,12 +122,84 @@ const FOUNDRY = {
   endLine: () => '車窗倒映出滿車乘客，末排的小孩把一張剪出星星的車票貼上玻璃。',
 };
 
+// ---------- 04 雲端都會、05 中央核心（docs/GUN_04_METRO.md、GUN_05_NEXUS.md） ----------
+// 表上寫的是「首彈抵達秒數」：先扣飛行與蓄力，再定 Attack 起點與入場時刻。mark = 會開火；沒有 = 黃框加分機
+// hold = [from, to]：這段時間（解碼）不能現身也不能標記 → 入場延到收牌；來不及留 1.5 秒預警就取消這一發
+export function arrivePlan(sec, type, side, mark, o = {}) {
+  const T = RAIL_TYPES[type], pre = T.fire + T.flight;                          // Attack 開始到抵達（拍）
+  const cue = sec / BEAT - pre, hold = o.hold;
+  let sb, atk = !!mark;
+  if (hold && cue - T.lead < hold[1] / BEAT && sec > hold[0]) { sb = hold[1] / BEAT; if (cue < sb && sec - hold[1] < 1.5) atk = false; }
+  const e = planEnemy({ cue: Math.max(cue, sb ?? -Infinity), type, side, atk, bonus: !mark, sb, ...o });
+  if (atk && sb != null && cue < sb) { e.as = sb; e.fb = sec / BEAT - T.flight; e.ab = sec / BEAT; e.lb = e.fb + 1; e.eb = e.lb + 3; }   // 現身就標記，抵達時刻不變
+  return e;
+}
+const arrive = (rows, holds = []) => rows.map(([sec, type, side, mark]) => arrivePlan(sec, type, side, mark, { hold: holds.find((h) => sec > h[0] && sec - 3.2 < h[1]) })).sort((a, b) => a.sb - b.sb);
+const W4 = 'swift', M4 = 'marshal', C5 = 'scribe', P5 = 'prism';
+// 分流：10、46、82 秒亮出兩面路牌 4 秒；20、56、92 秒起換佈景，每段 20 秒
+export const FORK = { at: [10, 46, 82], show: 4, start: [20, 56, 92], len: 20, pos: [1.65, 2.25, -11], rewardAt: 2, multFrom: 3, multTo: 19, mult: 1.5,
+  // 各分流的敵波（相對區間起點的抵達秒數）；第二次分流左右互換
+  garden: [[4, W4, L, 1], [12, W4, R, 1], [9, M4, R, 0]], express: [[3, M4, R, 1], [10, W4, L, 1], [11.5, W4, R, 1], [13, M4, L, 1]] };
+export const forkWave = (i, pick) => (pick === 'R' ? FORK.express : FORK.garden).map(([sec, type, side, mark]) => arrivePlan(FORK.start[i] + sec, type, i === 1 ? -side : side, mark)).sort((a, b) => a.sb - b.sb);
+const METRO = {
+  id: 4, key: 'metro', name: '雲端都會', title: '04 雲端都會 · 逆向放行', levelSec: 186, routeSec: 120, fightAt: 122, deadline: 182, retryAt: 116,
+  sky: 0x785394, fog: [0xad749b, 16, 66], backdrop: ['metro/stage/horizon', [0, -4, -74]], rain: false,
+  enemies: arrive([[3, W4, L, 1], [17, M4, R, 1], [43, W4, L, 1], [53, W4, R, 1], [79, W4, R, 1], [89, M4, L, 1]]),
+  props: [], teach: [],
+  drops: ids([{ at: 116, choice: ['twin', 'fork'], life: 4, heal: 1, refill: true }]),
+  loop: 'runway', end: 'station',
+  sceneName: { metro: '雲端都會', boss: '首領 · 千眼調度長', arrival: '中央核心入口' },
+  hints: [
+    { from: 0, to: 4, text: '「載客 27，核准 0。」搶回調度權，替乘客找一條回家的路' },
+    { from: 10, to: 14, text: '射左走花園，射右搶快線' },
+    { from: 46, to: 50, text: '補給還是加分？' },
+    { from: 82, to: 86, text: '最後一次分流：每條快線讓調度長開場少 1 格' },
+    { from: 116, to: 119.5, text: '補給到了　選一把' },
+  ],
+  bossLines: { 0: '千眼調度長展開羽屏', 1: '截斷亮側航線，等胸甲打開', 4: '第 27 位乘客已登車。目的地欄位遭刪除。' },
+  enemyFiles: ['metro/enemy/swift', 'metro/enemy/marshal'],
+  files: ['metro/boss/peacock', 'metro/prop/local', 'metro/prop/express', 'metro/fx/dart', 'metro/fx/plume', 'metro/fx/slipstream', 'metro/stage/horizon', 'scene/station', 'skyway/weapon/fork', 'skyway/weapon/fork-token'],
+  bossModel: 'metro/boss/peacock', bossName: '千眼調度長',
+  endLine: () => '「第 27 位乘客已登車。目的地欄位遭刪除。」',
+};
+// 回聲解碼：0 = △ delta（左）、1 = ◇ diamond（中）、2 = ★ star（右）
+export const ECHO = { at: [12, 48, 86], seq: [[0, 1], [2, 0, 1], [1, 2, 0, 2]], len: 8, cue: 0.5, open: 2, close: 7, stall: 1.5, errHint: 0.5, dup: 0.15,
+  kinds: ['delta', 'diamond', 'star'], sign: ['△', '◇', '★'], x: [-2.2, 0, 2.2], y: 2.35, z: -10, each: 9, solo: 500,
+  boss: [[0, 2, 1], [1, 0, 2], [2, 1, 0, 1], [0, 1, 2, 0]], bossX: 1.65, bossY: 2.75, bossAhead: 1.8, bossScale: 0.74 };
+const HOLDS5 = ECHO.at.map((t) => [t, t + ECHO.len]);
+const NEXUS = {
+  id: 5, key: 'nexus', name: '中央核心', title: '05 中央核心 · 把終點寫回去', levelSec: 206, routeSec: 128, fightAt: 130, deadline: 202, retryAt: 124,
+  sky: 0x0a0921, fog: [0x432233, 20, 84], backdrop: ['nexus/stage/eclipse', [0, 0, -70]], rain: false,
+  enemies: arrive([...[[3, L], [9, R], [23, L], [31, R], [39, L], [46, R], [64, L], [74, R], [83, L], [98, R], [105, L], [113, R], [122, L]].map(([t, sd]) => [t, C5, sd, 1]),
+    ...[[29, R], [58, L], [67, R], [80, L], [116, R]].map(([t, sd]) => [t, P5, sd, 1])], HOLDS5),
+  props: [], teach: [],
+  drops: ids([{ at: 21, weapon: 'fork' }, { at: 62, weapon: 'swarm' }, { at: 95, weapon: 'twin' }, { at: 124, choice: ['rail', 'twin'], life: 4, heal: 1, refill: true }]),
+  loop: 'axis', end: 'station',
+  sceneName: { nexus: '中央核心', boss: '最終首領 · 零時星盤', arrival: '終點站　家' },
+  hints: [
+    { from: 0, to: 4, text: '中控把 27 位乘客標成「無目的地」。每組訊號是九張車票' },
+    { from: 27.2, to: 30, text: '稜鏡會投下兩條光束，站到中間的空隙' },
+    { from: 124, to: 127.5, text: '補給到了　選一把' },
+  ],
+  bossLines: { 0: '零時星盤開始轉動', 1: '照順序射回聲，等星盤停轉', 4: '終點站　家' },
+  enemyFiles: ['nexus/enemy/scribe', 'nexus/enemy/prism'],
+  files: ['nexus/boss/orrery', 'nexus/prop/delta', 'nexus/prop/diamond', 'nexus/prop/star', 'nexus/fx/pulse', 'nexus/fx/sundown', 'nexus/fx/unlock', 'nexus/stage/eclipse', 'scene/station', 'skyway/weapon/fork', 'skyway/weapon/fork-token'],
+  bossModel: 'nexus/boss/orrery', bossName: '零時星盤',
+  endLine: () => '黑底漸亮成清晨的天空。發車表最後一欄寫著：終點站　家。',
+};
+// 兩隻首領共用的節奏（輪內秒數）：槍在 Fire 動畫第 1 秒出膛、飛 0.65 秒；胸甲 Open 0.45 秒後可打，最後 0.45 秒 Close
+export const DUEL = { fireAt: 1, fly: 0.65, lock: 0.45, open: 0.45, cap: [5, 8], scale: 1.17, root: [0, 4.18, -8.2], from: [0, 10, -42], muzzle: [2.053, -0.688, 0.799] };
+export const PEACOCK = { ...DUEL, hp: [12, 20], minHp: 6, round: 15, rounds: 4, lit: ['L', 'R', 'R', 'L'], cutUntil: 3, cutPos: [3.55, 3.45, -7.2], cutScale: 0.6,
+  arrive: { L: 4.2, R: 5.7, V: 7.7 }, volleyFrom: 2, openAt: 8, closeAt: 13, core: [0, -0.676, 1.248], coreR: 0.46 };
+export const ORRERY = { ...DUEL, hp: [14, 24], round: 18, rounds: 4, arrive: { L: 9.3, R: 10.8, V: 10.8 }, volleyFrom: 2, openAt: 11, closeAt: 16, core: [0, 0, 1.644], coreR: 0.8 };
+export const duelPart = (G, pos, local, sgn = 1) => [pos[0] + local[0] * G.scale * sgn, pos[1] + local[1] * G.scale, pos[2] + local[2] * G.scale];
+
 const SURGE = {
   id: 1, key: 'surge', name: '雨棚夜市', title: '01 誰把夜市裝上車了？', levelSec: 150, routeSec: 110, fightAt: 112, deadline: 146, retryAt: 106,
   enemies: SURGE_ENEMIES, props: SURGE_PROPS, drops: SURGE_DROPS, teach: SURGE_TEACH, segmentKind: seg1, sceneAt: scene1, sceneName: SCENE_NAME, hints: HINTS, bossName: '吞街者',
 };
-export const LEVELS = { 1: SURGE, 2: SKYWAY, 3: FOUNDRY };
-export const LEVEL_COUNT = 3;
+export const LEVELS = { 1: SURGE, 2: SKYWAY, 3: FOUNDRY, 4: METRO, 5: NEXUS };
+export const LEVEL_COUNT = 5;
 export const levelOf = (n) => LEVELS[n] || SURGE;
 
 // ---------- 首領的幾何（模型局部值，要加上根位置） ----------
@@ -150,35 +222,51 @@ const BENDS = {
   1: [[2, 'shrine', 'SRRS'], [6, 'arcade', 'SLLS'], [16, 'arcade', 'SLLS'], [20, 'shrine', 'SRRS'], [35, 'trawlers', 'RRS'], [38, 'cape', 'LLS']],
   2: [[1, 'cape', 'SLLS'], [5, 'trawlers', 'SRRS'], [12, 'trawlers', 'SRRS'], [16, 'cape', 'LLS'], [23, 'cape', 'SRRS'], [27, 'trawlers', 'SLLS'], [41, 'trawlers', 'LLS'], [44, 'cape', 'SRRS']],
   3: [[2, 'glass', 'SRRS'], [6, 'smelter', 'SLLS'], [12, 'smelter', 'SLLS'], [16, 'glass', 'SRRS'], [29, 'glass', 'SLLS'], [33, 'smelter', 'SRRS'], [46, 'smelter', 'SRRS'], [50, 'glass', 'SLLS']],
+  // 第四關：分流區間（第四欄 = 第幾次分流）只換區域，彎度與出口兩條線共用
+  4: [[0, 'rooftop', 'SSRRSSLLSS'], [10, 'orchard', 'SLLSSRRSSS', 0], [20, 'rooftop', 'SRSSSLSS'], [28, 'orchard', 'SRRSLLSSSS', 1], [38, 'rooftop', 'SLSSSRSS'], [46, 'orchard', 'SLLSRRSSSS', 2], [56, 'runway', 'SSSS']],
+  5: [[0, 'vault', 'SSLLSRRS'], [8, 'vault', 'SSSRRLLS'], [16, 'mirror', 'SLLSSRRS'], [24, 'mirror', 'SSSSRLLR'], [32, 'abyss', 'SRRSLLSS'], [40, 'abyss', 'LRSSSSSS'], [48, 'axis', 'SLLSRRSS'], [56, 'axis', 'SRLLRSSS']],
 };
 // 障礙：T = 玩家通過的關卡秒數（里程 6×T），全寬、不能繞、不能射掉。theme = 模型款式
 const HAZARDS = {
   1: [[5.5, 'jump', 'market'], [17.5, 'duck', 'market'], [61.5, 'jump', 'works'], [72, 'duck', 'coast'], [95, 'jump', 'works']],
   2: [[5.5, 'duck', 'coast'], [23, 'jump', 'coast'], [47.5, 'duck', 'coast'], [72, 'jump', 'coast'], [95, 'duck', 'coast']],
   3: [[6, 'jump', 'works'], [37, 'duck', 'works'], [49, 'jump', 'works'], [71.5, 'duck', 'works'], [108.5, 'jump', 'works']],
+  4: [[6, 'jump'], [27, 'duck'], [36, 'jump'], [63, 'jump'], [72, 'duck'], [99, 'duck'], [108, 'jump'], [114, 'duck']].map(([t, a]) => [t, a, 'metro']),
+  5: [[6, 'duck'], [25, 'jump'], [35, 'duck'], [43, 'jump'], [60, 'duck'], [70, 'jump'], [77, 'duck'], [101, 'jump'], [109, 'duck'], [119, 'jump']].map(([t, a]) => [t, a, 'nexus']),
 };
+// 障礙模型：第四、五關在各自的資料夾（{key}/hazard/{key}-{jump|duck}），前三關共用 bends/hazard/
+export const hazardAsset = (h) => (h.theme === 'metro' || h.theme === 'nexus' ? `${h.theme}/hazard/${h.theme}-${h.act}` : `bends/hazard/${h.theme}-${h.act}`);
+const AREA_ROOT = { rooftop: 'metro', orchard: 'metro', exchange: 'metro', runway: 'metro', vault: 'nexus', mirror: 'nexus', abyss: 'nexus', axis: 'nexus' };
+const BRANCH = { L: 'orchard', R: 'exchange' };                                  // 分流結果 → 區域；還沒決定先用花園
 const WORD = { S: 'straight', L: 'left', R: 'right' };
-export const AREA_NAME = { shrine: '廟口', arcade: '電玩街', trawlers: '漁船外堤', cape: '燈塔岬角', glass: '水下觀察廊', smelter: '澆鑄線' };
+export const AREA_NAME = { shrine: '廟口', arcade: '電玩街', trawlers: '漁船外堤', cape: '燈塔岬角', glass: '水下觀察廊', smelter: '澆鑄線',
+  rooftop: '天台霓虹街', orchard: '空中花園', exchange: '懸軌轉乘站', runway: '雲海起降台', vault: '記憶庫', mirror: '紅鏡門', abyss: '失重深井', axis: '零時軸' };
 // 動作的有效片段（從動畫起點算，秒）：跳在 0.31–0.84 離地夠高，蹲在 0.22–0.98 維持低姿。整段動畫 1.2 秒；可預先緩衝 0.12 秒
 export const ACTION = { jump: { from: 0.31, to: 0.84 }, duck: { from: 0.22, to: 0.98 }, len: 1.2, buffer: 0.12 };
 export const HAZARD = { see: 3, label: 2, flash: 0.58, hide: 0.08, ext: 1.5 };
-for (const n of [1, 2, 3]) {
+for (const n of [1, 2, 3, 4, 5]) {
   const L = LEVELS[n], over = new Map();
-  for (const [from, area, seq] of BENDS[n]) [...seq].forEach((c, i) => over.set(from + i, { area, turn: c, kind: `${area}-${WORD[c]}` }));
+  for (const [from, area, seq, branch] of BENDS[n]) [...seq].forEach((c, i) => over.set(from + i, { area, turn: c, branch }));
+  // picks = 這個房間三次分流的結果（['L','R',null]）；只有第四關用得到，其他關忽略。全域的 LEVELS 與路徑不因選擇而改
+  const areaOf = (o, picks) => (o.branch != null ? BRANCH[picks?.[o.branch]] || BRANCH.L : o.area);
+  if (L.loop) { L.segmentKind = (i, arriveSeg = Infinity) => (i >= arriveSeg ? L.end : `${L.loop}-straight`); L.sceneAt = (s) => (s >= L.routeSec ? 'boss' : L.key); }
   const kind0 = L.segmentKind, asset0 = L.segAsset, scene0 = L.sceneAt, names0 = L.sceneName;
   L.over = over;
   L.turnOf = (i) => over.get(i)?.turn || 'S';
-  L.segmentKind = (i, arriveSeg = Infinity) => (i < arriveSeg && over.has(i) ? over.get(i).kind : kind0(i, arriveSeg));  // 進站優先
-  L.segAsset = (kind) => (AREA_NAME[kind.split('-')[0]] && kind.includes('-') ? `bends/stage/${kind}` : asset0 ? asset0(kind) : null);
+  L.segmentKind = (i, arriveSeg = Infinity, picks) => (i < arriveSeg && over.has(i) ? `${areaOf(over.get(i), picks)}-${WORD[over.get(i).turn]}` : kind0(i, arriveSeg));  // 進站優先
+  L.segAsset = (kind) => { const [area, dir] = kind.split('-'); return dir && AREA_NAME[area] ? `${AREA_ROOT[area] || 'bends'}/stage/${kind}` : kind === 'station' ? 'scene/station' : asset0 ? asset0(kind) : null; };
   L.sceneName = { ...names0, ...AREA_NAME };
-  L.areaAt = (s) => over.get(Math.floor(s / 2))?.area || null;                   // 顯示名稱依覆寫後的段落
+  L.areaAt = (s, picks) => { const o = over.get(Math.floor(s / 2)); return o ? areaOf(o, picks) : null; };   // 顯示名稱依覆寫後的段落
   L.sceneAt0 = scene0;
   L.hazards = HAZARDS[n].map(([at, act, theme], i) => ({ id: i + 1, at, act, theme }));
   const near = (t, d) => L.hazards.some((h) => Math.abs(h.at - t) <= d);
   // 障礙預警期間的物件與補給：可射擊／拾取時間延長 1.5 秒
   L.props = L.props.map((p) => (near(p.at, 2) ? { ...p, ext: HAZARD.ext } : p));
   L.drops = L.drops.map((d) => (near(d.at, 2.5) ? { ...d, life: (d.life || 3) + HAZARD.ext } : d));
-  L.bendFiles = [...new Set([...over.values()].map((o) => `bends/stage/${o.kind}`)), ...new Set(L.hazards.map((h) => `bends/hazard/${h.theme}-${h.act}`))];
+  const kinds = new Set();
+  for (const o of over.values()) for (const a of o.branch != null ? Object.values(BRANCH) : [o.area]) kinds.add(`${a}-${WORD[o.turn]}`);   // 分流的兩種區域都先進快取
+  if (L.loop) kinds.add(`${L.loop}-straight`);
+  L.bendFiles = [...[...kinds].map((k) => L.segAsset(k)), ...new Set(L.hazards.map(hazardAsset))];
   if (n === 1) L.hints = [{ from: 0, to: 3.4, text: '新動作：手機短促往上＝跳　往下＝蹲（也可以按手機上的跳／蹲鍵）' }, ...L.hints.filter((h) => h.from >= 3.4 || h.to <= 0)];   // 開場示範兩種動作
   registerPath(n, L.turnOf);
 }
