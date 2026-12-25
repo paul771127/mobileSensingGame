@@ -127,7 +127,7 @@ export class Game {
       if (!serving && !towardMe) continue;
       if (this.time < this.botNextSwing) continue;
       // 發球：等 1 秒再揮；回球：球進擊球區且離理想擊球點夠近才揮
-      if (serving && this.phaseTimer > 2.0) continue;
+      if (serving && this.serveTotal - this.phaseTimer < 0.8) continue; // 電腦發球前稍等 0.8 秒
       if (!this.inHitZone(side)) continue;
       const p = this.players[side];
       const dy = (b.y - p.y) * -sign(side);
@@ -175,7 +175,9 @@ export class Game {
       inPlay: false,
       spin: 0, curve: 0, ax: 0,
     };
-    this.phaseTimer = 3.0;
+    // 電腦 1 秒後發球；真人等待揮拍，15 秒沒揮才自動發球（避免卡住）
+    this.phaseTimer = this.bot[side] ? 1.0 : 15.0;
+    this.serveTotal = this.phaseTimer;
     this.event('serve', side, `${p.name} 發球`);
   }
 

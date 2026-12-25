@@ -61,7 +61,7 @@ function renderState(s) {
   let text = '', sub = '';
   $('botBtn').style.display = (s.phase === 'lobby' && !s.players[other].connected) ? '' : 'none';
   if (s.phase === 'lobby') { text = '等待對手'; sub = s.players[other].connected ? '' : '請另一支手機加入 ' + other + ' 方'; }
-  else if (s.phase === 'serve') { text = s.server === mySide ? '你發球：揮拍！' : '對手發球'; sub = s.server === mySide ? '三秒內沒揮會自動發球' : ''; }
+  else if (s.phase === 'serve') { text = s.server === mySide ? '你發球' : '對手發球'; sub = s.server === mySide ? '按住畫面，再揮動手機發球' : ''; }
   else if (s.phase === 'rally') {
     const b = s.ball;
     const toMe = b && Math.sign(b.vy) === (mySide === 'A' ? -1 : 1);
@@ -152,6 +152,7 @@ async function enableMotion() {
 let orient = null;      // 最新姿態的矩陣
 let baseHeading = null; // 校正時的拍面方位（面向球網 / 電視）
 let baseHeadElev = 90, baseTilt = 0; // 校正時拍頭仰角與左右傾
+let baseLoft = 0;                     // 「拍面平放」基準：按下拍面歸零時的拍面仰角
 let faceDeg = 0, loftDeg = 0, headElevDeg = 90, tiltDeg = 0, pitchDelta = 0, tiltDelta = 0;
 let lastHeading = 0;
 const DEG = Math.PI / 180;
@@ -176,7 +177,7 @@ function onOrientation(e) {
   const heading = Math.atan2(m.m13, m.m23) / DEG;  // 順時針為正
   lastHeading = heading;
   if (baseHeading == null) baseHeading = heading;
-  loftDeg = Math.asin(Math.max(-1, Math.min(1, m.m33))) / DEG; // 正 = 拍面朝上
+  loftDeg = Math.asin(Math.max(-1, Math.min(1, m.m33))) / DEG - baseLoft; // 相對「拍面歸零」基準，正 = 拍面朝上
   // 拍面幾乎朝天/朝地時法線沒有水平方位可言，拍面角度視為 0
   faceDeg = Math.abs(m.m33) > 0.85 ? 0 : wrapDeg(heading - baseHeading);
   // 拍頭方向 = 手機長軸 (0,1,0) 在世界座標：(m12, m22, m32)
@@ -211,7 +212,12 @@ function sendPose(force = false) {
 
 function captureBase() {
   if (!orient) return;
-  baseHeading = lastHeading;
+  const m = orient;
+  if (Math.abs(m.m33) > 0.85) {
+    // 手機接近平放：螢幕法線沒有水平方位，改用拍頭（手機長軸）指向當作「面向球網」，換算成法線方位慣例（相差 180°）
+    const headH = Math.atan2(m.m12, m.m22) / DEG;
+    baseHeading = wrapDeg(headH + 180);
+  } else baseHeading = lastHeading;
   baseHeadElev = headElevDeg;
   // 重新以新基準算一次左右傾，當成基準傾角
   const h = baseHeading * DEG;
@@ -219,6 +225,15 @@ function captureBase() {
   const headRight = m.m12 * -Math.cos(h) + m.m22 * Math.sin(h);
   baseTilt = Math.atan2(headRight, Math.max(m.m32, 0.2)) / DEG;
   pitchDelta = 0; tiltDelta = 0;
+}
+
+// 拍面歸零：目前姿勢 = 球拍平放、未旋轉（拍面角度 0、仰角 0、拍頭傾斜 0）
+function calibrateFlat() {
+  if (orient) baseLoft = Math.asin(Math.max(-1, Math.min(1, orient.m33))) / DEG;
+  captureBase();
+  resetTranslation();
+  $('status').textContent = '已歸零：目前姿勢 = 拍面平放、未旋轉';
+  if (vibrate && navigator.vibrate) navigator.vibrate([20, 30, 20]);
 }
 
 function calibrate() {
@@ -484,6 +499,7 @@ addEventListener('keydown', (e) => {
   if (k) { e.preventDefault(); sendSwing({ strength: 0.6, dirX: 0, face: 0, loft: 0, plane: 0, spin: 0, curve: 0, ...k }); }
 });
 $('calib').onclick = calibrate;
+$('calibFlat').onclick = calibrateFlat;
 $('botBtn').onclick = () => ws.send({ type: 'bot', side: mySide === 'A' ? 'B' : 'A', on: true });
 
 $('mirror').onclick = () => { mirror = !mirror; $('mirror').textContent = `左右鏡像：${mirror ? '開' : '關'}`; };
@@ -494,7 +510,8 @@ $('trgain').onclick = () => { trGainIdx = (trGainIdx + 1) % TR_GAINS.length; $('
 
 function updateDebug() {
   $('debug').textContent = `acc ${debugAcc.toFixed(1)} m/s²  gyro ${gyroAvail ? 'yes' : 'no'}  sign ${accSignLocked ? (accSign > 0 ? '+' : '-') : '?'}  th ${SENS[sensIdx].th}  plane ${lastPlane.toFixed(2)}`;
-  $('face').textContent = orient ? `拍面 ${faceDeg >= 0 ? '+' : ''}${faceDeg.toFixed(0)}°  拍頭仰 ${pitchDelta >= 0 ? '+' : ''}${pitchDelta.toFixed(0)}°  傾 ${tiltDelta >= 0 ? '+' : ''}${tiltDelta.toFixed(0)}°` : '（此裝置沒有姿態感測）';
+  const sg = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(0)}°`;
+  $('face').textContent = orient ? `拍面 ${sg(faceDeg)}  仰角 ${sg(loftDeg)}  拍頭仰 ${sg(pitchDelta)}  傾 ${sg(tiltDelta)}` : '（此裝置沒有姿態感測）';
 }
 setInterval(updateDebug, 120);
 
