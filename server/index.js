@@ -106,10 +106,18 @@ class Room {
     this.controllers = { A: null, B: null };
     this.lastActivity = Date.now();
   }
-  broadcast(msg, { displaysOnly = false } = {}) {
+  // tick = 主迴圈的定時廣播。手槍遊戲的手機只需要自己的彈量、階段、劇情與改裝選擇：
+  // 給手機精簡版、每秒 10 次（事件觸發的廣播照樣立刻送），不再每秒 30 次灌整份場景（原本每支手機約 100 KB/s，Wi-Fi 一弱就塞車、斷線、瞄準卡頓）
+  broadcast(msg, { displaysOnly = false, tick = false } = {}) {
     const data = JSON.stringify(msg);
     for (const ws of this.displays) safeSend(ws, data);
-    if (!displaysOnly) for (const side of ['A', 'B']) if (this.controllers[side]) safeSend(this.controllers[side], data);
+    if (displaysOnly) return;
+    let forPhone = data;
+    if (msg.type === 'state' && msg.state?.game === 'gun') {
+      if (tick && (this.phoneTick = ((this.phoneTick || 0) + 1) % 3) !== 0) return;
+      forPhone = JSON.stringify({ type: 'state', state: slimGunState(msg.state) });
+    }
+    for (const side of ['A', 'B']) { const ws = this.controllers[side]; if (ws && !(tick && ws.bufferedAmount > 65536)) safeSend(ws, forPhone); }   // 手機那頭塞住了就跳過這一拍，不越積越多
   }
   isEmpty() {
     return this.displays.size === 0 && !this.controllers.A && !this.controllers.B;
@@ -135,6 +143,10 @@ function getOrCreateRoom(code, kind) {
   return room;
 }
 
+function slimGunState(s) {
+  const pl = (p) => ({ connected: p.connected, name: p.name, ammo: p.ammo, weapon: p.weapon, special: p.special, score: p.score, combo: p.combo, onBeat: p.onBeat, kb: p.kb });
+  return { game: s.game, phase: s.phase, mode: s.mode, mag: s.mag, wave: s.wave, score: s.score, result: s.result, level: s.level, story: s.story, players: { A: pl(s.players.A), B: pl(s.players.B) }, surge: s.surge ? { draft: s.surge.draft || null } : null };
+}
 function safeSend(ws, data) {
   if (ws && ws.readyState === 1) { try { ws.send(data); } catch { /* ignore */ } }
 }
@@ -427,11 +439,11 @@ setInterval(() => {
   if (dt > 0.1) dt = 0.1;
   sendAccum += dt;
   const doSend = sendAccum >= 1 / SEND_HZ;
-  if (doSend) sendAccum = 0;
+  if (doSend) sendAccum %= 1 / SEND_HZ;   // 留下餘數：以前歸零，實際只有每秒 20 次左右
   for (const [code, room] of rooms) {
     try {
       room.game.update(dt);
-      if (doSend) room.broadcast({ type: 'state', state: room.game.snapshot() });
+      if (doSend) room.broadcast({ type: 'state', state: room.game.snapshot() }, { tick: true });
     } catch (e) {
       console.error(`room ${code} update error, resetting match`, e);
       try { room.game.resetMatch(); } catch { rooms.delete(code); }
@@ -444,8 +456,10 @@ setInterval(() => {
 setInterval(() => {
   const now = Date.now();
   for (const ws of wss.clients) {
-    if (ws.isAlive === false) { ws.terminate(); continue; }
-    if (ws.meta?.role === 'controller' && now - ws.lastSeen > 10000) { ws.terminate(); continue; }
+    // 連續兩次（10 秒）沒回應才當成死連線：Wi-Fi 偶爾頓一下不要就把人踢掉重連
+    if (ws.isAlive === false && (ws.missed = (ws.missed || 0) + 1) >= 2) { ws.terminate(); continue; }
+    if (ws.isAlive !== false) ws.missed = 0;
+    if (ws.meta?.role === 'controller' && now - ws.lastSeen > 15000) { ws.terminate(); continue; }
     ws.isAlive = false;
     try { ws.ping(); } catch { /* ignore */ }
   }

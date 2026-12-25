@@ -192,18 +192,23 @@ export class GunGame {
     const mods = rail ? Object.keys(MODS).map((k, i) => ({ x: 560 + i * 240, y: this.phase === 'lobby' && this.use3d ? 775 : 745, r: 42, label: MODS[k].name, sub: MODS[k].sub, mod: k, locked: this.phase === 'over' && this.phaseTime < OVER_LOCK })) : [];
     if (this.phase === 'over') {
       const locked = this.phaseTime < OVER_LOCK;
+      // 每個結算畫面都有「回主選單」：換關卡、換模式，不必重整頁面
+      const menu = { x: this.mode === 'rail' ? 1250 : 1180, y: this.mode === 'rail' ? 560 : 620, r: 58, label: '回主選單', sub: '換關卡 / 模式', lobby: true, locked };
+      const over = () => {
       if (this.mode === 'rail') {
-        if (this.rail.L.express) return [{ x: FIELD.w / 2, y: 560, r: 75, label: '再跑一班', sub: '重新抽三區與首領', mode: 'express', locked }, ...mods];
-        const L = this.rail.L, level = L.id, cells = this.rail.opt.cells;       // 重試沿用這一局進場時的剩電，不被練習成績覆寫
-        if (this.result !== 'clear') return [ // 沒過關：整關重來，或直接再戰首領（成績算練習）
-          { x: 660, y: 560, r: 75, label: '射靶重試', sub: `從頭再跑${L.name}`, mode: 'rail', level, cells, locked },
-          { x: 940, y: 560, r: 75, label: `再戰${L.bossName}`, sub: `${L.retryAt} 秒開始 · 練習`, mode: 'railboss', level, locked }, ...mods];
-        const again = { x: level < LEVEL_COUNT ? 660 : FIELD.w / 2, y: 560, r: 75, label: '再搭一班', sub: `重跑${L.name}`, mode: 'rail', level, cells, locked };
-        if (level >= LEVEL_COUNT) return [again, ...mods];
-        const N = levelOf(level + 1), carry = this.campaign && this.campaign.level === level ? this.campaign.cells : undefined; // 只有正式通關的那一局會把剩電帶過去
-        return [again, { x: 940, y: 560, r: 75, label: '下一關', sub: `${N.name}${level === 2 && carry != null ? ` · 帶 ${carry} 格電` : ''}`, mode: 'rail', level: level + 1, cells: level === 2 ? carry : undefined, next: true, locked }, ...mods];
-      }
-      return [{ x: FIELD.w / 2, y: this.mode === 'rail' ? 560 : 620, r: this.mode === 'rail' ? 75 : 90, label: this.isLevel ? (this.result === 'clear' ? '再搭一班' : '射靶重試') : '再來一局', mode: this.mode, locked }, ...mods];
+          if (this.rail.L.express) return [{ x: FIELD.w / 2, y: 560, r: 75, label: '再跑一班', sub: '重新抽三區與首領', mode: 'express', locked }, ...mods];
+          const L = this.rail.L, level = L.id, cells = this.rail.opt.cells;       // 重試沿用這一局進場時的剩電，不被練習成績覆寫
+          if (this.result !== 'clear') return [ // 沒過關：整關重來，或直接再戰首領（成績算練習）
+            { x: 660, y: 560, r: 75, label: '射靶重試', sub: `從頭再跑${L.name}`, mode: 'rail', level, cells, locked },
+            { x: 940, y: 560, r: 75, label: `再戰${L.bossName}`, sub: `${L.retryAt} 秒開始 · 練習`, mode: 'railboss', level, locked }, ...mods];
+          const again = { x: level < LEVEL_COUNT ? 660 : FIELD.w / 2, y: 560, r: 75, label: '再搭一班', sub: `重跑${L.name}`, mode: 'rail', level, cells, locked };
+          if (level >= LEVEL_COUNT) return [again, ...mods];
+          const N = levelOf(level + 1), carry = this.campaign && this.campaign.level === level ? this.campaign.cells : undefined; // 只有正式通關的那一局會把剩電帶過去
+          return [again, { x: 940, y: 560, r: 75, label: '下一關', sub: `${N.name}${level === 2 && carry != null ? ` · 帶 ${carry} 格電` : ''}`, mode: 'rail', level: level + 1, cells: level === 2 ? carry : undefined, next: true, locked }, ...mods];
+        }
+        return [{ x: FIELD.w / 2, y: this.mode === 'rail' ? 560 : 620, r: this.mode === 'rail' ? 75 : 90, label: this.isLevel ? (this.result === 'clear' ? '再搭一班' : '射靶重試') : '再來一局', mode: this.mode, locked }, ...mods];
+          };
+      return [...over(), menu];
     }
     if (this.use3d) return [ // 3D：直接射靶選關
       // 一排七個：無限守線、五關、夜班快線（解鎖後才出現）。兩側的 QR 與說明面板在這一排上面
@@ -250,6 +255,25 @@ export class GunGame {
     if (this.story) return { ok: false };                     // 過場中：不收射擊
     // 末班車 3D：拾取、各武器的彈量與射速都在 gun-rail 處理（先看拾取，再扣彈或判空槍）
     if (this.mode === 'rail' && this.phase === 'playing') return railTrigger(this, side, p, lag);
+    // 大廳 / 結算畫面：準星在靶上就一定算數，不看彈量也不看換彈狀態
+    // （陣亡時常常剛好打空或正抬著槍，以前會卡在結算畫面按不動）。沒對到靶的空射照舊扣彈，可以練換彈
+    if (this.phase !== 'playing') {
+      if (p.cd > 0) return { ok: false };
+      const a = this.aimPx(side);
+      const btn = this.buttons.find((b) => !b.locked && Math.hypot(a.x - b.x, a.y - b.y) <= b.r + 10);
+      if (!btn && p.reloading) return { ok: false };
+      p.cd = FIRE_CD;
+      if (!btn) {
+        if (p.ammo <= 0) { this.emit({ k: 'empty', side, x: a.x, y: a.y }); return { ok: false, empty: true }; }
+        p.ammo--; this.emit({ k: 'shot', side, x: a.x, y: a.y });
+        return { ok: true, hit: false };
+      }
+      p.reloading = false; if (!btn.mod) p.ammo = MAG_SIZE;
+      this.emit({ k: 'shot', side, x: a.x, y: a.y });
+      if (btn.mod) { this.upgrade(side, btn.mod); return { ok: true, hit: true }; }   // 改造不耗子彈
+      if (btn.lobby) { this.resetMatch(); return { ok: true, hit: true }; }
+      this.start(btn.mode, { level: btn.level, cells: btn.cells, intro: this.phase === 'lobby' }); return { ok: true, hit: true };
+    }
     if (p.cd > 0 || p.reloading) return { ok: false };
     p.cd = FIRE_CD;
     const a = this.aimPx(side);
@@ -257,14 +281,6 @@ export class GunGame {
     p.ammo--;
     this.emit({ k: 'shot', side, x: a.x, y: a.y });
 
-    if (this.phase !== 'playing') {
-      for (const btn of this.buttons) {
-        if (btn.locked || Math.hypot(a.x - btn.x, a.y - btn.y) > btn.r + 10) continue;
-        if (btn.mod) { p.ammo = Math.min(MAG_SIZE, p.ammo + 1); this.upgrade(side, btn.mod); return { ok: true, hit: true }; } // 改造不耗子彈
-        this.start(btn.mode, { level: btn.level, cells: btn.cells, intro: this.phase === 'lobby' }); return { ok: true, hit: true };
-      }
-      return { ok: true, hit: false };
-    }
     const train = this.isTrain;
     if (train && this.lt < 0) return { ok: true, hit: false }; // 預備拍：可以試槍，不計分
     p.shots++;

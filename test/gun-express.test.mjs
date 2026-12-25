@@ -412,6 +412,25 @@ const pull = (g, x, y) => { g.players.A.cd = 0; return g.fire('A', ...toAim(x, y
   assert.deepEqual([t.result, t.rail.timeout], ['fail', true]); assert.ok(Math.abs(t.lt - t.rail.L.deadline) < 0.05, '首領照原本的時間限制');
   ok('陣亡 / 逾時後再跑一班');
 }
+// B8b. 結算畫面：陣亡時彈匣打空、或正抬著槍換彈，準星對到靶照樣能重試（以前會卡住）
+{
+  for (const prep of [(p) => { p.ammo = 0; }, (p) => { p.ammo = 0; p.reloading = true; }]) {
+    const g = storyGame(false, { story: false }); g.start('rail', { level: 1 });
+    play(g, { hazard: false, dodge: false, shoot: false }); assert.equal(g.result, 'fail'); tick(g, 2.2);
+    const p = g.players.A, b = g.buttons.find((x) => x.mode === 'rail'); prep(p); p.cd = 0;
+    assert.equal(g.fire('A', ...toAim(b.x, b.y)).hit, true); assert.deepEqual([g.phase, p.ammo, p.reloading], ['playing', 8, false]);
+  }
+  const l = storyGame(false, { story: false }), q = l.players.A; q.ammo = 0; assert.equal(l.fire('A', -0.95, -0.95).empty, true, '沒對到靶的空射照舊');
+  for (const mode of ['rail', 'endless', 'express']) {   // 回主選單：每種結算畫面都有，射了回大廳、可以再選關
+    const g = storyGame(false, { story: false }); g.unlocked = true; g.start(mode, { level: 2 });
+    play(g, { hazard: false, dodge: false, shoot: false }); assert.equal(g.phase, 'over'); tick(g, 2.2);
+    const m = g.buttons.find((x) => x.lobby); assert.ok(m, mode + ' 有回主選單');
+    for (const o of g.buttons) if (!o.lobby) assert.ok(Math.hypot(o.x - m.x, o.y - m.y) > o.r + m.r + 20, mode + ' 不和別的靶重疊 ' + JSON.stringify([o.label, o.x, o.y, o.r, m.x, m.y]));
+    g.players.A.ammo = 0; g.players.A.cd = 0; g.fire('A', ...toAim(m.x, m.y));
+    assert.equal(g.phase, 'lobby'); assert.ok(g.buttons.some((x) => x.level === 3)); assert.ok(!g.buttons.some((x) => x.lobby));
+  }
+  ok('結算 / 大廳：沒子彈或換彈中也能射靶');
+}
 // B9. 原本的模式都還在
 {
   for (const n of [1, 2, 3, 4, 5]) { const g = storyGame(false, { story: false }); g.start('rail', { level: n }); tick(g, 3); assert.deepEqual([g.phase, g.level, g.rail.ex, g.players.A.ex], ['playing', n, undefined, null]); }
