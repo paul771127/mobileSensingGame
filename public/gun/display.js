@@ -147,14 +147,14 @@ function drawLate(U, lt, playing, pulse) {
     U.picks.forEach((pk, i) => { ctx.fillStyle = pk === 'R' ? '#ffcf4a' : pk === 'L' ? '#ff9ad0' : 'rgba(255,255,255,.16)'; ctx.fillRect(x0 + 60 + i * 56, y0, 44, 22); if (pk) text(pk === 'R' ? '快' : '花', x0 + 82 + i * 56, y0 + 18, { size: 18, col: '#1a1230', stroke: false }); });
     const tail = U.mult ? ['快線　擊殺 ×1.5', '#ffcf4a'] : U.next >= 0 && !U.fork ? [`下一站　${AREA_NAME[U.picks[U.next] === 'R' ? 'exchange' : 'orchard']}`, '#ffe5ae'] : U.express ? [`終點燈 ${'●'.repeat(U.express)}`, '#ffcf4a'] : null;
     if (tail) text(tail[0], x0 + 240, y0 + 18, { size: 22, weight: 900, col: tail[1], align: 'left' });
-    if (U.fork && playing) { const left = Math.max(0, U.fork.until - lt); text(`選一條路　${left.toFixed(1)}`, W / 2, 286, { size: 34, weight: 900, col: left < 1 ? '#ff9aa5' : '#ffffff' }); }
+    if (U.fork && playing) { const left = Math.max(0, U.fork.until - lt); text(`選一條路　${left.toFixed(1)}`, W / 2, 452, { size: 34, weight: 900, col: left < 1 ? '#ff9aa5' : '#ffffff' }); }
   }
   if (U.saved != null) {                                                       // 05：乘客數與提示額度
     text(`乘客 ${U.saved}／27`, x0, y0 + 18, { size: 24, weight: 900, col: '#ffe5ae', align: 'left' });
     if (U.hints) text(`終戰提示 ${'◆'.repeat(U.hints)}`, x0 + 190, y0 + 18, { size: 20, col: '#7df6ff', align: 'left' });
     const E = U.echo;
     if (E && playing && U.deadAt == null) {
-      const u = lt - E.t0, n = E.seq.length, cw = 78, bx = W / 2 - (n * cw) / 2, by = E.boss ? 196 : 250;
+      const u = lt - E.t0, n = E.seq.length, cw = 78, bx = W / 2 - (n * cw) / 2, by = E.boss ? 430 : 176;
       const cap = E.done != null ? (E.copilot ? '協助復原' : '復原完成！') : u < ECHO.open ? '看順序' : '照順序射';
       text(cap, W / 2, by - 16, { size: 38, weight: 900, col: E.done != null ? '#7dff8a' : u < ECHO.open ? '#7df6ff' : '#ffe27a' });
       for (let k = 0; k < n; k++) {                                              // 步數格：答對的填滿；答案只在該顯示的時候顯示（形狀 + 順序，不只靠顏色）
@@ -173,8 +173,8 @@ function drawLate(U, lt, playing, pulse) {
     }
     if (U.deadAt != null && state.phase === 'playing') {                       // 結局四秒：9 → 18 → 27，然後「終點站　家」；最後一秒畫面漸亮
       const u = lt - U.deadAt, n = u < 1 ? 9 : u < 2 ? 18 : 27;
-      text(`${n}／27`, W / 2, 330, { size: 110, weight: 900, col: '#ffe5ae' });
-      if (u >= 2) text('終點站　家', W / 2, 450, { size: 76, weight: 900, col: '#ffffff' });
+      text(`${n}／27`, W / 2, 300, { size: 110, weight: 900, col: '#ffe5ae' });
+      if (u >= 2) text('終點站　家', W / 2, 420, { size: 76, weight: 900, col: '#ffffff' });
       if (u > 3) { ctx.fillStyle = `rgba(255,236,214,${Math.min(0.55, (u - 3) * 0.55)})`; ctx.fillRect(0, 0, W, H); }
     }
   }
@@ -207,7 +207,7 @@ function drawSurge(lt, wx, now) {
     const bar = (x, w, hp, max, label) => { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(x - 2, 150, w + 4, 16); ctx.fillStyle = '#ff5364'; ctx.fillRect(x, 152, w * Math.max(0, hp) / max, 12); text(label, x + w / 2, 186, { size: 18, col: 'rgba(255,255,255,.8)' }); };
     if (B.model) { // 第二、三關：血條與提示由快照給
       const n = B.bars.length; B.bars.forEach((b, i) => bar(n === 2 ? W / 2 - 250 + i * 280 : W / 2 - 220, n === 2 ? 220 : 440, b.hp, b.max, b.label));
-      if (B.note) text(B.note, W / 2, 172, { size: 30, weight: 900, col: '#fff27a' });
+      if (B.note && !(B.round && U.echo)) text(B.note, W / 2, B.round ? 414 : 172, { size: 30, weight: 900, col: '#fff27a' });   // 第四、五關的首領比較高：字放到牠下面
       for (const m of B.marks) if (m.crush) { const a = worldToScreen([-m.half - 0.5, 0.1, 0]), b = worldToScreen([m.half + 0.5, 0.1, 0]); text('◀', a.x - 20, a.y - 60, { size: 60, weight: 900, col: '#ff5364' }); text('▶', b.x + 20, b.y - 60, { size: 60, weight: 900, col: '#ff5364' }); }
     }
     else if (B.phase === 1) { bar(W / 2 - 250, 220, B.cannon.L.hp, B.cannon.L.max, '左砲'); bar(W / 2 + 30, 220, B.cannon.R.hp, B.cannon.R.max, '右砲'); }
@@ -243,7 +243,7 @@ function drawSurge(lt, wx, now) {
     for (const sd of SIDES) { const p = state.players[sd]; if (!p.connected) continue; const q = worldToScreen([wx[sd], PLAYER_Y + 2.75, 0]); const did = p.act && p.act.k === h.act && h.at - p.act.at <= (jump ? 0.84 : 0.98); text(did ? '✓' : label, q.x, q.y, { size: hot ? 50 : 38, weight: 900, col: did ? '#ffffff' : col }); }
   }
   drawLate(U, lt, playing, pulse);
-  if (bossLine && playing) { bossLine.t += 1 / 60; if (bossLine.t < 2.6) { ctx.globalAlpha = Math.min(1, (2.6 - bossLine.t) * 2); text(bossLine.text, W / 2, 226, { size: 46, weight: 900, col: '#ffe5ae' }); ctx.globalAlpha = 1; } }
+  if (bossLine && playing) { bossLine.t = (performance.now() - (bossLine.t0 ??= performance.now())) / 1000; if (bossLine.t < 2.6) { ctx.globalAlpha = Math.min(1, (2.6 - bossLine.t) * 2); text(bossLine.text, W / 2, LVL().id === 5 && state.surge?.deadAt != null ? 620 : LVL().id >= 4 ? 480 : 226, { size: LVL().id >= 4 ? 40 : 46, weight: 900, col: '#ffe5ae' }); ctx.globalAlpha = 1; } }
   // 左下 / 右下：特殊彈量與槓數；反擊倒數跟在角色旁邊
   for (const s of SIDES) {
     const p = state.players[s]; if (!p.connected) continue;
