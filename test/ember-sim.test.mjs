@@ -591,7 +591,7 @@ test('通關點數與商店規則：同一趟旅途只能領一次；買得起�
   assert.equal(meta.priceOf(pf, 'edge'), meta.SHOP.edge.cost[1], '第二級比較貴');
   assert.equal(pf.earned, 220, '花掉點數不影響累計');
   // 來路不明的資料
-  assert.deepEqual(meta.cleanPerks({ vigor: 99, edge: -3, lore: 'x', hack: 5, ward: 1.9, jobs: [3, 99, 'x'], diff: 99 }), { vigor: 3, edge: 0, lore: 0, rest: 0, ward: 1, jobs: [0, 1, 3], diff: meta.MAX_DIFF, kit: { own: {}, slot: {} } });
+  assert.deepEqual(meta.cleanPerks({ vigor: 99, edge: -3, lore: 'x', hack: 5, ward: 1.9, jobs: [3, 99, 'x'], diff: 99 }), { vigor: 3, edge: 0, lore: 0, rest: 0, ward: 1, jobs: [0, 1, 3], diff: meta.MAX_DIFF, kit: { own: {}, slot: {} }, story: { seen: [], endings: [], runs: 0, last: '' } });
   assert.deepEqual(meta.cleanPerks(null).jobs, meta.START_JOBS); assert.equal(meta.cleanPerks({ diff: -2 }).diff, 0);
   const fixed = meta.cleanProfile({ points: -50, perks: { vigor: 2 }, claimed: 'oops' });
   assert.equal(fixed.points, 0); assert.equal(fixed.perks.vigor, 2); assert.deepEqual(fixed.claimed, []);
@@ -833,7 +833,7 @@ test('職業解鎖與難度：用點數解鎖職業；通關後開放下一級�
   assert.equal(pf.diff, 1, '通關難度 0 開放難度 1');
   assert.deepEqual(meta.unlockJob(pf, 3), { ok: true, price: meta.JOB_COST[3] }); assert.deepEqual(pf.jobs, [0, 1, 3]); assert.equal(pf.points, 40);
   assert.equal(meta.unlockJob(pf, 3).why, '已經解鎖');
-  assert.deepEqual(meta.carry(pf), { vigor: 0, edge: 0, lore: 0, rest: 0, ward: 0, jobs: [0, 1, 3], diff: 1, kit: { own: {}, slot: {} } });
+  assert.deepEqual(meta.carry(pf), { vigor: 0, edge: 0, lore: 0, rest: 0, ward: 0, jobs: [0, 1, 3], diff: 1, kit: { own: {}, slot: {} }, story: { seen: [], endings: [], runs: 0, last: '' } });
   meta.claim(pf, { id: 'b', points: 100, difficulty: 0 }); assert.equal(pf.diff, 1, '重打低難度不會再往上開');
   meta.claim(pf, { id: 'c', points: 150, difficulty: 1 }); assert.equal(pf.diff, 2);
   meta.claim(pf, { id: 'd', points: 1, difficulty: meta.MAX_DIFF }); assert.equal(pf.diff, meta.MAX_DIFF, '最高到上限');

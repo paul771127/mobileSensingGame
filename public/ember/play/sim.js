@@ -6,6 +6,7 @@ import * as road from './journey.js'
 import {PROP,populate,collect,updateField,hitProp,fieldSnapshot} from './wild.js'
 import { learned, refined, nextPath, newBuild, attachChoices, applyChoice, techText } from './paths.js'
 import * as legacy from './legacy/rules.js'
+import * as story from './story/rules.js'
 import { cleanPerks, CLEAR_POINTS, FLAWLESS_BONUS, STAGE_POINTS, BOSS_POINTS, DEFEAT_POINTS, MAX_DIFF, diffScale } from './meta.js'
 
 const { PI, sin, cos, atan2, hypot, min, max, abs, floor, round } = Math
@@ -669,6 +670,7 @@ export class EmberSim {
     this.fought = false; this.tally = { seq: 0, total: 0 }; this.gain = 0; this.afterPick = 'advance'
     this.difficulty = 0; this.nextDifficulty = 0
     legacy.bind({ JOB, resolve, MAIN, PLAYER_R }); legacy.clear(this)
+    story.reset(this) // 主線劇情：opts.story 為真才會播（正式遊戲與伺服器開啟，測試預設關閉）
   }
   get realm() { return REALMS[this.realmIndex] }
   get tier() { return this.realmIndex } // 境數越後，敵人越強
@@ -728,7 +730,7 @@ export class EmberSim {
   get partyFactor() { return (10+3*max(0,this.players.size-1))/10 }
   enemyHealth(def) {
     if(def.prop||def.shade)return def.hp
-    return round(def.hp*this.partyFactor*(1+.45*this.tier)*diffScale(this.difficulty).hp)
+    return round(def.hp*this.partyFactor*(1+.45*this.tier)*diffScale(this.difficulty).hp*story.bossHealth(this,def))
   }
   resizeEnemies(){
     for(const e of this.enemies){
@@ -799,6 +801,7 @@ export class EmberSim {
     // 旅途 ID：通關點數以它為憑，同一趟只能領一次
     this.journeyId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + this.journey
     this.defeats = 0; this.award = null; this.tally = { seq: 0, total: 0 }; this.gain = 0
+    story.reset(this)
     for (const p of this.players.values()) if (p.nextPerks) { p.perks = p.nextPerks; p.nextPerks = null }
     // 難度不超過在場旅人中開放得最高的那一位（選難度的人可能已經離開）
     this.difficulty = min(this.nextDifficulty, max(0, ...[...this.players.values()].map((p) => p.perks.diff)))
@@ -852,6 +855,7 @@ export class EmberSim {
       this.place(p)
     }
     this.emit({ k: 'stage', stage: this.stage, realm: this.realmIndex, name: st.name, elite: !!st.elite, boss: !!st.boss })
+    story.cut(this, story.entering(this), () => { this.phase = 'intro'; this.pt = 0 }) // 進場劇情播完才開打
   }
   spawnWave(w,reinforcement=false) {
     this.wave = w
@@ -902,7 +906,7 @@ export class EmberSim {
   // Requests describe the state the caller saw. Two simultaneous presses cannot undo each other.
   setPaused(value, version) {
     if (typeof value !== 'boolean' || value === this.paused || version !== this.pauseVersion) return
-    if (!['intro','fight','clear','levelup'].includes(this.phase)) return
+    if (!['intro','fight','clear','levelup','story'].includes(this.phase)) return
     this.paused = value
     this.pauseVersion++
     for (const p of this.players.values()) {
@@ -923,6 +927,7 @@ export class EmberSim {
     const dt = TICK
     this.time += dt; this.pt += dt
     if (this.phase === 'lobby' || this.phase === 'defeat') return
+    if (this.phase === 'story') return story.update(this, dt) // 劇情演出中：戰場凍結
     useWorld(this.realmIndex, this.stage)
     if (this.phase === 'levelup') return this.updatePicks()
     for (const p of this.players.values()) this.updatePlayer(p, dt)
@@ -967,7 +972,7 @@ export class EmberSim {
           this.devices=[]; this.enemies=[]
           const realmDone = this.stage + 1 >= this.realm.stages.length // 擊敗這一境的首領
           const last = realmDone && this.realmIndex + 1 >= REALMS.length
-          this.phase = last ? 'victory' : 'clear'; this.pt = 0
+          this.phase = 'clear'; this.pt = 0
           for (const p of this.players.values()) { // 過關：倒地者起身
             this.stopRescue(p)
             p.revive = 0
@@ -976,12 +981,18 @@ export class EmberSim {
           // 通關點數：最後一位首領倒下才發；全程沒有全員倒下過再加一筆。每位旅人各自領進自己的存檔
           if (last) this.award = { id: this.journeyId, points: round((CLEAR_POINTS + (this.defeats ? 0 : FLAWLESS_BONUS)) * diffScale(this.difficulty).points), flawless: !this.defeats, difficulty: this.difficulty }
           this.settle(realmDone ? BOSS_POINTS : STAGE_POINTS) // 逐關獎勵；最後一位首領另外還有上面的通關獎勵
-          this.emit({ k: last ? 'victory' : 'clear', stage: this.stage, realmDone, realm: this.realm.name, points: this.gain })
+          // 獎勵到這裡已經結算完（只此一次）。接著是劇情：菁英的殘響、首領的終幕、火種取捨與結局，播完才進入過關或通關階段
+          const points = this.gain, stageNow = this.stage, realmName = this.realm.name
+          story.cleared(this, st, realmDone, last, () => {
+            this.phase = last ? 'victory' : 'clear'; this.pt = 0
+            this.emit({ k: last ? 'victory' : 'clear', stage: stageNow, realmDone, realm: realmName, points })
+          })
         }
       }
     } else this.gap = 0
   }
 
+  skipStory(id) { return story.skip(this, id) }
   // 小關結束後：有人還有升級沒選就先選強化，否則直接前進
   afterClear() { if (!road.award(this) && !this.startPicks('advance')) this.advance() }
   // 進入強化選擇。next 記下選完之後要做什麼：'advance' 前進到下一關，'retry' 回原關重打。
@@ -1027,6 +1038,7 @@ export class EmberSim {
     if (this.phase !== 'levelup' || !p || !p.pick) return false
     const o = p.pick.opts[Number.isInteger(idx) ? idx : p.pick.cur]
     if (!o) return false
+    if (p.pick.kind === 'flame') { p.seenA = p.input.a; return story.vote(this, p, o) }
     if(p.pick.kind==='road'){
       p.seenA=p.input.a
       return road.decide(this,p,o)
@@ -1053,7 +1065,8 @@ export class EmberSim {
     }
     if (![...this.players.values()].some((p) => p.pick)) {
       for (const p of this.players.values()) { p.seenA = p.input.a; p.seenD = p.input.d }
-      if (this.afterPick === 'retry') this.restage()
+      if (this.afterPick === 'flame') story.resolve(this)
+      else if (this.afterPick === 'retry') this.restage()
       else if(this.afterPick==='advance')this.advance()
       else road.finish(this)
     }
@@ -1626,6 +1639,7 @@ export class EmberSim {
     if (p && p.race === 5 && p.calm >= 5 && p.tideCd <= 0 && p.state !== 'down') this.tide(p)
     if (p && p.race === 7 && !p.bloomUsed) this.bloom(p, e)
     e.hp -= dmg; e.flash = 0.25
+    story.half(this, e)
     // 菁英半血破甲一次。只撤掉自己的預兆，已射出的箭與其他敵人的攻擊仍有效。
     if (e.def.elite && !e.def.shade && !e.broken && e.hp > 0 && e.hp <= e.maxHp / 2) {
       e.broken = true
@@ -2546,6 +2560,7 @@ export class EmberSim {
       timeSlow:this.time<this.slowUntil,route:this.route,objective:road.objective(this),target:this.mission?.target,
       paused: this.paused, pauseVersion: this.pauseVersion,
       phase: this.phase, time: r3(this.time), pt: r3(this.pt), journey: this.journey, journeyId: this.journeyId, difficulty: this.difficulty, nextDifficulty: this.nextDifficulty, award: this.phase === 'victory' ? this.award : null,
+      story: story.snap(this), flames: this.flames, ending: this.ending,
       tally: this.tally, gain: this.gain, pickFor: this.phase === 'levelup' ? this.afterPick : '',
       realm: this.realm.name, realmIndex: this.realmIndex, realms: REALMS.length, pickLeft: this.opts.manualPicks ? null : this.phase === 'levelup' ? r3(max(0, PICK_TIME - this.pt)) : 0,
       stage: this.stage, stages: this.realm.stages.length, stageName: st.name, hint: st.hint, elite: !!st.elite, boss: !!st.boss,

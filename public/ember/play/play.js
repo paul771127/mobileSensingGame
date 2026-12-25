@@ -1,6 +1,8 @@
 import {legacyArt} from './legacy/bridge.js'
 import {SKILLS, MOVES} from './legacy/skills.js'
 import {altarUi, skillIcon} from './altar-ui.js'
+import {theater, shotOf} from './story/theater.js'
+import * as tale from './story/rules.js'
 import {ultimateArt,castPose} from './ultimate-art.js'
 import {crest,paintRing} from './ultimate-ui.js'
 import {rankArt} from './rank-art.js'
@@ -304,7 +306,7 @@ function localInputs(seats, pads) {
 
 // ---------- 模式：本機模擬或連線 ----------
 let sim = null, ws = null, state = null, stateAt = 0, myId = null, lastSent = '', sentAt = 0
-const playing = () => !!state && ['intro', 'fight', 'clear', 'levelup'].includes(state.phase)
+const playing = () => !!state && ['intro', 'fight', 'clear', 'levelup', 'story'].includes(state.phase)
 const show = (id, on) => $(id).classList.toggle('on', on)
 function requestPause(paused, version) {
   if (!playing()) return
@@ -344,7 +346,7 @@ function pauseUI() {
 }
 function startLocal(kind) {
   mode = kind
-  sim = new EmberSim({ manualPicks: true })
+  sim = new EmberSim({ manualPicks: true, story: true })
   // 同機合作的每個座位都用這台裝置的存檔物品
   sim.addPlayer('k0', $('name').value || '旅人一', null, carry(profile))
   if (kind === 'duo') for(let i=1;i<max(2,phone.count());i++)sim.addPlayer('k'+i,'旅人'+'一二三四'[i],null,carry(profile))
@@ -381,6 +383,7 @@ function connect(room) {
   ws.onclose = () => { if (mode === 'net') leaveToMenu('連線中斷') }
 }
 function leaveToMenu(text = '') {
+  cinema.close(); soloBeat = null; $('storyBrief').hidden = true
   legacy.clear()
   ultArt.clear()
   soundtrack(null)
@@ -461,7 +464,10 @@ $('shopItems').addEventListener('click', (e) => {
 $('openShop').onclick = $('endShop').onclick = () => { drawShop(); show('shop', true) }
 // 燼之祭壇：抽選、升級與配裝；變動後存檔並同步到模擬或伺服器（下一趟旅途生效）
 const altar = altarUi(() => profile, () => { saveProfile(); syncPerks(); drawPoints() })
-$('openAltar').onclick = $('endAltar').onclick = () => { altar.draw(); show('altar', true) }
+$('openAltar').onclick = $('endAltar').onclick = () => {
+  altar.draw(); show('altar', true)
+  if (!profile.story.seen.includes('altar')) soloBeat = { id: 'altar', t: 0 } // 第一次造訪祭壇：燈璃的引導（只在這台機器播，不影響旅途）
+}
 $('altarBack').onclick = () => { show('altar', false); drawDefeatCard() }
 $('shopBack').onclick = () => { show('shop', false); drawDefeatCard() } // 重畫餘額與下一個目標；重畫不會再領點數
 drawPoints(); drawDiff()
@@ -488,7 +494,8 @@ $('fresh').onclick = () => command('start')
 // ---------- 介面 ----------
 let hudKey = '', bannerUntil = 0, phaseSeen = '', pickKey = '', diffSeen = -1
 const UP_ORDER = Object.keys(UPGRADES)
-function banner(html, sec) { $('banner').innerHTML = html; $('banner').classList.add('on'); bannerUntil = performance.now() + sec * 1000 }
+let heldBanner = null // 過場中來的橫幅（關卡名、抽到的種族職業）留到過場結束再顯示
+function banner(html, sec) { if (state?.phase === 'story') { heldBanner = [html, sec]; return } $('banner').innerHTML = html; $('banner').classList.add('on'); bannerUntil = performance.now() + sec * 1000 }
 function rollCards() {
   return '<div class="rolls">' + state.players.map((p) => `<div style="--c:${css(SLOT_COLORS[p.slot % 4])}"><b>${RACES[p.race]}・${JOBS[p.job]}</b><span>${esc(p.name)}</span></div>`).join('') + '</div>'
 }
@@ -586,6 +593,8 @@ function onState() {
       shock(e.x,e.z,1.35,0xffdb74)
       floatText(e.x,2.8,e.z,'破甲！傷害 +50%','#ffeb9e',1.15)
     }
+    else if (e.k === 'story') { seeStory(e.id); if (e.brief) brief(e.id) }
+    else if (e.k === 'flame') banner(`<h2><small>${esc(state.realm)}的火種</small>${esc(e.name)}</h2><p>${esc(tale.FLAMES[e.key].desc)}</p>`, 3)
     else if (e.k === 'phase') banner(`<h2><small>${ENEMY[e.type].name}</small>${P2_NAME[e.type] || '第二階段'}</h2><p>${P2_HINT[e.type] || ''}</p>`, 2.6)
     else if (e.k === 'stage') {
       const head = stageLabel(e, state.stages)
@@ -596,6 +605,7 @@ function onState() {
   }
   if (state.phase !== phaseSeen) {
     phaseSeen = state.phase
+    if (heldBanner && state.phase !== 'story') { const b = heldBanner; heldBanner = null; if (['intro', 'fight', 'clear'].includes(state.phase)) banner(...b) }
     show('levelup', state.phase === 'levelup'); pickKey = ''
     $('pickTitle').textContent = state.pickFor === 'retry' ? '重試前選擇強化' : '選擇強化'
     if (state.phase !== 'defeat' && state.phase !== 'victory') { show('shop', false); show('altar', false) } // 隊友按了重試或開新旅途：收起商店
@@ -605,7 +615,8 @@ function onState() {
     show('end', over)
     if (over) {
       const win = state.phase === 'victory'
-      $('endTitle').textContent = win ? '八境通關' : '餘燼未熄'
+      $('endTitle').textContent = win ? (state.ending ? `結局・${tale.ENDING_NAME[state.ending]}` : '八境通關') : '餘燼未熄'
+      if (tale.finish(profile.story, state.journeyId, win ? state.ending : null)) { saveProfile(); syncPerks() } // 劇情紀錄：走過幾趟、達成哪些結局（同一趟只記一次）
       $('endText').textContent = win ? '從落楓劍聖到噬日魔君，八位首領相繼倒下，八境的餘燼歸於平靜。' : `${state.realm}「${state.stageName}」　${state.hint}`
       $('again').textContent = win ? '再走一趟（重新抽選）' : '開新旅途（重新抽選）'
       $('fresh').style.display = 'none'
@@ -637,7 +648,7 @@ function pickCard(p,o,i) {
   }
   const choice=o.choice
   const title=choice ? `${{refine:'進化',path:'流派',mastery:'專精',gift:'奇遇'}[choice.kind]}　${choice.name}` : o.name
-  const mark=choice ? {refine:'star',path:'sun',mastery:'tech',gift:'star'}[choice.kind] : o.key
+  const mark=choice ? {refine:'star',path:'sun',mastery:'tech',gift:'star'}[choice.kind] : ({purify:'hp',absorb:'atk',leave:'ward'}[p.pick.kind==='flame'&&o.key] || o.key)
   const dots='●'.repeat(o.n)+'○'.repeat(o.max-o.n)
   const bonus=choice ? `<small>${emblem(o.key)} 同時獲得 ${esc(o.name)}　${esc(o.desc)}</small>` : ''
   const future=choice?.next ? `<span class="future">精修後　${esc(choice.next)}</span>` : ''
@@ -646,6 +657,7 @@ function pickCard(p,o,i) {
     <i>${choice ? '強化' : ''} ${dots}</i></button>`
 }
 function pathLine(p) {
+  if (p.pick.kind === 'flame') return `<div class="pathLine"><strong>${esc(p.pick.story)}</strong><span>這趟旅途　淨化 ${state.flames.purify}　吸收 ${state.flames.absorb}　留下 ${state.flames.leave}</span></div>`
   if(p.pick.kind==='road'){
     const bag=p.bag
     return `<div class="pathLine"><strong>旅金 ${bag.gold}　體力 ${p.hp}/${p.maxHp}　裝備 ${bag.items.length}/3</strong>
@@ -1014,6 +1026,45 @@ function drawOverlay(dt) {
 
 let last = performance.now()
 // 每一格包在 try 裡：某一格出錯不能讓整個迴圈停掉（停掉後畫面凍結、按鈕看起來沒反應），錯誤顯示在畫面上方便回報
+// ---------- 主線劇情 ----------
+// 模擬（或伺服器）決定播哪一段、播到哪；這裡照快照畫，並把看過的分鏡記進存檔
+const cinema = theater($('story'))
+let soloBeat = null, briefUntil = 0
+function seeStory(id) { if (tale.mark(profile.story, id)) { saveProfile(); syncPerks() } }
+function brief(id) {
+  const s = shotOf(id)
+  if (!s) return
+  $('storyBrief').firstElementChild.textContent = s.who; $('storyBrief').lastElementChild.textContent = s.line
+  $('storyBrief').hidden = false; briefUntil = performance.now() + 4500
+}
+const skipStory = () => {
+  if (soloBeat) { if (soloBeat.t >= tale.SKIP_AFTER) soloBeat.t = tale.BEAT; return }
+  if (state?.phase !== 'story') return
+  if (mode === 'net') { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'ember_cmd', cmd: 'skip' })) }
+  else if (sim) for (const id of sim.players.keys()) sim.skipStory(id) // 同機共用一個畫面：按一下就全員略過
+}
+$('storySkip').onclick = skipStory
+addEventListener('keydown', (e) => { if (!e.repeat && ['Enter', 'Escape'].includes(e.code) && (soloBeat || state?.phase === 'story') && !state?.paused) skipStory() })
+function playStory(dt, now) {
+  if (!$('storyBrief').hidden && now > briefUntil) $('storyBrief').hidden = true
+  const s = state?.phase === 'story' ? state.story : null
+  if (s) {
+    soloBeat = null
+    if (!cinema.open(s.id)) return false
+    seeStory(s.id)
+    const age = s.t + (mode === 'net' ? min(0.5, (now - stateAt) / 1000) : 0), n = state.players.length
+    cinema.frame(renderer, age, dt, s.dur, n > 1 ? `略過 ${s.skip.length}／${n}（全員同意才跳過）` : '攻擊鍵、Enter 或按鈕可略過')
+    return true
+  }
+  if (soloBeat && !state) { // 主選單上的單機分鏡（初訪祭壇）
+    if (!cinema.open(soloBeat.id)) { soloBeat = null; return false }
+    soloBeat.t += dt
+    if (soloBeat.t < tale.BEAT) { cinema.frame(renderer, soloBeat.t, dt, tale.BEAT, 'Enter 或按鈕可略過'); return true }
+    seeStory(soloBeat.id); soloBeat = null
+  }
+  cinema.close()
+  return false
+}
 function frame(now) {
   try { step(now) } catch (e) { window.emberReport?.(e) }
   requestAnimationFrame(frame)
@@ -1036,6 +1087,7 @@ function step(now) {
   }
   phone.sync(state,mode,myId)
   if (state?.paused) return
+  if (playStory(dt, now)) return // 過場中：畫劇情，不畫戰場
   if (state && state.phase !== 'lobby') drawWorld(dt, t)
   drawFx(dt, t)
   // 沿用畫廊的鏡頭參數：仰角 0.693、方位角 -0.15

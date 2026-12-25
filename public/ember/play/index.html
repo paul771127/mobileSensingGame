@@ -33,6 +33,9 @@ a{color:#ffe28a}
 .bar i{position:absolute;left:0;top:0;height:100%;background:#7fe07a;transition:width .12s}.bar i.sh{background:#7ce6ff;opacity:.85}
 .bar.low i:first-child{background:#ff6b55}
 .cd{height:.28em;border-radius:1em;background:#0b1a1e;overflow:hidden}.cd i{display:block;height:100%;background:#ffe28a}.cd.ult{margin-top:.18em}.cd.ult i{background:#b48cff}    .cd.lg{margin-top:.18em}.cd.lg i{background:#6fe0c0}.lgIcon{width:1.35em;height:1.35em;vertical-align:-.3em;margin-right:.3em}
+#story{position:absolute;left:0;right:0;bottom:0;z-index:6;padding:9vh 4vw 3vh;text-align:center;background:linear-gradient(transparent,#080818e8 45%);font-family:'Noto Serif TC',serif}#story .title{display:block;letter-spacing:.5em;color:#ffcd75aa;font-size:.8em}#story .who{display:block;letter-spacing:.13em;color:#ffcd75;margin-top:.3em}#story .line{margin:.4em auto .7em;font-size:clamp(16px,2vw,24px);line-height:1.6;max-width:min(36em,92vw);letter-spacing:.05em}#story .bar{height:2px;width:min(30em,70vw);margin:0 auto .7em;background:#fff2}#story .bar i{display:block;height:100%;width:0;background:#ffcd75}#story .note{font-size:.8em}
+body.cut .hud,body.cut .panel,body.cut #touch,body.cut #overlay,body.cut #pause{visibility:hidden}
+#storyBrief{position:absolute;left:50%;bottom:21vh;transform:translateX(-50%);z-index:5;padding:.5em 1.2em;border-radius:.6em;background:#120a1ccc;border:1px solid #ffcd7566;max-width:88vw;text-align:center;pointer-events:none;font-family:'Noto Serif TC',serif}#storyBrief b{color:#ffcd75;margin-right:.8em}
 #altar{justify-content:flex-start;background:#0d1c21f5;gap:.8em}#altar h2{font-size:clamp(30px,4vw,60px)}
 #altarJobs{display:flex;flex-wrap:wrap;gap:.4em;justify-content:center;max-width:min(94vw,1000px)}#altarJobs small{display:block;font-size:.7em;opacity:.75}
 #altarGot{display:flex;flex-wrap:wrap;gap:.5em;justify-content:center;min-height:1.6em;max-width:min(94vw,1000px)}#altarGot span{padding:.2em .6em;border-radius:.5em;background:#0008;border:1px solid var(--t,#888)}#altarGot small{margin-left:.5em;opacity:.8}
@@ -109,6 +112,8 @@ addEventListener('unhandledrejection', (e) => window.emberReport(e.reason))
 <div class="hud" id="banner"></div>
 <div class="hud" id="cards"></div>
 <div class="hud" id="help"></div>
+<div id="storyBrief" hidden><b></b><span></span></div>
+<div id="story" hidden><small class="title"></small><b class="who"></b><p class="line"></p><div class="bar"><i></i></div><div class="row"><button id="storySkip">略過 ▸</button><span class="note"></span></div></div>
 <div id="touch"><div id="stick"><i></i></div><button id="tSkill">傳</button><button id="tUlt">詠</button><button id="tDodge">閃</button><button id="tAtk">攻</button></div>
 
 <div class="panel on" id="menu">

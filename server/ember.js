@@ -41,7 +41,7 @@ export function createEmberHub({ newCode, send, info }) {
       if (code && !room) { send(ws, JSON.stringify({ type: 'ember_error', code: 'no_room', text: '找不到這個房號' })); return true; }
       if (!room) {
         const c = newCode((x) => rooms.has(x));
-        room = { code: c, sim: new EmberSim(), clients: new Set(), seats: new Map(), last: Date.now() };
+        room = { code: c, sim: new EmberSim({ story: true }), clients: new Set(), seats: new Map(), last: Date.now() };
         rooms.set(c, room);
       }
       if (room.sim.players.size >= MAX_PLAYERS) { send(ws, JSON.stringify({ type: 'ember_error', code: 'full', text: `房間已滿（最多 ${MAX_PLAYERS} 人）` })); return true; }
@@ -65,6 +65,7 @@ export function createEmberHub({ newCode, send, info }) {
       const sim = room.sim;
       if (msg.cmd === 'start' && (sim.phase === 'lobby' || sim.phase === 'victory' || sim.phase === 'defeat')) { room.seats.clear(); sim.startJourney(); }
       else if (msg.cmd === 'pause') sim.setPaused(msg.paused, msg.version);
+      else if (msg.cmd === 'skip') sim.skipStory(m.id); // 略過劇情：在場每個人都按了才跳過
       else if (msg.cmd === 'diff') sim.setDifficulty(m.id, msg.level); // 下一趟旅途的難度，上限是提出者已開放的級數
       else if (msg.cmd === "pick" && (msg.pickId==null || sim.pickId(sim.players.get(m.id))===msg.pickId)) sim.choose(m.id, Number(msg.idx)); // 只能替自己選強化
     } else if (msg.type === 'ember_perks') room.sim.setPerks(m.id, msg.perks); // 在商店買了東西；數值由模擬端夾在合法範圍，旅途中下一趟才生效
@@ -88,7 +89,7 @@ export function createEmberHub({ newCode, send, info }) {
         if (doSend) broadcast(room, { type: 'ember_state', state: room.sim.snapshot() });
       } catch (e) {
         console.error(`ember room ${code} error`, e);
-        room.sim = new EmberSim();
+        room.sim = new EmberSim({ story: true });
         for (const ws of room.clients) room.sim.addPlayer(ws.ember.id, ws.ember.name);
       }
     }

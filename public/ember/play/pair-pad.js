@@ -166,7 +166,7 @@ export function pairPad(press, choose, retry, pause) {
         s.tick = tick
         s.signature = key
         const view = (s.view = { type: 'pad_view', token: ++s.serial, id, phase, seat: index + 1 })
-        view.canPause = ['intro','fight','clear','levelup'].includes(phase)
+        view.canPause = ['intro','fight','clear','levelup','story'].includes(phase)
         view.paused = view.canPause && state.paused
         view.version = state?.pauseVersion
         if (battle) Object.assign(view,gauge)

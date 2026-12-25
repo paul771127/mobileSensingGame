@@ -7,6 +7,10 @@ const PORT = 18000 + Math.floor(Math.random() * 2000);
 const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((res, rej) => { server.stdout.on('data', (d) => { if (String(d).includes('燼之旅')) res(); }); server.on('exit', () => rej(new Error('伺服器沒有啟動'))); setTimeout(() => rej(new Error('伺服器啟動逾時')), 8000); });
 
+// 劇情過場：所有人都按略過，直到離開劇情
+async function skipStory(...cs) {
+  for (let i = 0; i < 400 && cs[0].state && cs[0].state.phase === 'story'; i++) { for (const c of cs) if (c.ws.readyState === 1) c.send({ type: 'ember_cmd', cmd: 'skip' }); await new Promise((r) => setTimeout(r, 50)); }
+}
 function client() {
   const ws = new WebSocket(`ws://localhost:${PORT}`);
   const c = { ws, msgs: [], state: null, events: [] };
@@ -62,6 +66,17 @@ try {
   console.log('✓ 建房、以房號加入、名單同步');
 
   b.send({ type: 'ember_cmd', cmd: 'start' });
+  // 主線劇情：伺服器播開場，兩人看到同一段與同一個進度；一人按略過不夠，兩人都按才換段
+  await a.wait(() => a.state.phase === 'story' && a.state.story.id === 'wake', '開場劇情');
+  await b.wait(() => b.state && b.state.phase === 'story' && b.state.story.id === 'wake' && b.state.story.t > 0.7, '乙也看到同一段');
+  assert.ok(a.events.some((e) => e.k === 'story' && e.id === 'wake'), '劇情事件只送 id');
+  a.send({ type: 'ember_cmd', cmd: 'skip' });
+  await b.wait(() => b.state.story && b.state.story.skip.length === 1, '甲同意略過');
+  await new Promise((r) => setTimeout(r, 300)); assert.equal(b.state.story.id, 'wake', '只有一人同意不會跳過');
+  b.send({ type: 'ember_cmd', cmd: 'skip' });
+  await a.wait(() => a.state.story && a.state.story.id === '1-enter', '兩人都同意才換下一段');
+  await skipStory(a, b);
+  console.log('✓ 劇情同步：同一段、同一進度，全員同意才略過');
   await a.wait(() => a.state.phase === 'intro', '開始旅途');
   const mine = (c, id) => c.state.players.find((p) => p.id === id);
   const pa = mine(a, joined.you), pb = mine(a, joinedB.you);
@@ -159,7 +174,18 @@ try {
     assert.equal(sim.players.get(w2.ember.id).maxHp, 100, '旅途中買的下一趟才生效');
     sim.realmIndex = 7; sim.stage = 7; sim.phase = 'fight'; sim.enemies = []; sim.pending = []; sim.wave = 99;
     for (let i = 0; i < 70; i++) sim.tick();
-    const snap = sim.snapshot();
+    // 首領倒下：點數這時已結算（只此一次），接著是終幕、火種表決與結局，全員略過與投票後才進結算畫面
+    assert.equal(sim.phase, 'story'); assert.equal(sim.story.id, '8-clear'); const settled = sim.tally.seq;
+    for (let i = 0; i < 3000 && sim.phase !== 'victory'; i++) {
+      for (const w of [w2, w3, w4]) {
+        if (!sim.players.has(w.ember.id)) continue;
+        if (sim.phase === 'story') hub.handle(w, { type: 'ember_cmd', cmd: 'skip' });
+        else if (sim.players.get(w.ember.id).pick) hub.handle(w, { type: 'ember_cmd', cmd: 'pick', idx: 2 });
+      }
+      sim.tick();
+    }
+    assert.equal(sim.tally.seq, settled, '劇情不重複結算'); assert.equal(sim.flames.leave, 1); assert.equal(sim.ending, 'release');
+    const snap = sim.snapshot(); assert.equal(snap.ending, 'release');
     assert.equal(snap.phase, 'victory'); assert.equal(snap.award.id, sim.journeyId); assert.ok(snap.award.points >= 100);
     const oldId = sim.journeyId;
     hub.handle(w2, { type: 'ember_cmd', cmd: 'start' });
@@ -211,7 +237,7 @@ try {
       hub.handle(u2, { type: 'ember_cmd', cmd: 'retry' }); s2.tick();
       assert.equal(s2.phase, 'defeat'); assert.equal(s2.stage, 2); assert.equal(s2.journeyId, j2);
       hub.handle(u2, { type: 'ember_cmd', cmd: 'start' });
-      assert.equal(s2.phase, 'intro'); assert.equal(s2.stage, 0); assert.equal(s2.realmIndex, 0); assert.notEqual(s2.journeyId, j2);
+      assert.equal(s2.phase, 'story', '新旅途從開場劇情開始'); assert.equal(s2.stage, 0); assert.equal(s2.realmIndex, 0); assert.notEqual(s2.journeyId, j2);
       assert.deepEqual([q3.level, q3.pend, q3.hp], [1, 0, q3.maxHp]); assert.deepEqual(s2.snapshot().tally, { seq: 0, total: 0 });
       hub.leave(u2); hub.leave(u3);
       console.log('✓ 連線房間：逐關獎勵各領一次、重連不重領；落敗後不能原關重試，只能開新旅途');
