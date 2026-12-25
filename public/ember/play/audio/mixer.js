@@ -46,8 +46,8 @@ function load(id) {
       // Bound decoded PCM memory on phones. A playing source retains its own buffer.
       buffers.set(id, buf)
       const songs = [...buffers.keys()].filter((k) => k !== 'cues' && k !== 'ultimates')
-      if (songs.length > 2) buffers.delete(songs.find((k) => k !== wanted && k !== id))
-      if (id === wanted) switchTrack()
+      if (songs.length > 2) buffers.delete(songs.find((k) => k !== (interlude?.name || wanted) && k !== id))
+      if (id === (interlude?.name || wanted)) switchTrack()
     })
     .catch((error) => {
       console.warn('旅途音訊載入失敗', id, error)
@@ -99,7 +99,8 @@ function save() {
   fx.gain.setTargetAtTime(levels.fx * 0.0082, ctx.currentTime, 0.03)
 }
 function switchTrack() {
-  if (!ctx || active?.name === wanted) return
+  const selection = interlude?.name || wanted
+  if (!ctx || active?.name === selection) return
   const at = ctx.currentTime
   if (active) {
     const { source, node } = active
@@ -108,10 +109,10 @@ function switchTrack() {
     source.stop(at + 1.2)
     active = null
   }
-  if (!wanted || !buffers.has(wanted)) return
+  if (!selection || !buffers.has(selection)) return
   const source = ctx.createBufferSource(),
     node = gainNode(bgm, 0)
-  source.buffer = buffers.get(wanted)
+  source.buffer = buffers.get(selection)
   source.loop = true
   source.connect(node)
   source.onended = () => {
@@ -120,7 +121,7 @@ function switchTrack() {
   }
   source.start(at)
   node.gain.setTargetAtTime(1, at, 0.21)
-  active = { source, node, name: wanted }
+  active = { source, node, name: selection }
 }
 function music(name, volume = 1) {
   if (attenuation !== volume) {
@@ -299,4 +300,21 @@ export function installSound() {
   document.addEventListener('visibilitychange', () => {
     if (ctx) (paused || document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {})
   })
+}
+
+// Temporary score for cutscenes. The battle director keeps tracking changes underneath.
+let interlude
+export function storyBus(track) {
+  unlock()
+  if (!ctx) return null
+  const token = {}
+  interlude = {token, name: '../story/' + track}
+  load(interlude.name)
+  switchTrack()
+  return {ctx, fx, release() {
+    if (interlude?.token !== token) return
+    interlude = null
+    if (wanted) load(wanted)
+    switchTrack()
+  }}
 }

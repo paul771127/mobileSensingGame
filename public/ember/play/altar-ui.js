@@ -1,3 +1,4 @@
+import { ritual } from './story/ritual.js'
 // 燼之祭壇的畫面：指定職業抽選、收藏與升級、燼砂兌換、各種族職業組合的配裝。
 // 規則都在 legacy/altar.js，這裡只畫畫面並把結果交回 play.js 存檔與同步。
 import { RACES, JOBS } from './sim.js'
@@ -10,8 +11,8 @@ const $ = (id) => document.getElementById(id)
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const icon = (id) => `<img class="lgIcon" alt="" src="legacy/icons/${String(id).padStart(3, '0')}.svg">`
 export const skillIcon = icon
-// getProfile：目前的存檔；changed：資料變了（存檔、同步到模擬或伺服器、重畫點數）；sound：抽到東西時的提示音
-export function altarUi(getProfile, changed, sound) {
+// getProfile：目前的存檔；changed：資料變了（存檔、同步到模擬或伺服器、重畫點數）
+export function altarUi(getProfile, changed) {
   let job = 0, race = -1, last = []
   function draw(msg = '') {
     const profile = getProfile(), a = profile.altar, kit = kitOf(a)
@@ -37,15 +38,24 @@ export function altarUi(getProfile, changed, sound) {
   $('altarJobs').addEventListener('click', (e) => { const b = e.target.closest('[data-job]'); if (b) { job = Number(b.dataset.job); last = []; draw() } })
   $('altarRace').onchange = () => { race = Number($('altarRace').value) }
   for (const [id, n] of [['altarOne', 1], ['altarTen', 10]]) $(id).onclick = () => {
+    const before = { ...getProfile().altar.own }
     const r = pull(getProfile(), job, n)
-    if (r.ok) { last = r.results; sound?.() }
+    if (r.ok) { last = r.results }
     act(r, `抽了 ${n} 次`)
+    if (r.ok) ritual(r.results, before)
   }
   $('altarList').addEventListener('click', (e) => {
     const b = e.target.closest('[data-equip],[data-refine]')
     if (!b) return
     const profile = getProfile()
-    if (b.dataset.refine) return act(refine(profile, Number(b.dataset.refine)), `「${SKILLS[b.dataset.refine].name}」獲得一份重複`)
+    if (b.dataset.refine) {
+      const before = { ...profile.altar.own }
+      const r = refine(profile, Number(b.dataset.refine))
+      if (r.ok) last = [r.result]
+      act(r, `「${SKILLS[b.dataset.refine].name}」獲得一份重複`)
+      if (r.ok) ritual(last, before)
+      return
+    }
     const id = Number(b.dataset.equip)
     let r = { ok: true }
     for (const t of race < 0 ? RACES.map((_, i) => i) : [race]) r = setSlot(profile, t, job, id)

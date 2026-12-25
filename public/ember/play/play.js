@@ -215,6 +215,7 @@ function keyDown(code) {
   keymap().forEach((k, i) => { if (k.atk.includes(code)) press[i].a++; if (k.dodge.includes(code)) press[i].d++; if (k.skill.includes(code)) press[i].s++ })
 }
 addEventListener('keydown', (e) => {
+  if (document.querySelector(".ritual[open]")) return
   if (e.target.tagName === 'INPUT' || e.target.closest?.('#sound') && ['Space', 'Enter'].includes(e.code)) return
   if (playing() && e.code === 'KeyP') {
     if (!e.repeat) togglePause()
@@ -459,7 +460,7 @@ $('shopItems').addEventListener('click', (e) => {
 })
 $('openShop').onclick = $('endShop').onclick = () => { drawShop(); show('shop', true) }
 // 燼之祭壇：抽選、升級與配裝；變動後存檔並同步到模擬或伺服器（下一趟旅途生效）
-const altar = altarUi(() => profile, () => { saveProfile(); syncPerks(); drawPoints() }, rewardSound)
+const altar = altarUi(() => profile, () => { saveProfile(); syncPerks(); drawPoints() })
 $('openAltar').onclick = $('endAltar').onclick = () => { altar.draw(); show('altar', true) }
 $('altarBack').onclick = () => { show('altar', false); drawDefeatCard() }
 $('shopBack').onclick = () => { show('shop', false); drawDefeatCard() } // 重畫餘額與下一個目標；重畫不會再領點數

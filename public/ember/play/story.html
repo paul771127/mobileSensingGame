@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>最後的火種 · 燼之旅</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="story/ritual.css" />
+    <style>
+      body {
+        margin: 0;
+        background: #0b0a18;
+        color: #fff1da;
+        font:
+          600 16px 'Noto Serif TC',
+          serif;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+      }
+      nav,
+      aside {
+        position: fixed;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        left: 0;
+        right: 0;
+        padding: 14px 4px;
+      }
+      nav {
+        top: 0;
+        background: linear-gradient(#0a081dbb, transparent);
+      }
+      aside {
+        bottom: 0;
+        background: linear-gradient(transparent, #080818 42%);
+        padding-top: 7vh;
+      }
+      select,
+      button {
+        background: #110f20dd;
+        color: #ffdc9a;
+        border: 1px solid #eeb26e99;
+        padding: 8px 14px;
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+        border-radius: 18px;
+      }
+      button:hover {
+        background: #57333b;
+      }
+      aside div {
+        width: 100%;
+        text-align: center;
+        letter-spacing: 0.13em;
+        text-shadow: 0 1px 6px black;
+        color: #ffcd75;
+      }
+      p {
+        margin: 8px auto 14px;
+        font-size: clamp(16px, 2vw, 24px);
+        line-height: 1.6;
+        color: white;
+        max-width: min(36em, 92vw);
+        letter-spacing: 0.05em;
+      }
+      @media (max-width: 660px), (max-height: 550px) {
+        nav,
+        aside {
+          gap: 4px;
+          padding: 8px 3px;
+        }
+        select,
+        button {
+          font-size: 12px;
+          padding: 7px 9px;
+        }
+        p {
+          margin: 4px auto;
+        }
+        aside div {
+          font-size: 13px;
+        }
+        aside {
+          background: #090918bc;
+        }
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/vendor/three/build/three.module.min.js",
+          "three/addons/": "/vendor/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas></canvas>
+    <nav>
+      <select aria-label="劇情片段"></select
+      ><button id="music">開啟聲音</button><button id="one">試單抽</button
+      ><button id="ten">試十連</button><button id="refine">試升級</button>
+    </nav>
+    <aside>
+      <div>
+        ✦　<span></span>　✦
+        <p></p>
+      </div>
+      <button id="prev">上一幕</button><button id="replay">重播</button><button id="auto">連播</button
+      ><button id="next">下一幕</button>
+    </aside>
+    <script type="module" src="story/studio.js"></script>
+  </body>
+</html>
