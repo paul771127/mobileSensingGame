@@ -374,7 +374,7 @@ function handleTrainEvent(ev, col) {
       case 'round': return true;
       case 'zone': if (ev.boss) fx.push({ k: 'text', x: W / 2, y: 330, t: 0, life: 2.2, text: `首領　${LVL().bossName}　保險絲 +1`, col: '#ffe5ae', size: 56 }); sfx.play('wave'); return true;   // 區名等選完改裝、發車時才打
       case 'draft': return true;
-      case 'draftpick': playWav('select'); fx.push({ k: 'text', x: ev.side === 'A' ? W / 2 - 300 : W / 2 + 300, y: 250, t: 0, life: 1.6, text: `${EXPRESS.mods[ev.mod][0]}${ev.auto ? '（自動）' : ''}`, col: COLOR[ev.side], size: 40 }); return true;
+      case 'draftpick': playWav('select'); fx.push({ k: 'text', x: ev.side === 'A' ? W / 2 - 370 : W / 2 + 370, y: 700, t: 0, life: 1.6, text: `${EXPRESS.mods[ev.mod][0]}${ev.auto ? '（自動）' : ''}`, col: COLOR[ev.side], size: 40 }); return true;
       case 'depart': playWav('depart'); fx.push({ k: 'text', x: W / 2, y: 330, t: 0, life: 2.2, text: `第 ${ev.zone + 1} 區　${levelOf(LVL().express.zones[ev.zone]).name}`, col: '#ffe5ae', size: 56 }); return true;
       case 'ex': {                                                             // 能力觸發：音效 + 槍手頭上一行字
         if (!ev.charge) playWav(ev.mod);

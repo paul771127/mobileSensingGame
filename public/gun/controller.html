@@ -50,8 +50,9 @@
   #acts { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); z-index: 5; display: none; flex-direction: column; gap: 18px; }
   #play.rail #acts { display: flex; }
   /* 劇情過場 / 夜班快線改裝：蓋住射擊區（校正鍵留著） */
-  #cover { position: absolute; inset: 0; z-index: 4; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: rgba(6,9,20,.94); padding: 76px 16px 20px; text-align: center; }
+  #cover { position: absolute; inset: 0; z-index: 4; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: #060914; padding: 76px 16px 20px; text-align: center; }
   #cover.on { display: flex; }
+  #play.covered #acts { display: none; }   /* 過場 / 選卡時收起跳蹲鍵，免得蓋到卡片 */
   #coverTitle { font-size: 24px; font-weight: 900; color: var(--accent); }
   #coverSub { font-size: 15px; color: var(--muted); min-height: 20px; }
   #coverSkip { font-size: 22px; padding: 18px 34px; }

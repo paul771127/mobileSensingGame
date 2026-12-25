@@ -534,7 +534,7 @@ let coverKey = '';
 function updateCover(s) {
   const st = s.story, d = s.surge?.draft, mine = d && d.opts?.[mySide];
   const on = !!st || (!!mine && s.phase === 'playing');
-  $('cover').classList.toggle('on', on);
+  $('cover').classList.toggle('on', on); playScreen.classList.toggle('covered', on);
   if (!on) { coverKey = ''; return; }
   if (holding) stopHold(false);
   if (st) {
@@ -556,7 +556,7 @@ function updateCover(s) {
   mine.forEach((id, i) => {
     const b = $(`card${i}`);
     b.querySelector('img').src = `/assets/gun/market3d/express/card/${id}.svg`;
-    b.querySelector('span').textContent = EX_NAME[id] || id;
+    b.setAttribute('aria-label', EX_NAME[id] || id); b.querySelector('span').textContent = '';   // 名稱與說明已經在卡面上
     b.disabled = picked != null; b.classList.toggle('sel', picked === i);
   });
 }
