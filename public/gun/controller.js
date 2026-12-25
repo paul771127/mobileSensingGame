@@ -3,6 +3,7 @@
 //   點螢幕任何地方 = 射擊；槍口朝上再朝前 = 換彈夾；角落「校正」= 把目前槍口方向設為螢幕正中間。
 import { connect, qs } from '/common.js';
 import * as sfx from '/gun/sfx.js';
+import { createSlideEstimator, createLateralReader, calibrationFromSegments, CALIB_PATTERN } from '/gun/slide-motion.js';
 
 const $ = (id) => document.getElementById(id);
 const joinScreen = $('join'), playScreen = $('play'), calibScreen = $('calibScreen');
@@ -43,6 +44,7 @@ function onMessage(msg) {
     const u = new URL(location.href); u.searchParams.set('room', room); u.searchParams.set('side', mySide); history.replaceState(null, '', u);
     requestWakeLock();
     sendAim(true);
+    est.reset(); slideSeq = 0; lastSlideP = 9; sendSlide(true); // 重連：序號從頭、清掉舊片段，位置照舊
   } else if (msg.type === 'error') {
     $('joinMsg').textContent = msg.text;
     show(joinScreen);
@@ -81,6 +83,7 @@ function render() {
   else if (ammo <= 0) { big = '沒子彈了！'; sub = '槍口朝上 ⬆ 再朝前 ⬇ 換彈夾'; }
   else if (!orient) sub = '沒有收到姿態資料，準星不會動（iPhone 需要 HTTPS）';
   else if (s?.phase === 'lobby') sub = '瞄準螢幕上的靶子選模式，點一下開始';
+  else if (s?.mode === 'rail' && s.phase === 'playing') sub = slideMode === 'drag' ? '拖下面的滑塊左右移動，躲開子彈' : '把整支手機往左右平移就能移動，躲開子彈';
   else if (s?.phase === 'over') sub = `${s.result === 'clear' ? '進站！' : '結束！'}總分 ${s.score}。射螢幕上的靶子再來一次`;
   else if (ammo <= 2) sub = '快沒子彈了：槍口朝上再朝前換彈夾';
   $('big').textContent = flashText || big;
@@ -117,11 +120,13 @@ function startCalibration() {
   }, 150);
 }
 $('calibDone').onclick = () => {
+  joinedAt = performance.now();
   clearInterval(calibTimer);
   captureBase();
-  joined = true;
-  sendJoin();
+  if (accelOK && !loadSlideCal() && !qs('nocal')) startMoveCalibration(join);
+  else join();
 };
+function join() { joined = true; sendJoin(); }
 
 async function enableMotion() {
   try {
@@ -130,8 +135,16 @@ async function enableMotion() {
       if (r !== 'granted') $('joinMsg').textContent = '沒有取得動作感測器權限，無法瞄準。';
     }
   } catch (e) { console.warn(e); }
+  // 加速度（左右平移用）要另外要一次權限；被拒絕或沒有資料就改用拖曳條
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      const r = await DeviceMotionEvent.requestPermission();
+      if (r !== 'granted') motionDenied = true;
+    }
+  } catch (e) { console.warn(e); motionDenied = true; }
   if (!motionOK) {
     window.addEventListener('deviceorientation', onOrientation, { passive: true });
+    window.addEventListener('devicemotion', onMotion, { passive: true }); // 被拒絕就不會有事件進來，之後自動改用拖曳條
     motionOK = true;
   }
 }
@@ -153,7 +166,7 @@ function onOrientation(e) {
   const cX = Math.cos(e.beta * DEG), sX = Math.sin(e.beta * DEG);
   const cZ = Math.cos(e.alpha * DEG), sZ = Math.sin(e.alpha * DEG);
   const dx = cX * sZ, dy = -cZ * cX, dz = -sX;
-  orient = true;
+  orient = true; rawAlpha = e.alpha; rawBeta = e.beta; rawGamma = e.gamma;
   elev = Math.asin(clamp(dz, -1, 1)) / DEG;
   if (Math.hypot(dx, dy) > 0.4) yaw = Math.atan2(dx, dy) / DEG; // 槍口快要垂直時方位不可信，保留舊值
   updateReload();
@@ -168,6 +181,8 @@ function captureBase() {
   reloadState = 'idle';
   drawDot();
   sendAim(true);
+  // 校正同時重設站位：回到自己那一格的正中間
+  est.recenter(0); sendSlide(true, true);
   return true;
 }
 
@@ -235,6 +250,7 @@ $('fireZone').addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (!joined) return;
   sfx.unlock();
+  est.tap(lastMotionT);                       // 敲螢幕的尖峰不算平移
   if (reloadState === 'up') { flash('empty', '⬇ 先把槍口朝前'); return; }
   const a = aimForShot();
   ws.send({ type: 'fire', x: +a.x.toFixed(4), y: +a.y.toFixed(4), lag: tapLag() });
@@ -251,7 +267,7 @@ $('calib').addEventListener('pointerdown', (e) => {
   const b = $('calib');
   b.textContent = ok ? '✔ 已校正' : orient ? '槍口請朝前' : '沒有感測器';
   b.classList.toggle('done', ok);
-  if (ok) buzz(20);
+  if (ok) { buzz(20); toast('準星與站位已歸零'); }
   setTimeout(() => { b.textContent = '⌖ 校正'; b.classList.remove('done'); }, 900);
 });
 $('gear').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); $('panel').classList.add('on'); });
@@ -267,6 +283,159 @@ $('vib').onclick = () => { vibrate = !vibrate; $('vib').textContent = `震動：
 $('snd').onclick = () => { sound = !sound; $('snd').textContent = `手機音效：${sound ? '開' : '關'}`; };
 $('manualReload').onclick = () => { reloadState = 'idle'; finishReload(); $('panel').classList.remove('on'); };
 $('leave').onclick = () => { joined = false; mySide = null; ws.send({ type: 'leave' }); location.href = '/gun/controller'; };
+
+// ---------- 左右平移：手機加速度 → 短時間相對位移 → 正規化站位（−1..1） ----------
+// 手機量不到絕對位置，只能估計每一次短移動走了多遠再累加；慢慢移偵測不到、久了會漂，所以有校正鈕和拖曳條。
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const SENS = [{ label: '低', v: 0.7 }, { label: '中', v: 1 }, { label: '高', v: 1.4 }];
+let sensIdx = 1;
+const est = createSlideEstimator({ sign: isIOS ? -1 : 1 });   // iOS 的加速度正負號與 Android 相反；量過幅度之後以量到的為準
+const readLateral = createLateralReader();
+let rawAlpha = null, rawBeta = null, rawGamma = null;
+let motionDenied = false, accelOK = false, accelGravity = false;
+let lastMotionT = 0, motionCount = 0, motionHz = 0, hzT0 = 0;
+let slideMode = 'imu';        // imu = 平移手機；drag = 拖曳條
+let slideForced = false;      // 玩家自己在設定裡選的
+let slideSeq = 0, lastSlideP = 9, lastSlideSent = 0, lastLat = null, devEst = null;
+const rec = [];               // 開發用：最近 60 秒的輸入
+const dev = !!qs('dev');
+function loadSlideCal() {
+  try { const c = JSON.parse(localStorage.getItem('gunSlideCal') || 'null'); if (c?.fullL && c?.fullR) { est.setCalibration(c); return c; } } catch { /* ignore */ }
+  return null;
+}
+loadSlideCal();
+try { sensIdx = clamp(Number(localStorage.getItem('gunSlideSens') ?? 1), 0, 2); est.setSens(SENS[sensIdx].v); } catch { /* ignore */ }
+
+function onMotion(e) {
+  const t = e.timeStamp || performance.now();
+  const r = readLateral({ t, acc: e.acceleration, accG: e.accelerationIncludingGravity, rot: e.rotationRate, alpha: rawAlpha, beta: rawBeta, gamma: rawGamma, baseYaw });
+  if (!r) return;
+  lastMotionT = t; accelGravity = r.gravity;
+  motionCount++;
+  if (t - hzT0 > 1000) { motionHz = motionCount * 1000 / (t - hzT0); motionCount = 0; hzT0 = t; if (motionHz >= 20) accelOK = true; else if (accelOK && motionHz < 12) accelOK = false; }
+  const frozen = reloadState === 'up' || elev > upThreshold() - 12;          // 抬槍換彈：只保留最後位置
+  const sample = { t, ax: r.ax, other: r.other, av: r.av, frozen };
+  devEst = est.feed(sample);
+  if (dev) { rec.push({ ...sample, pos: devEst.pos, alpha: rawAlpha, beta: rawBeta, gamma: rawGamma }); while (rec.length && t - rec[0].t > 60000) rec.shift(); }
+  if (moveCal) return;
+  if (slideMode !== 'imu') return;
+  if (devEst.started) lastLat = Math.round(devEst.startAge + Math.max(0, performance.now() - t) + (rtt || 0) / 2); // 起步 → 送到伺服器大約多久
+  sendSlide(devEst.started);
+  drawSlide();
+}
+function sendSlide(force = false, reset = false) {
+  if (!joined) return;
+  const now = performance.now(), p = +est.pos.toFixed(3);
+  if (!force && (now - lastSlideSent < 16 || p === lastSlideP)) return;
+  lastSlideSent = now; lastSlideP = p;
+  const msg = { type: 'slide', p, seq: ++slideSeq, t: Date.now() };
+  if (reset) msg.reset = true;
+  if (lastLat != null) { msg.lat = lastLat; lastLat = null; }
+  ws.send(msg);
+}
+function drawSlide() { $('slideKnob').style.left = `${50 + est.pos * 42}%`; }
+function setSlideMode(m) {
+  slideMode = m;
+  playScreen.classList.toggle('drag', m === 'drag');
+  $('slideMode').textContent = `左右移動：${m === 'drag' ? '拖曳條' : '平移手機'}`;
+  render();
+}
+// 方向感測器正常但沒有加速度（被拒絕、沒資料、頻率太低）→ 自動改用拖曳條
+setInterval(() => {
+  if (!joined || slideForced) return;
+  const stale = performance.now() - lastMotionT > 1500 || !accelOK;
+  if (stale && slideMode === 'imu' && performance.now() - joinedAt > 2500) { setSlideMode('drag'); toast('沒有加速度資料：改用下面的滑塊移動'); }
+}, 1000);
+let joinedAt = performance.now();
+
+// 拖曳條：相對拖動，鬆手停在原地；跟射擊區分開
+let dragId = null, dragX = 0;
+const bar = $('slideBar');
+const barDir = () => (playScreen.classList.contains('flip') ? -1 : 1);
+bar.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); dragId = e.pointerId; dragX = e.clientX; bar.setPointerCapture?.(e.pointerId); });
+bar.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== dragId) return;
+  e.preventDefault();
+  const d = (e.clientX - dragX) / (bar.clientWidth * 0.84) * 2 * barDir(); dragX = e.clientX;
+  est.setPos(est.pos + d); sendSlide(); drawSlide();
+});
+for (const t of ['pointerup', 'pointercancel']) bar.addEventListener(t, (e) => { if (e.pointerId === dragId) { dragId = null; sendSlide(true); } });
+
+// 量平移幅度：靜止一秒，再做兩次「中心→左→中心→右→中心」
+let moveCal = null;
+const MOVE_STEPS = ['← 往左平移', '→ 移回中間', '→ 往右平移', '← 移回中間'];
+function startMoveCalibration(done) {
+  show(calibScreen);
+  for (const id of ['calibDone', 'calibLive', 'calibNote']) $(id).style.display = 'none';
+  $('moveCal').style.display = 'flex';
+  est.setCalibration({ sign: 1, fullL: 0.16, fullR: 0.16 }); est.recenter(0);
+  const segs = [];
+  moveCal = { segs, t0: performance.now() };
+  const finish = (cal) => {
+    clearInterval(moveCal.timer); moveCal = null;
+    if (cal) { est.setCalibration(cal); try { localStorage.setItem('gunSlideCal', JSON.stringify(cal)); } catch { /* ignore */ } }
+    else if (!loadSlideCal()) est.setCalibration({ sign: isIOS ? -1 : 1 });
+    est.recenter(0);
+    $('moveCal').style.display = 'none';
+    for (const id of ['calibDone', 'calibLive', 'calibNote']) $(id).style.display = '';
+    done(cal);
+  };
+  moveCal.finish = finish;
+  moveCal.timer = setInterval(() => {
+    const n = segs.length, still = performance.now() - moveCal.t0 < 1000;
+    $('moveStep').textContent = still ? '保持不動…' : n >= 8 ? '完成！' : MOVE_STEPS[n % 4];
+    $('moveDot').style.left = `${50 + (still ? 0 : [-38, 0, 38, 0][n % 4])}%`;
+    $('moveInfo').textContent = `${Math.min(n, 8)} / 8${motionHz ? `　感測器 ${motionHz.toFixed(0)} Hz` : ''}`;
+  }, 100);
+}
+est.onSegment((sg) => {
+  if (!moveCal || performance.now() - moveCal.t0 < 1000) return;
+  moveCal.segs.push(sg.d); buzz(15);
+  if (moveCal.segs.length >= CALIB_PATTERN.length) {
+    const cal = calibrationFromSegments(moveCal.segs);
+    // 八段裡至少六段方向符合提示才採用，不然請玩家重做
+    if (cal.agree >= 6) moveCal.finish({ sign: cal.sign, fullL: +cal.fullL.toFixed(3), fullR: +cal.fullR.toFixed(3) });
+    else { moveCal.segs.length = 0; moveCal.t0 = performance.now(); $('moveInfo').textContent = '方向對不起來，再做一次'; }
+  }
+});
+$('moveSkip').onclick = () => moveCal?.finish(null);
+$('slideMode').onclick = () => { slideForced = true; setSlideMode(slideMode === 'imu' ? 'drag' : 'imu'); };
+const showSens = () => { $('slideSens').textContent = `平移靈敏度：${SENS[sensIdx].label}`; };
+$('slideSens').onclick = () => { sensIdx = (sensIdx + 1) % SENS.length; est.setSens(SENS[sensIdx].v); showSens(); try { localStorage.setItem('gunSlideSens', sensIdx); } catch { /* ignore */ } };
+showSens();
+$('slideCal').onclick = () => {
+  $('panel').classList.remove('on');
+  if (!accelOK) { toast('這支手機沒有加速度資料，請用拖曳條'); return; }
+  startMoveCalibration(() => { show(playScreen); toast('平移幅度已更新'); sendSlide(true, true); });
+};
+let toastTimer = null;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, 1600); }
+
+// 開發選項（網址加 ?dev=1）：原始橫向加速度、門檻、估計位置、伺服器位置、取樣頻率；可匯出紀錄給回放測試用
+if (dev) {
+  $('dev').style.display = 'block';
+  const c = $('devCv').getContext('2d'), hist2 = [];
+  setInterval(() => {
+    if (!devEst) { $('devText').textContent = motionDenied ? '加速度權限被拒' : '沒有加速度資料'; return; }
+    const srv = lastState?.players?.[mySide]?.pos;
+    hist2.push({ af: devEst.af, th: devEst.th, pos: devEst.pos, srv: srv ?? 0, mv: devEst.moving }); if (hist2.length > 180) hist2.shift();
+    c.clearRect(0, 0, 360, 120);
+    const line = (col, f) => { c.strokeStyle = col; c.beginPath(); hist2.forEach((h, i) => { const y = f(h); if (i) c.lineTo(i * 2, y); else c.moveTo(0, y); }); c.stroke(); };
+    c.fillStyle = 'rgba(255,255,0,.18)'; hist2.forEach((h, i) => { if (h.mv) c.fillRect(i * 2, 0, 2, 120); });
+    c.strokeStyle = '#444'; c.beginPath(); c.moveTo(0, 60); c.lineTo(360, 60); c.stroke();
+    line('#f66', (h) => 60 - h.th * 5); line('#f66', (h) => 60 + h.th * 5);
+    line('#fff', (h) => 60 - h.af * 5);            // 白：濾波後的橫向加速度（±12 m/s²）
+    line('#4f8', (h) => 60 - h.pos * 50);          // 綠：手機估計位置
+    line('#fa0', (h) => 60 - h.srv * 50);          // 橘：伺服器位置
+    $('devText').textContent = `${motionHz.toFixed(0)} Hz ${accelGravity ? '含重力' : '去重力'}  σ ${devEst.sigma.toFixed(2)}  偏差 ${devEst.bias.toFixed(2)}  門檻 ${devEst.th.toFixed(2)}\n${devEst.mode}  估計 ${devEst.pos.toFixed(2)}  伺服器 ${srv?.toFixed(2) ?? '—'}  片段 ${devEst.segCount}  rtt ${rtt?.toFixed(0) ?? '—'} ms\n校正 ${JSON.stringify(est.calibration)}  模式 ${slideMode}`;
+  }, 50);
+  $('devSave').addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ ua: navigator.userAgent, calibration: est.calibration, hz: motionHz, samples: rec })], { type: 'application/json' }));
+    a.download = `gun-slide-${Date.now()}.json`; a.click();
+  });
+}
 
 function buzz(p) { if (vibrate && navigator.vibrate) navigator.vibrate(p); }
 

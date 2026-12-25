@@ -40,7 +40,25 @@
   #roomLabel { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; font-size: 12px; color: #667; pointer-events: none; white-space: pre; font-family: ui-monospace, monospace; }
   #panel { position: absolute; inset: 0; z-index: 10; background: rgba(8,12,28,.97); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; }
   #panel.on { display: flex; }
-  #panel .btn { width: 100%; max-width: 320px; padding: 13px; font-size: 17px; }
+  #panel .btn { width: 100%; max-width: 320px; padding: 9px; font-size: 16px; }
+  #panel { gap: 7px; overflow-y: auto; justify-content: flex-start; }
+  /* 站位條：靠玩家這一側的邊緣。平時只顯示位置；拖曳模式下可以左右拖，跟射擊區分開，鬆手停在原地 */
+  #slideBar { position: absolute; left: 0; right: 0; bottom: 0; height: calc(26px + env(safe-area-inset-bottom)); z-index: 4; pointer-events: none; }
+  #slideBar::before { content: ''; position: absolute; left: 8%; right: 8%; top: 12px; height: 3px; border-radius: 2px; background: #2a3560; }
+  #slideKnob { position: absolute; top: 4px; left: 50%; width: 30px; height: 19px; margin-left: -15px; border-radius: 6px; border: 2px solid var(--me); background: #0b1020; }
+  #play.drag #slideBar { height: calc(84px + env(safe-area-inset-bottom)); pointer-events: auto; background: rgba(20,27,51,.96); border-top: 2px solid #2a3560; touch-action: none; }
+  #play.drag #slideBar::before { top: 40px; height: 4px; }
+  #play.drag #slideKnob { top: 14px; width: 64px; height: 54px; margin-left: -32px; border-radius: 14px; background: var(--me); }
+  #play.drag #fireZone { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  #play.drag #roomLabel { display: none; }
+  #toast { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); z-index: 6; background: rgba(20,27,51,.95); border: 1px solid var(--accent); color: var(--accent); border-radius: 12px; padding: 8px 14px; font-size: 15px; font-weight: 800; display: none; pointer-events: none; white-space: nowrap; }
+  #dev { position: absolute; left: 0; right: 0; top: 150px; z-index: 3; pointer-events: none; display: none; font: 11px ui-monospace, monospace; color: #9fb; text-align: left; padding: 0 8px; white-space: pre; }
+  #dev canvas { width: 100%; height: 120px; display: block; background: rgba(0,0,0,.55); }
+  #dev button { pointer-events: auto; font: inherit; padding: 6px 10px; }
+  #moveCal { display: none; flex-direction: column; align-items: center; gap: 12px; }
+  #moveStep { font-size: 30px; font-weight: 900; color: var(--accent); min-height: 40px; }
+  #moveTrack { width: 260px; height: 34px; border: 2px solid #2a3560; border-radius: 17px; position: relative; }
+  #moveTrack i { position: absolute; top: 3px; left: 50%; width: 24px; height: 24px; margin-left: -12px; border-radius: 50%; background: var(--accent); transition: left .25s; }
 </style>
 </head>
 <body>
@@ -65,7 +83,14 @@
   <p style="max-width:330px;margin:0">把手機當成手槍：<b>手機底部（充電孔那一頭）是槍口</b>。<br>把槍口<b>對準電腦螢幕的正中間</b>，拿穩後按下方按鈕。</p>
   <p id="calibLive" class="muted" style="font-size:14px;min-height:20px">等待姿態感測器…</p>
   <button id="calibDone" class="btn" disabled>完成校正</button>
-  <p class="muted" style="font-size:13px;max-width:330px">之後：<b>點螢幕任何地方</b>射擊；<b>槍口朝上再朝前</b>換彈夾；準星跑掉就按角落的<b>「校正」</b>。</p>
+  <p id="calibNote" class="muted" style="font-size:13px;max-width:330px">之後：<b>點螢幕任何地方</b>射擊；<b>槍口朝上再朝前</b>換彈夾；準星跑掉就按角落的<b>「校正」</b>。</p>
+  <div id="moveCal">
+    <p style="max-width:330px;margin:0">末班車裡，<b>把整支手機往左右平移</b>，槍手就跟著移動。<br>槍口繼續指著螢幕，照下面的提示各做一次，動作短而自然就好（坐著也可以）。</p>
+    <div id="moveStep">保持不動…</div>
+    <div id="moveTrack"><i id="moveDot"></i></div>
+    <p id="moveInfo" class="muted" style="font-size:13px;min-height:18px"></p>
+    <button id="moveSkip" class="btn secondary">跳過（用預設幅度）</button>
+  </div>
 </section>
 
 <section id="play" class="screen flip">
@@ -78,6 +103,10 @@
   </div>
   <button id="gear" class="corner">⚙</button>
   <button id="calib" class="corner">⌖ 校正</button>
+  <div id="toast"></div>
+  <div id="dev"><canvas id="devCv" width="360" height="120"></canvas><span id="devText"></span>
+<button id="devSave">匯出最近 60 秒紀錄</button></div>
+  <div id="slideBar"><i id="slideKnob"></i></div>
   <div id="roomLabel"></div>
   <div id="panel">
     <button id="sens" class="btn secondary">瞄準範圍：中</button>
@@ -85,6 +114,9 @@
     <button id="flipY" class="btn secondary">上下反轉：關</button>
     <button id="flipUi" class="btn secondary">畫面倒轉（槍口朝前時看得懂）：開</button>
     <button id="tapLag" class="btn secondary">節拍校準：0 ms</button>
+    <button id="slideMode" class="btn secondary">左右移動：平移手機</button>
+    <button id="slideSens" class="btn secondary">平移靈敏度：中</button>
+    <button id="slideCal" class="btn secondary">重新量平移幅度</button>
     <button id="vib" class="btn secondary">震動：開</button>
     <button id="snd" class="btn secondary">手機音效：開</button>
     <button id="manualReload" class="btn secondary">手動換彈（沒有感測器時用）</button>

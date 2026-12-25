@@ -200,6 +200,7 @@ export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker
         reloadFlash[ev.side] = 0.5;
         break;
       case 'hurt': hurt = 1; if (!calm) shake = 1; break;
+      case 'intercept': addFx('critical', ev.x, ev.y); if (ev.beat) addFx('pulse', aims[ev.side].x, aims[ev.side].y); break;
       case 'start': fx.length = 0; curScene = prevScene = 'market'; switchAt = -99; hurt = 0; break;
     }
   }
@@ -237,7 +238,7 @@ export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker
     }
     ctx.globalAlpha = 1;
   }
-  function drawHud(state, lt) {
+  function drawHud(state, lt, opt = {}) {
     drawFuses(state);
     text(String(state.score).padStart(6, '0'), W / 2, 62, { size: 50, weight: 900 });
     if (state.mode === 'range') { text('靜止靶場 · 紅燈扣 2 格、身體扣 1 格　（H 顯示命中範圍，0 回大廳）', W / 2, 104, { size: 22, col: '#ffe5ae' }); return; }
@@ -250,11 +251,11 @@ export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker
     const f = ((lt / BEAT) % 1 + 1) % 1;       // 節拍點：關掉聲音也看得到拍子
     ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.5 + 0.5 * Math.exp(-f * 6);
     ctx.beginPath(); ctx.arc(bx + bw * u, by + 4, 7 + 4 * Math.exp(-f * 6), 0, 7); ctx.fill(); ctx.globalAlpha = 1;
-    text(`${SCENE_NAME[sceneAt(Math.max(0, lt))]}${state.practice ? ' · 練習' : ''}`, W / 2, 122, { size: 20, col: 'rgba(255,255,255,.75)' });
+    text(`${opt.sceneName || SCENE_NAME[sceneAt(Math.max(0, lt))]}${state.practice ? ' · 練習' : ''}`, W / 2, 122, { size: 20, col: 'rgba(255,255,255,.75)' });
     if (state.practice && state.blown) text('保險絲已耗盡（練習繼續）', 34, 112, { size: 20, col: '#ff5364', align: 'left' });
-    const hint = HINTS.find((h) => lt >= h.from && lt < h.to);
+    const hint = (opt.hints || HINTS).find((h) => lt >= h.from && lt < h.to);
     if (hint) text(hint.text, W / 2, 210, { size: 44, weight: 900, col: '#ffe5ae' });
-    else if (lt < 4) text(lt < 2 ? '末班車 · 雨棚夜市' : '跟著軌道燈的拍子，瞄準紅燈', W / 2, 210, { size: 44, weight: 900, col: '#ffe5ae' });
+    else if (lt < 4 && !opt.hints) text(lt < 2 ? '末班車 · 雨棚夜市' : '跟著軌道燈的拍子，瞄準紅燈', W / 2, 210, { size: 44, weight: 900, col: '#ffe5ae' });
     if (state.paused) text('等待槍手重新連線…', W / 2, 300, { size: 40, col: '#ff5364' });
     for (const s of ['A', 'B']) {
       const p = state.players[s]; if (!p.connected) continue;
@@ -297,8 +298,17 @@ export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker
 
   // ---------- 一格畫面 ----------
   // list = [[enemy, 平滑後的位置], …]；回傳後由呼叫端接著畫結算文字
-  function draw(state, lt, dt, list, aims, now) {
+  // opt.overlay = 只畫 HUD、節拍圈、準星與 2D 演出（場景與敵人由 3D 畫面負責）；opt.hints / opt.sceneName 換成該模式自己的提示
+  function draw(state, lt, dt, list, aims, now, opt = {}) {
     const beatNow = lt / BEAT;
+    if (opt.overlay) {
+      drawFx(dt);
+      drawHud(state, lt, opt);
+      if (state.phase === 'playing') for (const [e] of list) drawBeatRing(e, beatNow);
+      for (const s of ['A', 'B']) if (state.players[s].connected) drawCrosshair(s, state.players[s], aims[s], dt, state.mag);
+      drawHurt(dt);
+      return;
+    }
     ctx.save();
     if (shake > 0) { shake = Math.max(0, shake - dt * 3); ctx.translate((Math.random() - 0.5) * 22 * shake, (Math.random() - 0.5) * 22 * shake); }
     const dark = drawScene(lt);
@@ -323,12 +333,14 @@ export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker
     if (state.phase === 'playing') for (const [e] of list) drawBeatRing(e, beatNow);
     for (const s of ['A', 'B']) if (state.players[s].connected) drawCrosshair(s, state.players[s], aims[s], dt, state.mag);
     if (state.phase === 'playing') for (const [e, p] of list) drawDanger(e, p, beatNow, now);
-    if (hurt > 0) { // 受傷：只有邊緣泛紅，不做全螢幕閃光
-      hurt = Math.max(0, hurt - dt * 1.8);
-      const g = ctx.createRadialGradient(W / 2, H / 2, 300, W / 2, H / 2, 950);
-      g.addColorStop(0, 'rgba(255,83,100,0)'); g.addColorStop(1, `rgba(255,83,100,${(calm ? 0.4 : 0.7) * hurt})`);
-      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    }
+    drawHurt(dt);
+  }
+  function drawHurt(dt) {
+    if (hurt <= 0) return; // 受傷：只有邊緣泛紅，不做全螢幕閃光
+    hurt = Math.max(0, hurt - dt * 1.8);
+    const g = ctx.createRadialGradient(W / 2, H / 2, 300, W / 2, H / 2, 950);
+    g.addColorStop(0, 'rgba(255,83,100,0)'); g.addColorStop(1, `rgba(255,83,100,${(calm ? 0.4 : 0.7) * hurt})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
   function drawResult(state, drawButton) {
     const clear = state.result === 'clear';
@@ -342,7 +354,7 @@ export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker
       const p = state.players[s]; if (!p.connected && !p.shots) continue;
       const acc = p.shots ? `${Math.round(p.hits / p.shots * 100)}%` : '—';
       const onb = p.hits ? `${Math.round(p.onBeat / p.hits * 100)}%` : '—';   // 合拍率 = 合拍命中 ÷ 全部命中
-      text(`${p.name || (s === 'A' ? '藍槍手' : '橘槍手')}　命中 ${acc}　合拍 ${onb}　紅燈 ${p.weak}　擊倒 ${p.kills}`, W / 2, y, { size: 30, col: COLOR[s] }); y += 46;
+      text(`${p.name || (s === 'A' ? '藍槍手' : '橘槍手')}　命中 ${acc}　合拍 ${onb}　紅燈 ${p.weak}　擊倒 ${p.kills}${p.dodged != null ? `　閃避 ${p.dodged}　攔截 ${p.intercepts}` : ''}`, W / 2, y, { size: p.dodged != null ? 26 : 30, col: COLOR[s] }); y += 46;
     }
     for (const b of state.buttons) drawButton(b);
   }

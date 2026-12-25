@@ -342,6 +342,14 @@ function handleGunMessage(ws, room, msg) {
     case 'reset':
       game.resetMatch();
       return true;
+    case 'slide': { // { p:-1..1, seq, t, reset? } 橫向站位（手機平移 / 拖曳條；顯示端鍵盤玩家要帶 side）
+      if (!side || (isDisplay && !game.players[side].kb)) return true;
+      if (game.slide(side, msg)) room.broadcast({ type: 'pos', side, p: game.players[side].pos, lat: Number(msg.lat) || undefined }, { displaysOnly: true });
+      return true;
+    }
+    case 'gfx':      // 顯示端回報能不能跑 3D（不能就讓末班車靶改進 2D 版）
+      if (isDisplay) game.use3d = msg.three !== false;
+      return true;
     case 'practice': // 顯示端：末班車練習模式開關（大廳才能切）
       if (isDisplay && game.phase === 'lobby') game.practice = !!msg.on;
       return true;

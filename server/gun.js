@@ -7,6 +7,8 @@
 // 兩種模式：endless = 原版無限守線；train = 「末班車」節拍關卡（資料與判定在 public/gun/train-shared.js，與顯示端共用）。
 import { BEAT, LEVEL_SEC, COUNT_IN, ON_BEAT_WINDOW, ON_BEAT_BONUS, TRAIN_TYPES, LEVEL_1, projectTrain, hitTestTrain, weakPoint, beatError } from '../public/gun/train-shared.js';
 
+import { railInitPlayer, railStart, railUpdate, railFire, railSlide, railSnapshot } from './gun-rail.js';
+
 export const FIELD = { w: 1600, h: 900 };
 export const MAG_SIZE = 8;
 export const MAX_HP = 5;
@@ -66,7 +68,9 @@ export class GunGame {
     for (const s of SIDES) this.players[s] = { connected: false, name: '', kb: false, bot: false, x: 0, y: 0, ammo: MAG_SIZE, reloading: false, score: 0, shots: 0, hits: 0, kills: 0, combo: 0, cd: 0, onBeat: 0, weak: 0 };
     this.best = 0; this.bestTrain = 0;
     this.practice = false;      // 末班車練習：保險絲耗盡仍跑完，成績註明為練習
-    this.mode = 'endless';      // endless | train | range（range = 末班車的靜止靶場，用來核對弱點對齊）
+    this.mode = 'endless';      // endless | rail（末班車 3D 第三人稱）| train（末班車 2D 備援）| range（2D 靜止靶場）
+    this.use3d = true;          // 顯示端不能跑 3D 時設成 false，大廳的末班車靶改進 2D 版
+    for (const s of SIDES) railInitPlayer(this.players[s]);
     this.eventSeq = 0;
     this.enemySeq = 0;
     this.time = 0;
@@ -80,6 +84,7 @@ export class GunGame {
     p.connected = !!on; p.kb = !!on && !!kb;
     p.name = on ? (name || (kb ? '滑鼠' : side === 'A' ? '藍槍手' : '橘槍手')) : '';
     p.reloading = false;
+    p.slideSeq = -1; p.slideT = -Infinity; p.posHist = []; // 重連：清掉舊序號與舊片段（位置保留）
   }
   setBot() { /* 射擊遊戲沒有電腦搭檔 */ }
   get humans() { return SIDES.filter((s) => this.players[s].connected).length; }
@@ -97,22 +102,25 @@ export class GunGame {
   }
   start(mode = 'endless') {
     this.resetMatch();
-    this.mode = mode === 'train' || mode === 'range' ? mode : 'endless';
+    this.mode = ['train', 'range', 'rail'].includes(mode) ? mode : 'endless';
     this.phase = 'playing';
     this.emit({ k: 'start', mode: this.mode });
     if (this.mode === 'endless') this.nextWave();
+    if (this.mode === 'rail') railStart(this);
     if (this.mode === 'range') { this.lt = 0; this.rangeSlots = RANGE_SLOTS.map(() => ({ enemy: null, wait: 0 })); }
   }
-  get isTrain() { return this.mode !== 'endless'; } // 使用末班車的投影與弱點判定
+  get isTrain() { return this.mode === 'train' || this.mode === 'range'; } // 使用 2D 末班車的投影與弱點判定
+  get isLevel() { return this.mode === 'train' || this.mode === 'rail'; }   // 有終點的關卡（通關 / 失敗 / 練習）
+  slide(side, msg) { return railSlide(this, side, msg); }
   proj(e) { return this.isTrain ? projectTrain(e) : project(e); }
 
   // 大廳 / 結算畫面的靶子：射它就開始。大廳有兩個（選模式），結算一個（同模式再來）
   get buttons() {
     if (this.phase === 'playing') return [];
-    if (this.phase === 'over') return [{ x: FIELD.w / 2, y: 620, r: 90, label: this.isTrain ? (this.result === 'clear' ? '再搭一班' : '射靶重試') : '再來一局', mode: this.mode, locked: this.phaseTime < OVER_LOCK }];
+    if (this.phase === 'over') return [{ x: FIELD.w / 2, y: 620, r: 90, label: this.isLevel ? (this.result === 'clear' ? '再搭一班' : '射靶重試') : '再來一局', mode: this.mode, locked: this.phaseTime < OVER_LOCK }];
     return [
       { x: 660, y: 560, r: 85, label: '無限守線', sub: '原版：撐越久越好', mode: 'endless', locked: false },
-      { x: 940, y: 560, r: 85, label: '末班車', sub: this.practice ? '雨棚夜市 60 秒 · 練習' : '第一關 雨棚夜市 60 秒', mode: 'train', locked: false },
+      { x: 940, y: 560, r: 85, label: '末班車', sub: this.practice ? '雨棚夜市 60 秒 · 練習' : '第一關 雨棚夜市 60 秒', mode: this.use3d ? 'rail' : 'train', locked: false },
     ];
   }
 
@@ -156,6 +164,7 @@ export class GunGame {
       }
       return { ok: true, hit: false };
     }
+    if (this.mode === 'rail') return railFire(this, side, p, a, lag);
     const train = this.isTrain;
     if (train && this.lt < 0) return { ok: true, hit: false }; // 預備拍：可以試槍，不計分
     p.shots++;
@@ -239,6 +248,7 @@ export class GunGame {
       return;
     }
     this.idle = 0;
+    if (this.mode === 'rail') return railUpdate(this, dt);
     if (this.isTrain) return this.updateTrain(dt);
 
     const speedMul = 1 + Math.min(this.wave - 1, 12) * 0.07;
@@ -331,14 +341,18 @@ export class GunGame {
   }
 
   hurt(e) {
+    const pr = this.proj(e);
+    this.takeHit({ x: pr.x, y: pr.y - pr.h * 0.5 });
+  }
+  // 全隊共用血量扣一格；ev 是附在 hurt 事件上的資料
+  takeHit(ev) {
     this.hp = Math.max(0, this.hp - 1);
     for (const s of SIDES) this.players[s].combo = 0;
-    const pr = this.proj(e);
-    this.emit({ k: 'hurt', x: pr.x, y: pr.y - pr.h * 0.5 });
-    if (this.hp <= 0 && this.mode === 'train' && this.practice) { this.blown = true; return; }
+    this.emit({ k: 'hurt', ...ev });
+    if (this.hp <= 0 && this.isLevel && this.practice) { this.blown = true; return; }
     if (this.hp <= 0) {
       this.phase = 'over'; this.phaseTime = 0;
-      if (this.isTrain) { this.result = 'fail'; this.bestTrain = Math.max(this.bestTrain, this.totalScore); }
+      if (this.mode !== 'endless') { this.result = 'fail'; this.bestTrain = Math.max(this.bestTrain, this.totalScore); }
       else this.best = Math.max(this.best, this.totalScore);
       this.emit({ k: 'over' });
     }
@@ -355,13 +369,15 @@ export class GunGame {
     }
     const train = this.isTrain && this.phase !== 'lobby';
     const beat = this.lt / BEAT;
-    return {
+    const rail = this.mode === 'rail' && this.phase !== 'lobby' ? railSnapshot(this) : null;
+    if (rail) for (const s of SIDES) Object.assign(players[s], rail.players[s]);
+    const snap = {
       game: 'gun', mode: this.phase === 'lobby' ? null : this.mode, phase: this.phase, phaseTime: r1(this.phaseTime),
       lt: r3(this.lt), levelSec: LEVEL_SEC, result: this.result, practice: this.practice, blown: this.blown, paused: this.phase === 'playing' && this.humans === 0,
       wave: this.wave, breakLeft: r1(Math.max(0, this.breakLeft)), left: this.toSpawn + this.enemies.filter((e) => e.type !== 'drone').length,
-      hp: this.hp, maxHp: MAX_HP, mag: MAG_SIZE, score: this.totalScore, best: this.isTrain ? this.bestTrain : this.best,
+      hp: this.hp, maxHp: MAX_HP, mag: MAG_SIZE, score: this.totalScore, best: this.mode === 'endless' ? this.best : this.bestTrain,
       players, buttons: this.buttons,
-      enemies: train ? this.enemies.map((e) => {
+      enemies: rail ? rail.enemies : train ? this.enemies.map((e) => {
         const p = projectTrain(e), w = weakPoint(e.type, p), warn = e.type !== 'drone' && !e.gone && beat >= e.cb;
         return { id: e.id, type: e.type, x: r1(p.x), y: r1(p.y), h: r1(p.h), hp: e.hp, maxHp: e.maxHp, flash: e.flash > 0, ph: r1(e.phase), dir: e.dir,
           wx: w && r1(w.x), wy: w && r1(w.y), wrx: w && r1(w.rx), wry: w && r1(w.ry), cb: Number.isFinite(e.cb) ? e.cb : null, ab: Number.isFinite(e.ab) ? e.ab : null, gone: e.gone,
@@ -369,5 +385,7 @@ export class GunGame {
       }) : this.enemies.map((e) => { const p = project(e); return { id: e.id, type: e.type, x: r1(p.x), y: r1(p.y), h: r1(p.h), hp: e.hp, maxHp: e.maxHp, near: e.t >= 1, atk: e.t >= 1 ? r1(e.atk) : null, flash: e.flash > 0, ph: r1(e.phase), dir: e.dir }; }),
       events: this.events.map(({ at, ...ev }) => ev),
     };
+    if (rail) snap.shots = rail.shots;
+    return snap;
   }
 }
