@@ -22,9 +22,10 @@ assert.ok(rules.covered(), '120 招都有實戰規則')
 
 // ---- 抽選、保底、升級、燼砂 ----
 {
+  assert.deepEqual(COST, { one: 100, ten: 950 }, '抽價是使用者指定的')
   const p = emptyProfile(); p.points = COST.one - 1
   assert.equal(pull(p, 0, 1).ok, false, '點數不足'); assert.equal(p.points, COST.one - 1)
-  p.points = 100000
+  p.points = 1000000
   const rand = lcg(7), seen = [0, 0, 0, 0]
   let sinceEpic = 0, sinceLegend = 0
   for (let i = 0; i < 400; i++) {
@@ -35,7 +36,7 @@ assert.ok(rules.covered(), '120 招都有實戰規則')
       assert.ok(sinceEpic < EPIC_PITY && sinceLegend < LEGEND_PITY, '保底')
     }
   }
-  assert.equal(p.points, 100000 - 400 * COST.ten)
+  assert.equal(p.points, 1000000 - 400 * COST.ten)
   assert.ok(seen[0] > seen[1] && seen[1] > seen[2] && seen[2] > seen[3] && seen[3] > 0, '機率由高到低')
   assert.ok(Object.values(p.altar.own).every((xp) => xp <= STEPS[3]) && p.altar.sand > 0, '滿級後溢出轉成燼砂')
   const q = emptyProfile(); q.points = 1000

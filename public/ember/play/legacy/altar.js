@@ -1,9 +1,9 @@
 // 《燼之旅》燼之祭壇的永久資料：抽選、保底、重複升級、燼砂與配裝。不依賴 DOM，瀏覽器與 Node 測試共用。
-// 規則依 docs/ember-altar.md；價格換算成正式遊戲的通關點數（一趟全破約四百點），原型的 100／950 是試抽頁的假點數。
+// 規則依 docs/ember-altar.md。單抽 100 點、十連 950 點是使用者指定的，不要再換算。
 import { SKILLS } from './skills.js'
 import { cleanKit } from './rules.js'
 
-export const COST = { one: 10, ten: 95 } // 指定職業單抽、十連
+export const COST = { one: 100, ten: 950 } // 指定職業單抽、十連（使用者指定）
 export const RATES = [0.5, 0.3, 0.15, 0.05] // 普通、稀有、史詩、傳說
 export const TIERS = ['普通', '稀有', '史詩', '傳說']
 export const DUP = [10, 15, 25, 50] // 重複取得時依品質加的經驗
