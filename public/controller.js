@@ -221,7 +221,6 @@ function captureBase() {
   baseHeadElev = headElevDeg;
   // 重新以新基準算一次左右傾，當成基準傾角
   const h = baseHeading * DEG;
-  const m = orient;
   const headRight = m.m12 * -Math.cos(h) + m.m22 * Math.sin(h);
   baseTilt = Math.atan2(headRight, Math.max(m.m32, 0.2)) / DEG;
   pitchDelta = 0; tiltDelta = 0;
