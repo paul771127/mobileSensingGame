@@ -1,7 +1,7 @@
 // 《燼之旅》玩法模擬的回歸測試：移動、碰撞、攻擊時機、隔柱判定、尋路、種族被動、合作、升級、通關點數與商店、三境流程
 import assert from 'node:assert/strict';
 import * as meta from '../public/ember/play/meta.js';
-import { PICK_TIME, worldAt, PLAYER_R, PLAYER_SCALE, MAP_SCALE, JOBS, RACES, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
+import { MELEE_JOBS, MELEE_HASTE, PICK_TIME, worldAt, PLAYER_R, PLAYER_SCALE, MAP_SCALE, JOBS, RACES, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
 import { botInput } from './ember-bot.mjs';
 
 const t0 = Date.now();
@@ -42,7 +42,8 @@ test('場地：岩石落點、燈籠與動畫倍率和美術套件 kit.js 一致
   env.rocks.forEach((r, i) => { near(r.x, WORLD.rocks[i].x, 1e-9); near(r.z, WORLD.rocks[i].z, 1e-9); near(r.w, WORLD.rocks[i].w, 1e-9); });
   assert.deepEqual(kit.lanterns, LANTERNS);
   assert.equal(env.tops.length, 4, '四座燈籠的上半部各自獨立，可局部淡出');
-  JOB.forEach((job, j) => assert.equal(kit.swingScale[j], job.scale, '動畫時間倍率與模擬一致'));
+  JOB.forEach((job, j) => near(job.scale, kit.swingScale[j] / (MELEE_JOBS.includes(j) ? MELEE_HASTE : 1), 1e-12, '動畫時間倍率與模擬一致；近戰六職比畫廊快三成'));
+  assert.deepEqual(MELEE_JOBS.map((j) => JOBS[j]), ['劍士', '重錘衛', '槍騎士', '雙刃客', '拳鬥士', '盾衛']); assert.equal(MELEE_HASTE, 1.3);
 });
 
 test('八方向移動：八個方向速度相同，斜向不會變快，面向跟著轉', () => {
@@ -116,7 +117,7 @@ test('閃身：八方向位移一致，無輸入時向後快退，撞到燈座�
 
 test('攻擊時機：四職的接觸時間與動畫一致（0.457／0.614／0.461／0.349 秒）', () => {
   // 後八職取自 docs/ember-travelers.md 的倍率 × 進度；飛行道具以放手時刻為準
-  const expected = [0.457, 0.614, 0.461, 0.349, 0.34 * 0.81, 0.52 * 1.16, 0.46 * 0.92, 0.49 * 1.04, 0.386 * 0.88, 0.55 * 1.1, 0.448 * 1.16, 0.365 * 1.12];
+  const expected = [0.457, 0.614, 0.461, 0.349, 0.34 * 0.81, 0.52 * 1.16, 0.46 * 0.92, 0.49 * 1.04, 0.386 * 0.88, 0.55 * 1.1, 0.448 * 1.16, 0.365 * 1.12].map((t, j) => t / (MELEE_JOBS.includes(j) ? MELEE_HASTE : 1)); // 近戰六職出手快三成
   assert.equal(JOB.length, 12); assert.equal(kit.jobs.length, 12); assert.equal(kit.races.length, 8);
   for (const j of [8, 10, 11]) assert.equal(JOB[j].contact, kit.releaseAt[j], '飛行道具的放手進度與畫廊一致');
   assert.equal(JOB[4].second, kit.secondCut); assert.equal(JOB[11].back, kit.returnCut);
@@ -140,7 +141,7 @@ test('劍士：刀刃由左向右掃過，逐一命中；每刀對同一敵人�
   const when = {};
   run(sim, 1.0, (i) => { for (const [n, e] of [['left', left], ['right', right]]) if (!(n in when) && e.hp < 500) when[n] = i * TICK; });
   assert.ok(when.left < when.right, `左側（-X）應先被掃到：${JSON.stringify(when)}`);
-  assert.ok(when.left >= 0.40 - TICK && when.right <= 0.56 + TICK, '命中都落在 0.40 至 0.56 秒的揮出區間');
+  assert.ok(when.left >= 0.40 * JOB[0].scale - TICK && when.right <= 0.56 * JOB[0].scale + TICK, '命中都落在揮出區間（原 0.40 至 0.56 秒，近戰快三成後等比例提前）');
   assert.equal(left.hp, 500 - JOB[0].dmg); assert.equal(right.hp, 500 - JOB[0].dmg);
   assert.equal(back.hp, 500, '背後的敵人不會被掃到');
 });
@@ -852,7 +853,7 @@ test('雙刃客：兩刀分別在 0.34 與 0.608 結算，同一敵人兩刀全�
   const side = foe(sim, 'guard', -1.9, 2.1, big); // 正左方：在 95° 弧之外
   press(p, 'a'); const at = [];
   let last = e.hp; run(sim, 1, (i) => { if (e.hp < last) { at.push(i * TICK); last = e.hp; } });
-  assert.equal(at.length, 2); near(at[0], 0.34 * 0.81, TICK * 1.5, '第一刀'); near(at[1], 0.608 * 0.81, TICK * 1.5, '第二刀');
+  assert.equal(at.length, 2); near(at[0], 0.34 * JOB[4].scale, TICK * 1.5, '第一刀'); near(at[1], 0.608 * JOB[4].scale, TICK * 1.5, '第二刀');
   assert.equal(e.hp, 500 - 11 - (11 + 3)); assert.equal(side.hp, 500, '弧外不中');
   assert.equal(p.combo, 1, '兩刀只算一次連擊');
   sim = sandbox({ job: 4 }); p = P(sim); p.up.tech = 2; put(p, 0, 2, 0); e = foe(sim, 'guard', 0, 3.2, big);
@@ -919,17 +920,17 @@ test('機弩手：箭矢最多貫穿兩個敵人 23／16，第三個不中；透
 
 test('盾衛：進度 0.20–0.48 正面受傷減半且不被打斷；背後與地面攻擊擋不住；擋下後盾擊 +10', () => {
   const at = (sec) => { const sim = sandbox({ job: 9 }); const p = P(sim); put(p, 0, 2, 0); const e = foe(sim, 'guard', 0, 3.3, big); press(p, 'a'); run(sim, sec); return { sim, p, e }; };
-  let { sim, p, e } = at(0.3 * 1.1);
+  let { sim, p, e } = at(0.3 * JOB[9].scale);
   assert.equal(sim.hurtPlayer(p, 20, 0, 4), 'hit'); assert.equal(p.hp, 90, '正面減半'); assert.equal(p.state, 'attack', '不被打斷');
   run(sim, 1); assert.equal(e.hp, 500 - 34, '格擋成功，盾擊 24 + 10');
-  ({ sim, p, e } = at(0.3 * 1.1)); p.up.tech = 2; sim.hurtPlayer(p, 20, 0, 4); run(sim, 1); assert.equal(e.hp, 500 - 40, '反震每級 +3');
-  ({ sim, p, e } = at(0.3 * 1.1)); sim.hurtPlayer(p, 20, 0, 0); assert.equal(p.hp, 80, '背後來的擋不住'); assert.equal(p.state, 'hurt');
-  ({ sim, p, e } = at(0.3 * 1.1)); sim.hurtPlayer(p, 20, 0, 4, true); assert.equal(p.hp, 80, '地面攻擊擋不住');
-  ({ sim, p, e } = at(0.1 * 1.1)); sim.hurtPlayer(p, 20, 0, 4); assert.equal(p.hp, 80, '還沒舉好盾');
-  ({ sim, p, e } = at(0.5 * 1.1)); sim.hurtPlayer(p, 20, 0, 4); assert.equal(p.hp, 80, '盾已經推出去');
+  ({ sim, p, e } = at(0.3 * JOB[9].scale)); p.up.tech = 2; sim.hurtPlayer(p, 20, 0, 4); run(sim, 1); assert.equal(e.hp, 500 - 40, '反震每級 +3');
+  ({ sim, p, e } = at(0.3 * JOB[9].scale)); sim.hurtPlayer(p, 20, 0, 0); assert.equal(p.hp, 80, '背後來的擋不住'); assert.equal(p.state, 'hurt');
+  ({ sim, p, e } = at(0.3 * JOB[9].scale)); sim.hurtPlayer(p, 20, 0, 4, true); assert.equal(p.hp, 80, '地面攻擊擋不住');
+  ({ sim, p, e } = at(0.1 * JOB[9].scale)); sim.hurtPlayer(p, 20, 0, 4); assert.equal(p.hp, 80, '還沒舉好盾');
+  ({ sim, p, e } = at(0.5 * JOB[9].scale)); sim.hurtPlayer(p, 20, 0, 4); assert.equal(p.hp, 80, '盾已經推出去');
   ({ sim, p, e } = at(1.2)); assert.equal(e.hp, 500 - 24, '沒擋到東西：盾擊 24');
   // 落葉圈落在舉盾的盾衛身上：照常全額
-  ({ sim, p, e } = at(0.25 * 1.1)); sim.hazards.push({ id: 997, kind: 'circle', x: p.x, z: p.z + 0.3, r: 1, t: 0, dur: 0.05, dmg: 12 }); run(sim, 0.1); assert.equal(p.hp, 88);
+  ({ sim, p, e } = at(0.25 * JOB[9].scale)); sim.hazards.push({ id: 997, kind: 'circle', x: p.x, z: p.z + 0.3, r: 1, t: 0, dur: 0.05, dmg: 12 }); run(sim, 0.1); assert.equal(p.hp, 88);
 });
 
 test('煉金師：星火瓶落在瞄準的敵人腳下，15 傷後留 2 秒燃燒區每半秒 4；同一人的火區不疊傷；隔柱不炸', () => {
@@ -1389,7 +1390,9 @@ test('煉金師調藥：隊上有站著的煉金師時木箱陶瓶更常掉補�
 });
 
 test('種族大招：詠唱滿才施放；放開就停、被打中斷並鎖 3 秒、閃身可取消；冷卻依強度並可用凝神縮短', async () => {
-  const { ULTS, CHANT_TIME, CHANT_BREAK } = await import('../public/ember/play/sim.js');
+  const { ULTS, CHANT_BREAK } = await import('../public/ember/play/sim.js'); const CHANT_TIME = ULTS[2].chant;
+  for (const u of ULTS) assert.ok(u.chant >= 1.5 && u.chant <= 3);
+  { const by = [...ULTS].sort((a, b) => a.cd - b.cd); for (let i = 1; i < by.length; i++) assert.ok(by[i].chant >= by[i - 1].chant, '冷卻越長的招詠唱越久'); }
   assert.equal(ULTS.length, RACES.length); for (const u of ULTS) assert.ok(u.name && u.desc && u.cd >= 10 && u.cd <= 30, '冷卻都在 30 秒內');
   const chant = (sim, p, sec) => run(sim, sec, () => { p.input.c = true; });
   { // 詠唱中不能移動、不能出手；時間到才施放，之後進入冷卻
@@ -1397,6 +1400,7 @@ test('種族大招：詠唱滿才施放；放開就停、被打中斷並鎖 3 �
     p.input.c = true; p.input.mx = 1; sim.tick(); assert.equal(p.state, 'chant'); press(p, 'a');
     chant(sim, p, CHANT_TIME - 0.2); assert.equal(p.state, 'chant'); near(p.x, 0, 1e-9, '詠唱中不移動'); assert.equal(e.hp, e.maxHp, '還沒施放');
     assert.ok(sim.snapshot().players[0].chant > 0.8);
+    { const s4 = sandbox({ race: 6 }); const q = P(s4); chant(s4, q, 2.8); assert.equal(q.state, 'chant', '山狸族要詠唱 3 秒'); chant(s4, q, 0.3); assert.ok(s4.snapshot().players[0].ultCd > 20); }
     chant(sim, p, 0.3); assert.ok(e.hp < e.maxHp, '施放後命中'); assert.notEqual(p.state, 'chant');
     near(sim.snapshot().players[0].ultCd, ULTS[2].cd, 0.3, '進入冷卻'); assert.equal(sim.snapshot().players[0].ultMax, ULTS[2].cd);
     const hp = e.hp; chant(sim, p, CHANT_TIME + 0.5); assert.equal(e.hp, hp, '冷卻中不能再詠唱');
@@ -1404,8 +1408,8 @@ test('種族大招：詠唱滿才施放；放開就停、被打中斷並鎖 3 �
   }
   { // 放開就停，進度歸零，不進冷卻
     const sim = sandbox({ race: 2 }); const p = P(sim); const e = foe(sim, 'charger', 0, 2);
-    chant(sim, p, 2); p.input.c = false; sim.tick(); assert.equal(p.state, 'idle'); assert.equal(sim.snapshot().players[0].ultCd, 0);
-    chant(sim, p, 2); assert.equal(e.hp, e.maxHp, '要從頭詠唱');
+    chant(sim, p, 1.2); p.input.c = false; sim.tick(); assert.equal(p.state, 'idle'); assert.equal(sim.snapshot().players[0].ultCd, 0);
+    chant(sim, p, 1.2); assert.equal(e.hp, e.maxHp, '要從頭詠唱');
   }
   { // 被打中：中斷並鎖一會；被護盾全吸收的攻擊也算；閃過不算
     const sim = sandbox({ race: 2 }); const p = P(sim); put(p, 0, 0, 0);

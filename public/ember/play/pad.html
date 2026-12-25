@@ -144,6 +144,9 @@
       #chant { padding: .5em .9em; font-size: 13px; border-color: #c9a6ff88; }
       #chant.on { background: #c9a6ff; color: #2a1a3a; }
       #ult { min-height: 30px; font-size: 13px; color: #d9c2ff; letter-spacing: .04em; }
+      #ultBar { height: 10px; margin: 4px auto 2px; width: min(70%, 420px); border-radius: 6px; background: #2a1d38; border: 1px solid #c9a6ff55; overflow: hidden; visibility: hidden; }
+      #ultBar.on { visibility: visible; }
+      #ultBar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #b48cff, #fff); }
       #dot {
         width: 20px;
         height: 20px;
@@ -253,6 +256,7 @@
         <span id="hint">按校正啟用傾斜操控</span>
         <button id="chant">按住詠唱</button>
       </footer>
+      <div id="ultBar"><i></i></div>
       <div id="ult"></div>
     </main>
     <section id="pick" hidden>

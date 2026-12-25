@@ -32,7 +32,7 @@ a{color:#ffe28a}
 .bar{height:.7em;border-radius:1em;background:#0b1a1e;margin:.4em 0 .25em;overflow:hidden;position:relative}
 .bar i{position:absolute;left:0;top:0;height:100%;background:#7fe07a;transition:width .12s}.bar i.sh{background:#7ce6ff;opacity:.85}
 .bar.low i:first-child{background:#ff6b55}
-.cd{height:.28em;border-radius:1em;background:#0b1a1e;overflow:hidden}.cd i{display:block;height:100%;background:#ffe28a}
+.cd{height:.28em;border-radius:1em;background:#0b1a1e;overflow:hidden}.cd i{display:block;height:100%;background:#ffe28a}.cd.ult{margin-top:.18em}.cd.ult i{background:#b48cff}.cd.ult i.chant{background:#fff;box-shadow:0 0 .5em #d9c2ff}
 .xp{display:flex;align-items:center;gap:.5em;margin-top:.3em;font-size:.74em;color:#ffe28a}.xp div{flex:1;height:.4em;border-radius:1em;background:#0b1a1e;overflow:hidden}.xp i{display:block;height:100%;background:#c9a3ff;transition:width .2s}
 .ups{font-size:.68em;font-weight:normal;color:#d9c8ff;white-space:normal;max-width:24em}
 #levelup{gap:.9em}
@@ -79,6 +79,13 @@ table.stats{border-collapse:collapse;font-weight:normal}table.stats td,table.sta
 #tUlt{right:8vmin;bottom:50vh;width:14vmin!important;height:14vmin!important}#tAtk{right:5vw;bottom:24vh}#tDodge{right:27vmin;bottom:16vh;width:15vmin!important;height:15vmin!important}
 @media(max-width:820px){.card p,.ups,#help{display:none}.opts{flex-direction:column}.pickrow h3 small{float:none;display:block}.card{min-width:0;flex:1}}
 </style><link rel="stylesheet" href="maple.css"></head><body>
+<div id="oops" hidden style="position:fixed;left:0;right:0;top:0;z-index:99;padding:.6em 1em;background:#7a1f1fee;color:#fff;font:600 13px system-ui;white-space:pre-wrap;pointer-events:none"></div>
+<script>
+// 程式出錯時把訊息顯示在畫面上（含模組載入失敗），方便截圖回報；同一則訊息只顯示一次
+window.emberReport = (e) => { const t = String(e && (e.stack || e.message) || e).split('\n').slice(0, 3).join('\n'), el = document.getElementById('oops'); if (window.emberLast === t) return; window.emberLast = t; console.error(e); el.hidden = false; el.textContent = /WebGL/i.test(t) ? '瀏覽器無法啟動 3D 繪圖（WebGL），遊戲畫面開不起來——這不是遊戲存檔或程式的問題。\n請完全關閉瀏覽器再重開（Chrome 右上角若有「完成更新」請先按它）；仍不行的話，到瀏覽器設定開啟「使用硬體加速」，或關掉其他有 3D 畫面的分頁。\n' + t.split('\n')[0] : '程式發生錯誤，請截圖回報並重新整理頁面：\n' + t }
+addEventListener('error', (e) => window.emberReport(e.error || e.message))
+addEventListener('unhandledrejection', (e) => window.emberReport(e.reason))
+</script>
 <button id="pause" hidden title="全隊暫停（P）">Ⅱ 暫停</button>
 <div id="paused" hidden>
   <strong>全隊暫停中</strong><p>任何旅人都能繼續遊戲</p>

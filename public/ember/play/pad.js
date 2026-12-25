@@ -90,6 +90,8 @@ function neutral() {
 function showGauge(m) {
   const label = el('ult').querySelector('span')
   if (!label) return
+  el('ultBar').classList.toggle('on', !!m.chant)
+  el('ultBar').firstElementChild.style.width = m.chant * 100 + '%'
   paintRing(el('ult').querySelector('svg'),m)
   label.textContent = m.ult + (m.chant ? ' 詠唱 '+Math.round(m.chant*100)+'%' : m.ultReady ? ' 就緒 · 上下搖晃手機詠唱' : (m.ultBroken?' 中斷 ':' 冷卻 ')+m.ultCd+' 秒')
 }
@@ -103,6 +105,7 @@ function show(m) {
   el('pick').hidden = !picking || !!m.paused
   el('seat').textContent = '旅人 ' + m.seat
   el('ult').innerHTML = m.ult ? crest(m.race,m.color)+'<span></span>' : ''
+  el('ultBar').classList.remove('on')
   if (m.ult) showGauge(m)
   const over = { defeat: '全隊倒下 · 稍候按攻擊開新旅途', victory: '通關 · 稍候按攻擊再走一趟' }[m.phase]
   if (over || el('hint').dataset.over) el('hint').textContent = over || (enabled ? '傾斜移動，長按連攻' : '按校正啟用傾斜操控')

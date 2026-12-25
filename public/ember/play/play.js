@@ -18,7 +18,7 @@ import {makeFoe,drawFoe,disposeFoe} from './maple-cast.js'
 // 《燼之旅》遊玩入口：渲染、輸入、介面與連線。玩法規則全在 sim.js，這裡只把狀態畫出來。
 // 單人與同機合作在瀏覽器內直接跑模擬；連線合作改由伺服器跑同一份模擬並廣播狀態。
 import * as kit from '../kit.js'
-import { PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, DASH_TRAITS, ULTS, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
+import { PLAYER_SCALE, MAP_SCALE, EmberSim, RACES, JOBS, TECHNIQUES, RACE_PASSIVES, DASH_TRAITS, ULTS, JOB, JOB_NOTES, ENEMY, MAX_PLAYERS, UPGRADES } from './sim.js'
 import { SHOP, PERK_KEYS, JOB_COST, cleanProfile, buy, claim, claimStage, priceOf, unlockJob, carry } from './meta.js'
 import {impact} from './realm-fx.js'
 import {atlas,realmCourt} from './realms.js'
@@ -670,8 +670,8 @@ function updateHud(now) {
       <h3><span>${crest(p.race,ULTS[p.race]?.color)}${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
       ${buildNames(p).length ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
       <div class="gearLine">◆ ${p.bag.gold}　${p.bag.items.map(id=>relics[id][0]).join(' · ')}</div>
-      <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}<br>衝刺・${DASH_TRAITS[p.race]?.slice(0,2).join('　') || ''}<br>大招・${ULTS[p.race] ? ULTS[p.race].name+'　'+ULTS[p.race].desc+'（冷卻 '+ULTS[p.race].cd+' 秒）' : ''}</p>
-      <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div>
+      <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}<br>衝刺・${DASH_TRAITS[p.race]?.slice(0,2).join('　') || ''}<br>大招・${ULTS[p.race] ? ULTS[p.race].name+'　'+ULTS[p.race].desc+'（詠唱 '+ULTS[p.race].chant+' 秒，冷卻 '+ULTS[p.race].cd+' 秒）' : ''}</p>
+      <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div><div class="cd ult"><i></i></div>
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : i === 3 ? 'elite' : ''}"></i>`).join('')
     document.title = `燼之旅　｜　${state.realm}`
@@ -692,6 +692,7 @@ function updateHud(now) {
     bar.children[0].style.width = (100 * p.hp) / p.maxHp + '%'
     bar.children[1].style.width = min(100, (100 * p.shield) / p.maxHp) + '%'
     c.querySelector('.cd i').style.width = 100 * (1 - p.cd) + '%'
+    { const u = c.querySelector('.ult i'); u.style.width = 100 * (p.chant || (p.ultMax ? 1 - min(1, p.ultCd / p.ultMax) : 0)) + '%'; u.classList.toggle('chant', !!p.chant) } // 大招：平常是冷卻進度，詠唱時是詠唱進度
     // 等級與經驗各人獨立
     c.querySelector('.xp b').textContent = `Lv.${p.level}`
     c.querySelector('.xp i').style.width = min(100, (100 * p.xp) / p.need) + '%'
@@ -752,7 +753,7 @@ function drawHero(v, p, dt, t, age) {
   const targetYaw=p.state==='dodge'&&abs(wrap(v.dodgeStart-p.yaw))>1.1?v.dodgeStart:p.yaw
   v.yaw += wrap(targetYaw - v.yaw) * (1 - Math.exp(-k * dt))
   // 動作切換（出手、閃身、受擊、倒地、接下一擊）時，從目前姿勢以 0.1 秒混合過去
-  const swing = p.swing < 0 ? -1 : p.swing + age / kit.swingScale[p.job]
+  const swing = p.swing < 0 ? -1 : p.swing + age / JOB[p.job].scale // 實戰的揮擊長度以模擬為準（近戰比畫廊快三成）
   const dodge = p.dodge < 0 ? -1 : p.dodge + age
   if (p.state !== v.state || (swing >= 0 && swing < v.swing - 0.2) || (swing >= 0 && v.swing < 0)) { v.from = kit.capturePose(hero); v.mix = 0 }
   v.state = p.state; v.swing = swing
@@ -948,6 +949,19 @@ function drawOverlay(dt) {
     ctx.fillStyle = '#1b0f14cc'; ctx.fillRect(x - w / 2 - 1, y - 3, w + 2, 6)
     ctx.fillStyle = e.state === 'broken' ? '#fff5c1' : def.elite ? '#ffb342' : '#ff5a3c'; ctx.fillRect(x - w / 2, y - 2, (w * e.hp) / e.maxHp, 4)
   }
+  // 詠唱進度條：浮在詠唱者頭上，滿了就施放
+  for (const p of state.players) {
+    if (!p.chant || p.race < 0) continue
+    const [x, y0, ok] = project(p.x, 3.25 * PLAYER_SCALE, p.z)
+    if (!ok) continue
+    const U = ULTS[p.race], w = unit * 7, h = max(6, unit * 0.55), y = y0 - unit * (state.players.length > 1 ? 1.5 : 0.4)
+    ctx.fillStyle = '#120b1ee0'; ctx.fillRect(x - w / 2 - 2, y - h / 2 - 2, w + 4, h + 4)
+    ctx.fillStyle = '#3a2a4a'; ctx.fillRect(x - w / 2, y - h / 2, w, h)
+    ctx.fillStyle = css(U.color); ctx.fillRect(x - w / 2, y - h / 2, w * min(1, p.chant), h)
+    ctx.font = `bold ${unit * 0.9}px system-ui,sans-serif`; ctx.lineWidth = 4; ctx.strokeStyle = '#120b1ecc'; ctx.fillStyle = '#fff'
+    const label = `詠唱 ${U.name}`
+    ctx.strokeText(label, x, y - h / 2 - unit * 0.45); ctx.fillText(label, x, y - h / 2 - unit * 0.45)
+  }
   // 旅人名牌：多人時顯示，倒地者顯示扶起進度
   if (state.players.length > 1) for (const p of state.players) {
     if (p.race < 0) continue
@@ -972,7 +986,12 @@ function drawOverlay(dt) {
 }
 
 let last = performance.now()
+// 每一格包在 try 裡：某一格出錯不能讓整個迴圈停掉（停掉後畫面凍結、按鈕看起來沒反應），錯誤顯示在畫面上方便回報
 function frame(now) {
+  try { step(now) } catch (e) { window.emberReport?.(e) }
+  requestAnimationFrame(frame)
+}
+function step(now) {
   const dt = min(0.1, (now - last) / 1000), t = (now - frozenTime) / 1000
   last = now
   const pads = readPads()
@@ -989,10 +1008,7 @@ function frame(now) {
     if (s !== lastSent || now - sentAt > 250) { lastSent = s; sentAt = now; ws.send(JSON.stringify({ type: 'ember_input', ...inp })) }
   }
   phone.sync(state,mode,myId)
-  if (state?.paused) {
-    requestAnimationFrame(frame)
-    return
-  }
+  if (state?.paused) return
   if (state && state.phase !== 'lobby') drawWorld(dt, t)
   drawFx(dt, t)
   // 沿用畫廊的鏡頭參數：仰角 0.693、方位角 -0.15
@@ -1005,7 +1021,6 @@ function frame(now) {
   camera.updateMatrixWorld()
   drawOverlay(dt)
   updateHud(now)
-  requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
 

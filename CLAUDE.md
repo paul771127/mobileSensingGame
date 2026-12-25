@@ -16,7 +16,7 @@
 
 夕楓城前七關與落楓劍聖的配樂、四職及敵人音效已接入。請讀 [聲音交接](docs/ember-audio.md)，保留敵方受擊事件的攻擊者職業欄位 `hit.job`，前後端一起更新。
 
-八族十二職美術已在 /ember 動作畫廊展示，也已接入實戰：`/ember/play` 的單人、合作、連線都會抽八族與已解鎖的十二職，後八職各 80 點解鎖。規格見 [新增旅人設計與接觸時間](docs/ember-travelers.md)，數值在 `sim.js` 的 `JOB`，飛行道具與持續區域是快照的 `shots`、`zones`。後八職的音效、圖示與實戰特效已接入，事件規格在 `docs/ember-play.md` 的「七、八族十二職」。
+八族十二職美術已在 /ember 動作畫廊展示，也已接入實戰：`/ember/play` 的單人、合作、連線都會抽八族與已解鎖的十二職，後八職各 80 點解鎖。規格見 [新增旅人設計與接觸時間](docs/ember-travelers.md)，數值在 `sim.js` 的 `JOB`（近戰六職——劍士、重錘衛、槍騎士、雙刃客、拳鬥士、盾衛——出手快三成是使用者指定的，`MELEE_HASTE`；JOB 表與畫廊的 kit.swingScale 保留美術原速，實戰畫面讀換算後的 `JOB[job].scale`），飛行道具與持續區域是快照的 `shots`、`zones`。後八職的音效、圖示與實戰特效已接入，事件規格在 `docs/ember-play.md` 的「七、八族十二職」。
 
 ## 雙倍地圖及七境巡覽
 
@@ -36,4 +36,4 @@
 
 ## 種族大招與詠唱
 
-每族一招大招（`sim.js` 的 `ULTS`，規格見 docs/ember-travelers.md 的「種族大招」）：手機上下搖晃或按住詠唱鍵 2.5 秒後施放，被打中就中斷，冷卻依強度而定且全部在 30 秒內——這是使用者指定的。閃身冷卻不能被任何卡片、裝備或被動縮短，原本縮短閃身冷卻的（凝神、流雲、風神之羽、踏雪）一律改成縮短大招冷卻——也是使用者指定的。輸入欄位是 `c`，前後端與手把（pad.js、pair-pad.js、server/ember-pad.js、server/ember.js）一起更新。八族施放與詠唱動作在 ultimate-art.js，主畫面與手機共用 ultimate-ui.js，音效由 audio/mixer.js 播放 ultimates.wav。接線與測試見 docs/ember-travelers.md。更新時一起部署 server/ember-pad.js、server/ember.js 和網頁。
+每族一招大招（`sim.js` 的 `ULTS`，規格見 docs/ember-travelers.md 的「種族大招」）：手機上下搖晃或按住詠唱鍵 各族指定時間（1.5～3 秒）後施放，被打中就中斷，冷卻依強度而定且全部在 30 秒內——這是使用者指定的。閃身冷卻不能被任何卡片、裝備或被動縮短，原本縮短閃身冷卻的（凝神、流雲、風神之羽、踏雪）一律改成縮短大招冷卻——也是使用者指定的。輸入欄位是 `c`，前後端與手把（pad.js、pair-pad.js、server/ember-pad.js、server/ember.js）一起更新。八族施放與詠唱動作在 ultimate-art.js，主畫面與手機共用 ultimate-ui.js，音效由 audio/mixer.js 播放 ultimates.wav。接線與測試見 docs/ember-travelers.md。更新時一起部署 server/ember-pad.js、server/ember.js 和網頁。
