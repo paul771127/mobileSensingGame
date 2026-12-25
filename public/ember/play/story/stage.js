@@ -1,3 +1,4 @@
+import { speakerAt } from './dialogue.js'
 import {
   batch,
   buildHero,
@@ -138,13 +139,41 @@ export function stage(scene, shot) {
     wander = nameless(root)
   lamp.root.position.set(-1.05, 0, 0.33)
   wander.root.position.x = 0.86
-  wander.root.visible = !boss
+  wander.root.visible = !boss && !['wake', '1-enter', 'altar', '1-elite', '1-clear'].includes(shot.id)
   const shard = group(root, -0.17, 1.37, 0.39)
   jewel(shard, accent, 0, 0, 0, 0.108, 0.242)
   ring(shard, gold, 0, 0.268, 0.009).rotation.x = 0.98
   const sparks = Array.from({ length: 96 }, (_, i) =>
     jewel(root, i % 3 ? gold : accent, 0, 0, 0, 0.009 + (i % 4) * 0.004, 0.031),
   )
+  const leaf = shot.id === '1-enter' ? group(root) : null
+  if (leaf) {
+    const outline = new T.Shape()
+    outline.moveTo(0, 0)
+    for (const [x, y] of [
+      [-1, 0.13],
+      [-0.64, 0.32],
+      [-1.22, 0.8],
+      [-0.53, 0.64],
+      [-0.74, 1.37],
+      [-0.24, 0.97],
+      [0, 1.88],
+      [0.24, 0.97],
+      [0.74, 1.37],
+      [0.53, 0.64],
+      [1.22, 0.8],
+      [0.64, 0.32],
+      [1, 0.13],
+      [0, 0],
+    ])
+      outline.lineTo(x, y)
+    const red = light(0xff451c)
+    red.side = T.DoubleSide
+    mesh(leaf, new T.ShapeGeometry(outline), red)
+    for (const x of [-1, 0, 1])
+      rod(leaf, gold, [0, -0.42, 0.02], [x * 0.69, x === 0 ? 1.43 : 0.52, 0.02], 0.024, 0.008)
+    leaf.scale.setScalar(0.19)
+  }
   let v, e
   if (boss) {
     const type = foes[r]
@@ -160,8 +189,28 @@ export function stage(scene, shot) {
       girl.root.position.y = (1 - w) * 1.85
       girl.head.rotation.x += 0.35 * (1 - ramp(t, 3.16, 4.1))
     }
-    lamp.pose(t, shot.pose)
+    if (leaf) {
+      const drop = ramp(t, 6.4, 9.38)
+      leaf.visible = t > 6.4
+      leaf.position.set(
+        0.48 + 0.95 * (1 - drop) + 0.13 * sin(2 * t),
+        3.99 - 2.72 * drop + 0.07 * sin(3 * t),
+        0.77,
+      )
+      leaf.rotation.set(-0.18 + 0.15 * sin(t * 3), 0.42 * sin(3 * t), 0.49 * cos(t * 2) + 5 * (1 - drop))
+    }
+    const { who, elapsed } = speakerAt(shot, t)
+    const speaking = who === '燈璃'
+    const phrase = ramp(elapsed, 0, 0.31) * (1 - ramp(elapsed, 3.3, 4.29))
+    lamp.pose(t, shot.pose === 'talk' ? 'idle' : shot.pose)
+    if (speaking) {
+      lamp.body.rotation.x += 0.087 * Math.sin(elapsed * 7) * phrase
+      lamp.body.position.y += 0.04 * Math.sin(elapsed * 5) * phrase
+    }
+    if (shot.id === 'wake') lamp.root.position.x = -0.75
+    if (shot.id === '1-enter') lamp.root.position.x = -0.88
     wander.pose(t, shot.gesture)
+    if (who === '無名旅人') wander.head.rotation.x += 0.06 * Math.sin(elapsed * 5) * phrase
     if (v) {
       e.t = t
       ;(r ? poseActor : drawFoe)(v, e, dt, t)
@@ -184,7 +233,6 @@ export function stage(scene, shot) {
       moon.position.x = 0.87 * (1 - rise)
     }
     if (fx === 'leave') {
-      shard.position.y -= 0.96 * rise
       shard.position.z = 0.39 + rise
     }
     if (fx === 'return') {
@@ -192,9 +240,9 @@ export function stage(scene, shot) {
       wander.root.rotation.y = -0.82 * (1 - ramp(t, 0, 1.14))
     }
 
-    shard.visible = !boss && fx !== 'last'
+    shard.visible = !boss && !leaf && fx !== 'last' && shot.id !== 'wake'
     shard.rotation.y = t * 1.21
-    shard.position.y = 1.379 + 0.081 * sin(t * 3)
+    shard.position.y = 1.379 + 0.081 * sin(t * 3) - (fx === 'leave' ? 0.96 * rise : 0)
     shard.scale.setScalar(
       fx === 'absorb' || fx === 'break' ? 1 - 0.999 * burst : fx === 'shard' ? 1.46 : 1,
     )

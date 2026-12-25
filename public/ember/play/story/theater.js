@@ -1,3 +1,4 @@
+import {caption,cameraFor} from './conversation.js'
 // 主線過場的播放器：在獨立的 Three.Scene 裡畫 Codex 的分鏡，沿用主畫面的 renderer。
 // 只管畫面、字幕與配樂；什麼時候播、播到哪、能不能略過都由呼叫端（play.js，依模擬快照）決定。
 import * as T from 'three'
@@ -25,7 +26,7 @@ export function theater(box) {
       shot = next; view = stage(scene, shot)
       if (track !== shot.track) { music?.close(); track = shot.track; music = score(track) }
       music.cue(shot.cue)
-      who.textContent = shot.who; line.textContent = shot.line; title.textContent = shot.title
+      caption(shot,0,who,line,title)
       box.hidden = false; document.body.classList.add('cut')
       return true
     },
@@ -35,9 +36,8 @@ export function theater(box) {
       const size = renderer.getSize(new T.Vector2())
       camera.aspect = size.x / size.y; camera.updateProjectionMatrix()
       view.frame(age, dt)
-      const distance = Math.max(shot.boss ? 7.52 : 6.15, 6.62 / camera.aspect)
-      camera.position.set(0.29 * Math.sin(age * 0.36), 2.36, distance + 0.34 * Math.exp(-age * 0.57))
-      camera.lookAt(0, 1.19, 0)
+      caption(shot,age,who,line,title)
+      cameraFor(camera,shot,age)
       renderer.render(scene, camera)
       bar.style.width = Math.min(100, (100 * age) / total) + '%'
       if (note.textContent !== hint) note.textContent = hint

@@ -1,3 +1,5 @@
+import { duration } from './dialogue.js'
+import { caption, cameraFor } from './conversation.js'
 import * as T from 'three'
 import { stage } from './stage.js'
 import { scenes } from './script.js'
@@ -45,8 +47,7 @@ function play(i) {
   index = (i + scenes.length) % scenes.length
   const shot = scenes[index]
   select.selectedIndex = index
-  $('span').textContent = shot.who
-  $('p').textContent = shot.line
+  caption(shot, 0, $('span'), $('p'))
   view?.dispose()
   view = stage(scene, shot)
   age = 0
@@ -99,10 +100,18 @@ renderer.setAnimationLoop((now) => {
   last = now
   if (document.querySelector('.ritual[open]')) return
   age += dt
-  if (age > 6.5 && auto) play(index + 1)
+  if (age >= duration(scenes[index].id) && auto) {
+    // The altar, retry and alternate endings are separate scenes, not consecutive events.
+    const id = scenes[index].id
+    if (id === 'wake') play(scenes.findIndex((s) => s.id === '1-enter'))
+    else if (id.includes('-') && id !== '8-clear') play(index + 1)
+    else {
+      auto = false
+      $('#auto').textContent = '連播'
+    }
+  }
   view.frame(age, dt)
-  const distance = Math.max(scenes[index].boss ? 7.52 : 6.15, 6.62 / camera.aspect)
-  camera.position.set(0.29 * Math.sin(age * 0.36), 2.36, distance + 0.34 * Math.exp(-age * 0.57))
-  camera.lookAt(0, 1.19, 0)
+  caption(scenes[index], age, $('span'), $('p'))
+  cameraFor(camera, scenes[index], age)
   renderer.render(scene, camera)
 })

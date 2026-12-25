@@ -1,3 +1,4 @@
+import { linesFor } from './dialogue.js'
 import { ENEMY, REALMS } from '../sim.js'
 export const foes = ['saint', 'tengu', 'dragon', 'raksha', 'queen', 'oracle', 'fox', 'eclipse']
 const chapters = [
@@ -71,7 +72,12 @@ const fairy = '燈璃',
   story = '殘響'
 export const scenes = []
 function add(id, realm, title, who, line, pose, gesture, fx, cue, track = 'lantern', boss = false) {
-  scenes.push({ id, realm, title, who, line, pose, gesture, fx, cue, track, boss })
+  const shot = { id, realm, title, who, line, pose, gesture, fx, cue, track, boss }
+  shot.lines = linesFor(shot)
+  const first = shot.lines[0]
+  shot.who = first[0]
+  shot.line = first[1]
+  scenes.push(shot)
 }
 add(
   'wake',

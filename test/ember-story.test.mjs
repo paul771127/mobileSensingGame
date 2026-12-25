@@ -4,11 +4,21 @@ import { scenes } from '../public/ember/play/story/script.js'
 import { stage } from '../public/ember/play/story/stage.js'
 import { cards } from '../public/ember/play/story/ritual.js'
 import { pull, emptyAltar } from '../public/ember/play/legacy/altar.js'
+import { speakerAt, duration } from '../public/ember/play/story/dialogue.js'
 const scene = new Scene()
 assert.equal(new Set(scenes.map((s) => s.id)).size, 50)
 for (const shot of scenes) {
+  const brief = shot.id.endsWith('-half')
+  assert.ok(brief ? shot.lines.length === 1 : new Set(shot.lines.map(([name]) => name)).size >= 2, shot.id)
+  const seconds = duration(shot.id)
+  shot.lines.forEach(([who, line], i) => {
+    assert.ok(who && line, shot.id)
+    const turn = speakerAt(shot, (i + 0.5) * seconds / shot.lines.length)
+    assert.deepEqual([turn.who, turn.line, turn.index], [who, line, i])
+  })
+  assert.equal(speakerAt(shot, seconds + .5).index, shot.lines.length - 1)
   const view = stage(scene, shot)
-  for (const t of [0, 0.24, 0.77, 1.61, 3.4]) {
+  for (const t of [0, 0.24, 0.77, 1.61, 3.4, seconds / 2, seconds - 0.1]) {
     view.frame(t)
     scene.updateMatrixWorld()
     scene.traverse((o) => assert.ok(o.matrixWorld.elements.every(Number.isFinite), shot.id))
@@ -43,19 +53,19 @@ console.log('✓ 50 段劇情演出、八境首領、十連跨級與溢出')
   const press = (s, id) => { const p = s.players.get(id); s.setInput(id, { mx: 0, mz: 0, a: p.input.a + 1, d: p.input.d }) }
   // 把這一關打完：清掉所有敵人直到過關流程開始
   const win = (s) => { for (let i = 0; i < 4000 && s.phase === 'fight'; i++) { for (const e of s.enemies) if (!e.def.prop) e.hp = 0; s.pending = []; s.tick() } }
-  const through = (s) => { for (let i = 0; i < 40 && s.phase === 'story'; i++) run(s, tale.BEAT + 0.1) }
+  const through = (s) => { for (let i = 0; i < 40 && s.phase === 'story'; i++) run(s, tale.duration(s.story.id) + 0.1) }
 
   // 沒開劇情（測試預設、舊呼叫端）：流程和以前一樣
   { const s = new EmberSim({ seed: 4 }); s.addPlayer('a'); s.startJourney(); assert.equal(s.phase, 'intro'); assert.equal(s.snapshot().story, null) }
 
-  // 開場：初醒 → 第一境進場，各 6.5 秒，播完才進 intro；戰場凍結
+  // 開場：初醒 → 第一境進場，依對話長度播放，播完才進 intro；戰場凍結
   {
     const s = make(); s.startJourney()
-    assert.equal(s.phase, 'story'); assert.deepEqual(beats(s), ['wake']); assert.deepEqual(s.snapshot().story, { id: 'wake', t: 0, dur: tale.BEAT, skip: [] })
+    assert.equal(s.phase, 'story'); assert.deepEqual(beats(s), ['wake']); assert.deepEqual(s.snapshot().story, { id: 'wake', t: 0, dur: tale.duration('wake'), skip: [] })
     const p = s.players.get('p0'), x = p.x
     s.setInput('p0', { mx: 1, mz: 0, a: 0, d: 0 }); run(s, 1); assert.equal(p.x, x, '過場中不能動'); assert.equal(s.enemies.filter((e) => !e.def.prop).length, 0)
-    run(s, tale.BEAT - 0.9); assert.deepEqual(beats(s), ['wake', '1-enter'])
-    run(s, tale.BEAT + 0.1); assert.equal(s.phase, 'intro'); assert.equal(s.snapshot().story, null)
+    run(s, tale.duration('wake') - 0.9); assert.deepEqual(beats(s), ['wake', '1-enter'])
+    run(s, tale.duration(s.story.id) + 0.1); assert.equal(s.phase, 'intro'); assert.equal(s.snapshot().story, null)
     assert.deepEqual(p.perks.story.seen, ['wake', '1-enter'])
     // 同一趟再進同一段不重播；看過的人下一趟也不播
     const again = make(1, [{ story: { seen: ['wake', '1-enter'], runs: 0 } }]); again.startJourney(); assert.equal(again.phase, 'intro')

@@ -1038,7 +1038,7 @@ function brief(id) {
   $('storyBrief').hidden = false; briefUntil = performance.now() + 4500
 }
 const skipStory = () => {
-  if (soloBeat) { if (soloBeat.t >= tale.SKIP_AFTER) soloBeat.t = tale.BEAT; return }
+  if (soloBeat) { if (soloBeat.t >= tale.SKIP_AFTER) soloBeat.t = tale.duration(soloBeat.id); return }
   if (state?.phase !== 'story') return
   if (mode === 'net') { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'ember_cmd', cmd: 'skip' })) }
   else if (sim) for (const id of sim.players.keys()) sim.skipStory(id) // 同機共用一個畫面：按一下就全員略過
@@ -1052,14 +1052,14 @@ function playStory(dt, now) {
     soloBeat = null
     if (!cinema.open(s.id)) return false
     seeStory(s.id)
-    const age = s.t + (mode === 'net' ? min(0.5, (now - stateAt) / 1000) : 0), n = state.players.length
+    const age = s.t + (mode === 'net' && !state.paused ? min(0.5, (now - stateAt) / 1000) : 0), n = state.players.length
     cinema.frame(renderer, age, dt, s.dur, n > 1 ? `略過 ${s.skip.length}／${n}（全員同意才跳過）` : '攻擊鍵、Enter 或按鈕可略過')
     return true
   }
   if (soloBeat && !state) { // 主選單上的單機分鏡（初訪祭壇）
     if (!cinema.open(soloBeat.id)) { soloBeat = null; return false }
     soloBeat.t += dt
-    if (soloBeat.t < tale.BEAT) { cinema.frame(renderer, soloBeat.t, dt, tale.BEAT, 'Enter 或按鈕可略過'); return true }
+    if (soloBeat.t < tale.duration(soloBeat.id)) { cinema.frame(renderer, soloBeat.t, dt, tale.duration(soloBeat.id), 'Enter 或按鈕可略過'); return true }
     seeStory(soloBeat.id); soloBeat = null
   }
   cinema.close()

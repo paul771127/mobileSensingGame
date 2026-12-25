@@ -1,8 +1,9 @@
+import { duration } from './dialogue.js'
+export { duration }
 // 《最後的火種》主線規則：什麼時候播哪一段、火種三選一、分歧的影響、結局條件與已讀紀錄。
 // 不依賴 DOM，也不 import script.js（那裡會讀 sim.js，會繞成循環）；分鏡 id 在這裡照同樣的順序列出，測試會比對兩邊一致。
 // 演出只是畫面：這裡不生成敵人、不算傷害、不發點數。過關與通關的獎勵仍由 sim.js 原本那一次結算負責。
 const { round, min, max } = Math
-export const BEAT = 6.5 // 每段演出的秒數
 export const SKIP_AFTER = 0.6 // 開演多久之後才接受略過（避免連按攻擊時一閃就跳過）
 const PHASES = ['enter', 'elite', 'boss', 'half', 'clear']
 export const IDS = ['wake', 'altar', 'return', ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((n) => PHASES.map((p) => `${n}-${p}`)), 'purify', 'absorb', 'leave', 'rekindle', 'king', 'release', 'last']
@@ -77,7 +78,7 @@ export function update(S, dt) {
   s.t += dt
   for (const p of S.players.values()) if (p.input.a !== p.seenA) { p.seenA = p.input.a; if (s.t >= SKIP_AFTER) s.skip.add(p.id) } // 太早的連按直接吃掉
   for (const id of s.skip) if (!S.players.has(id)) s.skip.delete(id)
-  if (s.t >= BEAT || (S.players.size && s.skip.size >= S.players.size)) next(S)
+  if (s.t >= duration(s.id) || (S.players.size && s.skip.size >= S.players.size)) next(S)
 }
 export function skip(S, id) {
   if (S.phase !== 'story' || !S.story || S.paused || !S.players.has(id) || S.story.t < SKIP_AFTER) return false
@@ -143,4 +144,4 @@ export function half(S, e) {
 }
 // 吸收過的火種讓之後的首領更耐打
 export const bossHealth = (S, def) => (def.boss && S.flames ? 1 + BOSS_HP * S.flames.absorb : 1)
-export const snap = (S) => (S.story ? { id: S.story.id, t: round(S.story.t * 100) / 100, dur: BEAT, skip: [...S.story.skip] } : null)
+export const snap = (S) => (S.story ? { id: S.story.id, t: round(S.story.t * 100) / 100, dur: duration(S.story.id), skip: [...S.story.skip] } : null)
