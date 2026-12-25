@@ -7,8 +7,9 @@
 // 兩種模式：endless = 原版無限守線；train = 「末班車」節拍關卡（資料與判定在 public/gun/train-shared.js，與顯示端共用）。
 import { BEAT, LEVEL_SEC, COUNT_IN, ON_BEAT_WINDOW, ON_BEAT_BONUS, TRAIN_TYPES, LEVEL_1, projectTrain, hitTestTrain, weakPoint, beatError } from '../public/gun/train-shared.js';
 
-import { railInitPlayer, railStart, railUpdate, railTrigger, railHold, railSlide, railAct, railSnapshot, MODS, modCost } from './gun-rail.js';
-import { expressPlan, expressLevelId, expressPick } from './gun-rail-express.js';
+import { railInitPlayer, railStart, railUpdate, railTrigger, railHold, railSlide, railAct, railSnapshot, railDown, MODS, modCost } from './gun-rail.js';
+import { expressPlan, expressLevelId, expressPick, expressReroll } from './gun-rail-express.js';
+import { Album } from './gun-album.js';
 import { levelOf, LEVEL_COUNT } from '../public/gun/rail-levels.js';
 
 export const FIELD = { w: 1600, h: 900 };
@@ -76,6 +77,8 @@ export class GunGame {
     this.mode = 'endless';      // endless | rail（末班車 3D 第三人稱）| train（末班車 2D 備援）| range（2D 靜止靶場）
     this.use3d = true;          // 顯示端不能跑 3D 時設成 false，大廳的末班車靶改進 2D 版
     for (const s of SIDES) { railInitPlayer(this.players[s]); Object.assign(this.players[s], { parts: 0, mods: { rate: 0, dmg: 0, armor: 0 } }); } // 機甲改造：跟著房間位置走，不是帳號進度
+    this.album = opts.album === false ? null : new Album(() => this.rand());   // 乘客簿（存檔由顯示端落盤，這裡記帳）
+    this.albumOpen = false; this.growPlan = null;                              // 「我的車票」開著；成長班次的預告（三區 + 首領）
     this.eventSeq = 0;
     this.enemySeq = 0;
     this.time = 0;
@@ -97,6 +100,7 @@ export class GunGame {
 
   resetMatch() {
     this.phase = 'lobby';       // lobby | playing | over
+    this.albumOpen = false;
     this.phaseTime = 0;
     this.enemies = [];
     this.events = [];
@@ -114,7 +118,7 @@ export class GunGame {
       return this.beginStory(`00-depart-${this.humans > 1 ? 'duo' : 'solo'}`, 10, 'intro', { mode, opt: { ...opt, intro: false } });
     }
     this.resetMatch();
-    this.story = null; this.run++;
+    this.story = null; this.run++; this.albumOpen = false;
     this.crew = this.humans > 1 ? 'duo' : 'solo';             // 用出發當下的人數選片，之後有人斷線也不換
     const bossRetry = mode === 'railboss', express = mode === 'express';
     if (bossRetry || express) mode = 'rail';
@@ -124,9 +128,14 @@ export class GunGame {
     if (this.mode === 'endless') this.nextWave();
     if (this.mode === 'rail') {
       // 夜班快線：伺服器抽這一班的種子 → 三區 + 首領（opt.seed / opt.fixed 供驗證重現）
-      const plan = express ? expressPlan(opt.seed != null ? Number(opt.seed) >>> 0 : this.opts.expressSeed != null ? this.opts.expressSeed : Math.floor(this.rand() * 0xffffffff) >>> 0, opt.fixed ?? this.opts.expressFixed) : null;
+      const fixed = opt.fixed ?? this.opts.expressFixed;
+      const plan = express ? expressPlan(opt.seed != null ? Number(opt.seed) >>> 0 : this.opts.expressSeed != null ? this.opts.expressSeed : Math.floor(this.rand() * 0xffffffff) >>> 0, fixed) : null;
+      // 成長模式：出發當下鎖定支援槽裡的卡與等級（全隊共用）
+      if (plan && opt.grow && this.album) { const sv = this.album.save; plan.grow = sv.slots.filter(Boolean).map((card) => ({ card, lv: sv.cards[card] })); }
+      const test = !!plan && ((opt.seed != null && !opt.trusted) || !!fixed || this.opts.expressSeed != null);   // 指定種子 / 固定路線：不發可重複的獎勵
+      this.growPlan = null;
       const L = levelOf(plan ? expressLevelId(plan) : opt.level ?? 1);
-      railStart(this, { level: L.id, cells: opt.cells, plan, ...(bossRetry ? { from: L.retryAt } : {}) });
+      railStart(this, { level: L.id, cells: opt.cells, plan, test, ...(bossRetry ? { from: L.retryAt } : {}) });
       this.emit({ k: 'level', level: L.id });
     }
     if (this.mode === 'range') { this.lt = 0; this.rangeSlots = RANGE_SLOTS.map(() => ({ enemy: null, wait: 0 })); }
@@ -147,6 +156,28 @@ export class GunGame {
     return true;
   }
   // 略過：單人一按；雙人要目前連線的兩人都同意
+  draftReroll(side) { return this.mode === 'rail' && this.phase === 'playing' && !this.story ? expressReroll(this, side) : false; }
+  // ---------- 我的車票 ----------
+  // 開著的時候不收選關的射擊：每一槍轉成 ashot 事件，由主畫面對到頁面上的按鈕
+  albumOp(m, side) {
+    if (!this.album || !m || typeof m !== 'object') return { ok: false, why: 'off' };
+    const idle = this.phase !== 'playing' && !this.story;
+    switch (m.op) {
+      case 'open': if (!idle) return { ok: false, why: 'busy' }; this.albumOpen = true; this.emit({ k: 'anav', cmd: typeof m.tab === 'string' ? `tab:${m.tab.slice(0, 12)}` : 'open' }); return { ok: true };
+      case 'close': this.albumOpen = false; return { ok: true };
+      case 'nav': if (this.albumOpen && typeof m.cmd === 'string') this.emit({ k: 'anav', cmd: m.cmd.slice(0, 24), side }); return { ok: true };
+      case 'growRoll':                                                          // 抽一班成長快線：先給玩家看三區與首領，可以免費換卡再出發
+        if (!idle || !this.expressOpen) return { ok: false, why: 'locked' };
+        this.growPlan = expressPlan(Math.floor(this.rand() * 0xffffffff) >>> 0);
+        return { ok: true, res: this.growPlan };
+      case 'growGo':
+        if (!idle || !this.expressOpen || !this.growPlan) return { ok: false, why: 'locked' };
+        this.start('express', { seed: this.growPlan.seed, trusted: true, grow: true });
+        return { ok: true };
+    }
+    if (m.op === 'outfit' && side) m = { ...m, side };                           // 手機只能換自己那一側
+    return this.album.op(m);
+  }
   draftPick(side, i) { return this.mode === 'rail' && this.phase === 'playing' && !this.story ? expressPick(this, side, i) : false; }
   skipStory(side) {
     const st = this.story, p = this.players[side];
@@ -186,7 +217,9 @@ export class GunGame {
 
   // 大廳 / 結算畫面的靶子：射它就開始。大廳有兩個（選模式），結算一個（同模式再來）
   get buttons() {
-    if (this.phase === 'playing' || this.story) return [];
+    if (this.phase === 'playing' || this.story || this.albumOpen) return [];
+    const un = this.album ? this.album.save.unread.length : 0;
+    const ticket = (y) => (this.album && (this.use3d || this.mode === 'rail') ? [{ x: 1250, y, r: 42, label: '我的車票', sub: un ? `新車票 ×${un}` : '乘客簿 · 衣櫃 · 支援站', album: true, dot: un > 0, locked: this.phase === 'over' && this.phaseTime < OVER_LOCK }] : []);
     const rail = this.mode === 'rail' || (this.phase === 'lobby' && this.use3d);
     // 改造靶：射中就花零件升級（各人升各人的）
     const mods = rail ? Object.keys(MODS).map((k, i) => ({ x: 560 + i * 240, y: this.phase === 'lobby' && this.use3d ? 775 : 745, r: 42, label: MODS[k].name, sub: MODS[k].sub, mod: k, locked: this.phase === 'over' && this.phaseTime < OVER_LOCK })) : [];
@@ -196,7 +229,7 @@ export class GunGame {
       const menu = { x: this.mode === 'rail' ? 1250 : 1180, y: this.mode === 'rail' ? 560 : 620, r: 58, label: '回主選單', sub: '換關卡 / 模式', lobby: true, locked };
       const over = () => {
       if (this.mode === 'rail') {
-          if (this.rail.L.express) return [{ x: FIELD.w / 2, y: 560, r: 75, label: '再跑一班', sub: '重新抽三區與首領', mode: 'express', locked }, ...mods];
+          if (this.rail.L.express) return [{ x: FIELD.w / 2, y: 560, r: 75, label: this.rail.grow ? '再跑一班・成長' : '再跑一班', sub: '重新抽三區與首領', mode: 'express', grow: !!this.rail.grow, locked }, ...mods];
           const L = this.rail.L, level = L.id, cells = this.rail.opt.cells;       // 重試沿用這一局進場時的剩電，不被練習成績覆寫
           if (this.result !== 'clear') return [ // 沒過關：整關重來，或直接再戰首領（成績算練習）
             { x: 660, y: 560, r: 75, label: '射靶重試', sub: `從頭再跑${L.name}`, mode: 'rail', level, cells, locked },
@@ -208,14 +241,14 @@ export class GunGame {
         }
         return [{ x: FIELD.w / 2, y: this.mode === 'rail' ? 560 : 620, r: this.mode === 'rail' ? 75 : 90, label: this.isLevel ? (this.result === 'clear' ? '再搭一班' : '射靶重試') : '再來一局', mode: this.mode, locked }, ...mods];
           };
-      return [...over(), menu];
+      return [...over(), menu, ...ticket(745)];
     }
     if (this.use3d) return [ // 3D：直接射靶選關
       // 一排七個：無限守線、五關、夜班快線（解鎖後才出現）。兩側的 QR 與說明面板在這一排上面
       { x: 131, y: 545, r: 64, label: '無限守線', sub: '撐越久越好', mode: 'endless', locked: false },
       ...Array.from({ length: LEVEL_COUNT }, (_, i) => i + 1).map((n) => { const L = levelOf(n); return { x: 131 + n * 223, y: 545, r: 64, label: `${n} ${L.name}`, sub: `${this.practice ? '練習 · ' : ''}首領 ${L.bossName}`, mode: 'rail', level: n, done: this.cleared >= n, locked: false }; }),
       ...(this.expressOpen && !this.practice ? [{ x: 1469, y: 545, r: 64, label: '夜班快線', sub: '隨機三區 · 兩次改裝', mode: 'express', express: true, locked: false }] : []),
-      ...mods,
+      ...mods, ...ticket(775),
     ];
     return [
       { x: 660, y: rail ? 480 : 560, r: rail ? 78 : 85, label: '無限守線', sub: '原版：撐越久越好', mode: 'endless', locked: false },
@@ -260,6 +293,7 @@ export class GunGame {
     if (this.phase !== 'playing') {
       if (p.cd > 0) return { ok: false };
       const a = this.aimPx(side);
+      if (this.albumOpen) { p.cd = FIRE_CD; this.emit({ k: 'ashot', side, x: a.x, y: a.y }); return { ok: true, hit: false }; }   // 我的車票：這一槍交給頁面
       const btn = this.buttons.find((b) => !b.locked && Math.hypot(a.x - b.x, a.y - b.y) <= b.r + 10);
       if (!btn && p.reloading) return { ok: false };
       p.cd = FIRE_CD;
@@ -272,7 +306,8 @@ export class GunGame {
       this.emit({ k: 'shot', side, x: a.x, y: a.y });
       if (btn.mod) { this.upgrade(side, btn.mod); return { ok: true, hit: true }; }   // 改造不耗子彈
       if (btn.lobby) { this.resetMatch(); return { ok: true, hit: true }; }
-      this.start(btn.mode, { level: btn.level, cells: btn.cells, intro: this.phase === 'lobby' }); return { ok: true, hit: true };
+      if (btn.album) { this.albumOp({ op: 'open' }); return { ok: true, hit: true }; }
+      this.start(btn.mode, { level: btn.level, cells: btn.cells, grow: btn.grow, intro: this.phase === 'lobby' }); return { ok: true, hit: true };
     }
     if (p.cd > 0 || p.reloading) return { ok: false };
     p.cd = FIRE_CD;
@@ -471,6 +506,7 @@ export class GunGame {
       this.phase = 'over'; this.phaseTime = 0;
       if (this.mode !== 'endless') { this.result = 'fail'; this.bestTrain = Math.max(this.bestTrain, this.totalScore); }
       else this.best = Math.max(this.best, this.totalScore);
+      if (this.mode === 'rail') railDown(this);
       this.emit({ k: 'over' });
     }
   }
@@ -492,8 +528,9 @@ export class GunGame {
       game: 'gun', mode: this.phase === 'lobby' ? null : this.mode, phase: this.phase, phaseTime: r1(this.phaseTime),
       lt: r3(this.lt), levelSec: this.mode === 'rail' ? levelOf(this.level).levelSec : LEVEL_SEC, level: this.mode === 'rail' ? this.level : null, cleared: this.cleared, result: this.result, practice: this.practice, blown: this.blown, paused: this.phase === 'playing' && this.humans === 0,
       wave: this.wave, breakLeft: r1(Math.max(0, this.breakLeft)), left: this.toSpawn + this.enemies.filter((e) => e.type !== 'drone').length,
-      hp: this.hp, maxHp: rail ? rail.maxHp : MAX_HP, mag: MAG_SIZE, score: this.totalScore, best: this.mode === 'endless' ? this.best : this.mode === 'rail' && this.level >= 100 ? this.bestExpress || 0 : this.mode === 'rail' && this.level > 1 ? this.bestLv[this.level] || 0 : this.bestTrain,
+      hp: this.hp, maxHp: rail ? rail.maxHp : MAX_HP, mag: MAG_SIZE, score: this.totalScore, best: this.mode === 'endless' ? this.best : this.mode === 'rail' && this.level >= 100 ? (this.rail?.grow ? this.album?.save.bestGrow || 0 : this.bestExpress || 0) : this.mode === 'rail' && this.level > 1 ? this.bestLv[this.level] || 0 : this.bestTrain,
       players, buttons: this.buttons, run: this.run, crew: this.crew, expressOpen: this.expressOpen, bestExpress: this.bestExpress || 0,
+      album: this.album && { open: this.albumOpen, rev: this.album.save.rev, n: this.album.save.tickets.length, fresh: this.album.fresh, grow: this.growPlan },
       story: this.story && { id: this.story.id, key: this.story.key, dur: this.story.dur, at: r3(this.time - this.story.t0), ev: this.story.ev, skip: { A: !!this.story.skip.A, B: !!this.story.skip.B } },
       enemies: rail ? rail.enemies : train ? this.enemies.map((e) => {
         const p = projectTrain(e), w = weakPoint(e.type, p), warn = e.type !== 'drone' && !e.gone && beat >= e.cb;

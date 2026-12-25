@@ -5,6 +5,7 @@
 import { EXPRESS, EX_IDS, expressId, LEVELS } from '../public/gun/rail-levels.js';
 import { raySphere } from '../public/gun/rail-shared.js';
 import { STAGES } from './gun-rail-stages.js';
+import { payZone } from './gun-album.js';
 
 const SIDES = ['A', 'B'];
 const MAG = 8, Z = EXPRESS.zoneSec;
@@ -49,13 +50,17 @@ export function expressStage(L) {
     extra(g) {
       const R = g.rail, E = R.ex, d = E.draft, stage = cur(g);
       return { ...S(stage).extra?.(g), stage, bossLv: boss, ex: { zones, boss, zone: E.zone, log: E.log, seed: E.seed, mods: Object.fromEntries(SIDES.map((s) => [s, g.players[s].ex ? { own: g.players[s].ex.own, impact: g.players[s].ex.impact, pierce: g.players[s].ex.pierce, focus: g.players[s].ex.focus } : null])) },
-        draft: d && { id: d.id, n: d.n, left: r3(Math.max(0, d.until - g.time)), duo: d.duo, opts: d.opts, pick: d.pick, auto: d.auto, done: d.doneAt != null } };
+        grow: R.grow && { cards: R.grow.cards, ember: R.grow.ember, kiln: R.grow.kiln, rerolls: R.grow.rerolls, hold: GROW.orbit[R.grow.cards.orbit || 0] },
+        draft: d && { id: d.id, n: d.n, left: r3(Math.max(0, d.until - g.time)), duo: d.duo, opts: d.opts, pick: d.pick, auto: d.auto, done: d.doneAt != null, reroll: canReroll(g) } };
     },
   };
 }
 export function expressInit(g, R, plan) {
   R.ex = { seed: plan.seed, zone: 0, draft: null, draftSeq: 0, rnd: rng((plan.seed ^ 0x9E3779B9) >>> 0), log: [] };
   for (const s of SIDES) g.players[s].ex = freshEx();                           // 改裝不跨班次
+  // 成長模式：出發時鎖定的永久支援（卡 → 等級）。重抽用自己的亂數序列，不動標準種子抽改裝的順序
+  const cards = plan.grow && Object.fromEntries(plan.grow.filter((x) => x && GROW[x.card] && x.lv >= 1 && x.lv <= 3).map((x) => [x.card, x.lv]));
+  R.grow = cards ? { cards, ember: { A: 0, B: 0 }, kiln: { A: 0, B: 0 }, rayUsed: false, rerolls: GROW.bloom[cards.bloom || 0], rnd: rng((plan.seed ^ 0x51ED270B) >>> 0) } : null;
 }
 
 // ---------- 區與區之間 ----------
@@ -104,6 +109,7 @@ export const badgePos = (i) => [EXPRESS.gantry[0] + (i ? 1 : -1) * EXPRESS.badge
 export function expressDraftShot(g, side, ray) {
   const d = g.rail.ex.draft;
   if (!d || d.duo || d.doneAt != null) return false;
+  if (canReroll(g) && raySphere(ray, rerollPos(), 0.55) != null) return expressReroll(g, side);
   for (const i of [0, 1]) if (raySphere(ray, badgePos(i), EXPRESS.badgeR) != null) return expressPick(g, side, i);
   return false;
 }
@@ -125,6 +131,8 @@ export function expressAdvance(g) {
   const at = (E.zone + 1) * Z;
   g.lt = at; E.zone++;
   clearZone(g, at);
+  payZone(g, R, E.zone);                                                        // 每完整通過一區：先記帳，退回大廳也不會重發
+  growTransit(g);
   emit(g, { k: 'zone', zone: E.zone, lv: E.zone < EXPRESS.zones ? R.L.express.zones[E.zone] : null, boss: E.zone >= EXPRESS.zones ? R.L.express.boss : null });
   if (E.zone < EXPRESS.zones) return startDraft(g, E.zone - 1);
   if (g.hp < R.maxHp) { g.hp++; emit(g, { k: 'heal' }); }                       // 首領前：全隊回一格、補滿彈匣
@@ -132,6 +140,7 @@ export function expressAdvance(g) {
   if (R.skiff) Object.assign(R.skiff, { cells: 2, ward: false, jam: 0, gustAt: null, drift: 0 });   // 沒有前一關的資料：艇用中性的兩格
   if (R.nexus) R.nexus.hints = 0;                                               // 不帶解碼提示
   if (R.cells != null) R.cells = Math.max(1, R.cells);                          // 機廠機關要能完成
+  if (R.grow?.cards.kiln) for (const s of SIDES) if (g.players[s].connected) R.grow.kiln[s] = GROW.kiln[R.grow.cards.kiln];   // 備用彈匣：進首領戰才建立
 }
 
 // ---------- 六種能力 ----------
@@ -140,15 +149,20 @@ const fx = (g, side, mod, extra) => emit(g, { k: 'ex', side, mod, ...extra });  
 export function expressOn(g, what, side) {
   const p = g.players[side];
   if (!p.ex) return;
-  if (what === 'perfect' && exHas(p, 'recover') && p.ammo < MAG) { const n = Math.min(EXPRESS.recover, MAG - p.ammo); p.ammo += n; fx(g, side, 'recover', { n }); }
+  if (what === 'perfect') {
+    if (exHas(p, 'recover') && p.ammo < MAG) { const n = Math.min(EXPRESS.recover, MAG - p.ammo); p.ammo += n; fx(g, side, 'recover', { n }); }
+    const G = g.rail.grow, lv = G?.cards.ember;                                // 餘電存摺：先算局內的餘電回收，再補這一發；各人各自累積，可跨區
+    if (lv && ++G.ember[side] >= GROW.ember[lv]) { G.ember[side] = 0; if (p.ammo < MAG) { p.ammo++; emit(g, { k: 'grow', card: 'ember', side, n: 1 }); } }
+  }
   else if (what === 'jump' && exHas(p, 'impact') && !p.ex.impact) { p.ex.impact = true; fx(g, side, 'impact', { charge: true }); }
   else if (what === 'duck' && exHas(p, 'pierce') && !p.ex.pierce) { p.ex.pierce = true; fx(g, side, 'pierce', { charge: true }); }
 }
 // 緊急供電：每一區（含首領戰）第一次打空，自動補四發
 export function expressEmpty(g, side) {
   const p = g.players[side], zone = g.rail.ex.zone;
-  if (!exHas(p, 'reserve') || p.ammo > 0 || p.ex.reserveZone === zone) return;
-  p.ex.reserveZone = zone; p.ammo = EXPRESS.reserve; fx(g, side, 'reserve', { n: EXPRESS.reserve });
+  if (exHas(p, 'reserve') && p.ammo <= 0 && p.ex.reserveZone !== zone) { p.ex.reserveZone = zone; p.ammo = EXPRESS.reserve; fx(g, side, 'reserve', { n: EXPRESS.reserve }); }
+  const G = g.rail.grow;                                                       // 備用彈匣：局內緊急供電之後仍是空的才載入；超過匣容的留到下一次
+  if (G && G.kiln[side] > 0 && p.ammo <= 0 && zone >= EXPRESS.zones) { const n = Math.min(MAG, G.kiln[side]); G.kiln[side] -= n; p.ammo = n; emit(g, { k: 'grow', card: 'kiln', side, n, left: G.kiln[side] }); }
 }
 // 拆解專家：打壞計分的場景物件，連擊保護 +1 秒（最多存 3 秒；同一個物件只算一次）
 export function expressSalvage(g, side, pr) {
@@ -165,5 +179,48 @@ export function expressFocus(g, side, kind) {
   if (kind === 'miss') { p.ex.focus = 0; return; }
   if (kind !== 'weak') return;
   if (++p.ex.focus >= EXPRESS.focusN) { p.ex.focus = 0; p.score += EXPRESS.focusPts; fx(g, side, 'focus', { pts: EXPRESS.focusPts }); }
+}
+
+// ---------- 成長模式：永久支援 ----------
+// 各卡 I / II / III 級的數值（索引 = 等級）
+export const GROW = { ember: [0, 4, 3, 2], ray: [0, 1, 2, 3], kiln: [0, 2, 4, 6], bloom: [0, 1, 1, 2], orbit: [0, 0.5, 1, 1.5], dawn: [0, 5, 10, 15] };
+// 晨光補給：I = 第二次轉場補 1；II = 第一次「有缺血」的轉場補 1；III = 兩次轉場各補 1。上限就是血量上限，滿血不留
+function growTransit(g) {
+  const R = g.rail, G = R.grow, lv = G?.cards.ray, z = R.ex.zone;
+  if (!lv || z >= EXPRESS.zones || g.hp >= R.maxHp) return;
+  if (lv === 1 ? z !== 2 : lv === 2 ? G.rayUsed : false) return;
+  G.rayUsed = true; g.hp++;
+  emit(g, { k: 'heal' }); emit(g, { k: 'grow', card: 'ray', n: 1 });
+}
+// 調度特權：選擇期主動重抽。I 級只換右邊那張；II、III 換整組。每次改裝最多重抽一次；全隊共用次數，一起刷新還沒確認的人
+const canReroll = (g) => { const G = g.rail.grow, d = g.rail.ex.draft; return !!G && G.rerolls > 0 && !!d && d.doneAt == null && !d.rerolled; };
+export function expressReroll(g, side) {
+  const R = g.rail, G = R?.grow, d = R?.ex?.draft;
+  if (!d || !canReroll(g) || !g.players[side]?.connected) return false;
+  const whole = G.cards.bloom >= 2;
+  let changed = 0;
+  for (const s of Object.keys(d.opts)) {
+    if (d.pick[s] != null) continue;                                            // 已經選好的不變
+    const cur = d.opts[s], gone = (d.gone ||= {})[s] ||= [];
+    const pool = EX_IDS.filter((id) => !X(g.players[s]).own.includes(id) && !cur.includes(id) && !gone.includes(id));   // 排除持有、目前這兩張、被換走的
+    for (const i of whole ? [0, 1] : [1]) {
+      if (!cur[i] || !pool.length) continue;                                    // 沒有候選：這一張不換
+      gone.push(cur[i]); cur[i] = pool.splice(Math.floor(G.rnd() * pool.length), 1)[0]; changed++;
+    }
+  }
+  if (!changed) return false;                                                   // 完全換不了：不扣次數
+  d.rerolled = true; G.rerolls--; d.until = Math.max(d.until, g.time + 6);
+  emit(g, { k: 'reroll', side, left: G.rerolls });
+  return true;
+}
+// 重抽徽章（單人可以直接射）：改裝門正上方
+export const rerollPos = () => [EXPRESS.gantry[0], EXPRESS.badge[1] + 1.25, EXPRESS.gantry[2]];
+// 一班結束：成長成績另外記；返程保單在「至少過一區之後血量歸零或超時」才理賠，每班一次
+export function expressEnd(g, result) {
+  const R = g.rail, G = R.grow;
+  if (!R.L.express || !G || !g.album) return;
+  if (!g.blown && !R.opt?.test) g.album.best(g.totalScore);
+  const lv = G.cards.dawn;
+  if (result !== 'clear' && lv && R.ex.zone >= 1 && !R.opt?.test && !g.practice && g.album.pay(`${g.run}:X:dawn`, 0, GROW.dawn[lv])) emit(g, { k: 'grow', card: 'dawn', n: GROW.dawn[lv] });
 }
 export const expressZoneName = (L) => L.express.zones.map((lv) => LEVELS[lv].name);

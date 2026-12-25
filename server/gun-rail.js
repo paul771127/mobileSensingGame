@@ -12,7 +12,8 @@ import {
 } from '../public/gun/rail-shared.js';
 import { levelOf, LEVEL_COUNT, skiffCenter, ACTION } from '../public/gun/rail-levels.js';
 import { STAGES } from './gun-rail-stages.js';
-import { expressStage, expressInit, expressPaused, expressAdvance, expressDraftShot, expressOn, expressEmpty, expressSalvage, expressFocus } from './gun-rail-express.js';
+import { expressStage, expressInit, expressPaused, expressAdvance, expressDraftShot, expressOn, expressEmpty, expressSalvage, expressFocus, expressEnd } from './gun-rail-express.js';
+import { track, trackStart, payClear, payBoss } from './gun-album.js';
 import './gun-rail-stages45.js';                                               // 第四、五關的掛勾（登記到同一張 STAGES）
 
 const SIDES = ['A', 'B'];
@@ -63,6 +64,7 @@ export function railStart(g, opt = {}) {
     Object.assign(p, { pos: 0, base: lane.base, range: lane.range, wx: lane.base, posHist: [] }, freshStats(), { grpHit: null, ex: null });
   }
   if (L.express) expressInit(g, R, opt.plan || { seed: 0 });
+  trackStart(g, R);                                                             // 乘客簿：這一局自己的計數
   R.maxHp = g.hp = teamHp(g);                                                   // 裝甲改造：取在場最高的一位
   STAGE(g).init?.(g, R, opt);
 }
@@ -114,7 +116,7 @@ function updateHazards(g) {
       if (!p.connected || p.joinLt > h.at - 2) continue;                       // 剛加入的人從下一道開始
       const a = p.act, u = a ? h.at - a.at : -1, W = ACTION[h.act];
       const ok = !!a && a.k === h.act && u >= W.from - 1e-6 && u <= W.to + 1e-6; // 動作錯、沒做、太早結束、太晚都算失敗
-      if (ok) { p.cleared++; ev(g, { k: 'obpass', side: s, hid: h.id, act: h.act }); expressOn(g, h.act, s); }
+      if (ok) { p.cleared++; ev(g, { k: 'obpass', side: s, hid: h.id, act: h.act }); expressOn(g, h.act, s); track(g, 'obpass', { hid: h.id }); }
       else { p.crashed++; p.hurtBy++; fails.push(s); ev(g, { k: 'obhit', side: s, hid: h.id, act: h.act, wx: r3(p.wx), why: !a || lt >= a.at + ACTION.len ? 'none' : a.k !== h.act ? 'wrong' : u < W.from ? 'late' : 'early' }); }
     }
     h.fail = fails;
@@ -290,6 +292,8 @@ function hasTarget(g) {
   if (g.enemies.some((e) => beat < e.lb && e.pos[2] > -16)) return true;
   return bossTargets(g).length > 0;
 }
+// 血量歸零（不經過 finish）：成長模式的成績與返程保單在這裡結
+export function railDown(g) { if (g.rail) expressEnd(g, 'fail'); }
 function finish(g, result) {
   const R = g.rail;
   g.phase = 'over'; g.phaseTime = 0; g.result = result;
@@ -297,7 +301,7 @@ function finish(g, result) {
   for (const s of SIDES) g.players[s].hold = false;
   // 正式成績：練習與「再戰首領」不進排行，也不覆寫連續闖關帶到下一關的狀態
   const formal = !g.blown && !R.retry && !g.practice;
-  if (R.L.express) { if (!g.blown) g.bestExpress = Math.max(g.bestExpress || 0, g.totalScore); }
+  if (R.L.express) { if (!g.blown && !R.grow) g.bestExpress = Math.max(g.bestExpress || 0, g.totalScore); }   // 成長模式的成績另外記，不蓋標準快線
   else if (!g.blown && !R.retry) { if (R.level === 1) g.bestTrain = Math.max(g.bestTrain, g.totalScore); else g.bestLv[R.level] = Math.max(g.bestLv[R.level] || 0, g.totalScore); }
   if (result === 'clear' && formal && !R.L.express) {
     const was = g.expressOpen;
@@ -313,6 +317,8 @@ function finish(g, result) {
     if (R.retry) n = Math.max(1, Math.floor(n / 2));
     p.parts += n; R.gain[s] = n;
   }
+  if (result === 'clear') { track(g, 'clear', { cells: R.skiff ? R.skiff.cells : null }); payClear(g, R); if (R.L.express) payBoss(g, R); }
+  expressEnd(g, result);
   ev(g, { k: result === 'clear' ? 'clear' : 'over', reason: R.timeout ? 'timeout' : undefined });
 }
 
@@ -344,10 +350,12 @@ function settleShots(g) {
         if (j !== 'gone') p.dodged++;
         const dir = p.wx >= s.to[0] ? 1 : -1;
         ev(g, { k: 'pass', shot: s.id, side: s.target, dir, x: r1(sc.x), y: r1(sc.y), perfect });
+        if (s.band === 'press' && j !== 'gone') track(g, 'press', { at: s.as });
         if (perfect) {
           p.perfects++; p.perfectAt = lt; p.score += 100;
           p.counter = COUNTER_KEEP; p.counterLeft = hasTarget(g) ? COUNTER_SEC : null;
           ev(g, { k: 'perfect', side: s.target, shot: s.id, dir, w: [r3(p.wx), CENTER_Y, 0], pts: 100 });
+          track(g, 'perfect', { shot: s.id });
           expressOn(g, 'perfect', s.target);                                     // 餘電回收：同一枚來彈只會有一次完美閃避
         }
       }
@@ -459,6 +467,7 @@ function triggerProp(g, ctx, pr) {
   pr.state = 'hit'; pr.hitAt = lt; pr.by = ctx.side;
   ctx.p.score += 100; expressSalvage(g, ctx.side, pr);
   ev(g, { k: 'prop', side: ctx.side, pid: pr.id, kind: pr.kind, w: r3v(c), pts: 100 });
+  track(g, 'prop', { pid: pr.id, kind: pr.kind });
   if (pr.kind === 'relay') {                                                   // 電弧：5 m 內最近三台各扣 1，取消還沒出膛的那一輪
     pr.fired = true;
     const near = g.enemies.map((e) => [e, dist(enemyCenter(e.type, e.pos), c)]).filter((x) => x[1] <= P.radius).sort((a, b) => a[1] - b[1]).slice(0, P.max).map((x) => x[0]);
@@ -553,7 +562,7 @@ function damageEnemy(g, ctx, e, dmg, head, hw) {
   const p = ctx.p;
   if (!g.enemies.includes(e)) return false;                                    // 已經被別人打掉：不重複計分
   if (RAIL_TYPES[e.type].armor && !ctx.env && !bastionOpen(e, g.lt)) {         // 盾牆關著：裝甲彈開，只有金屬火花，不給命中也不給分
-    if (ctx.breaker) { e.openUntil = g.lt + WEAPONS.breaker.open; ev(g, { k: 'armor', side: ctx.side, eid: e.id, hw: r3v(hw) }); return true; } // 破鉚槍第一發：敲開並鎖定開啟 2 秒
+    if (ctx.breaker) { e.openUntil = g.lt + WEAPONS.breaker.open; track(g, 'armor'); ev(g, { k: 'armor', side: ctx.side, eid: e.id, hw: r3v(hw) }); return true; } // 破鉚槍第一發：敲開並鎖定開啟 2 秒
     ev(g, { k: 'clang', side: ctx.side, hw: r3v(hw) }); return false;
   }
   e.hp -= dmg + counterBonus(g, ctx) + modBonus(ctx); e.flash = 0.12;
@@ -563,6 +572,7 @@ function damageEnemy(g, ctx, e, dmg, head, hw) {
   const pts = Math.round(RAIL_TYPES[e.type].pts * (head ? 1.5 : 1) * mult * (STAGE(g).killMult?.(g) || 1) / 10) * 10;   // 快線區間 ×1.5
   p.score += pts; p.kills++; ctx.pts += pts;
   g.enemies.splice(g.enemies.indexOf(e), 1);                                   // 出膛前擊破就不會發射；已經飛出去的子彈照飛
+  if (e.target === 'skiff' && !e.fired) track(g, 'lockkill', { eid: e.id });    // 鎖著艇、還沒出膛就被打掉
   if (e.target && !e.fired) ev(g, { k: 'unlock', eid: e.id });
   if (e.bonus) { p.ammo = Math.min(MAG, p.ammo + 2); ev(g, { k: 'refill', side: ctx.side, n: 2 }); }
   const c = enemyCenter(e.type, e.pos), sc = worldToScreen(c);
@@ -665,7 +675,7 @@ export function railTrigger(g, side, p, lag = 0, auto = false) {
       if (pick) {
         const to = pick.s ? pick.pos : pick.c;
         ev(g, { k: 'tether', side, from: r3v(o), to: r3v(to) });
-        if (pick.s) intercept(g, ctx, pick.s, pick.pos); else damageEnemy(g, ctx, pick.e, 1, false, pick.c);
+        if (pick.s) intercept(g, ctx, pick.s, pick.pos); else if (damageEnemy(g, ctx, pick.e, 1, false, pick.c) && first.k === 'enemy') track(g, 'fork2');
       }
     }
   } else if (wname === 'rail') {                                               // 沿射線最多穿三台；穿不過車體（沒開的核心門）
@@ -686,6 +696,7 @@ export function railTrigger(g, side, p, lag = 0, auto = false) {
     for (const e of g.enemies) { if (direct && direct.e === e) continue; const c = enemyCenter(e.type, e.pos), q = ang(c); if (q >= cos) cand.push({ q, k: 'enemy', e, c }); }
     for (const b of bossTargets(g)) { if (direct && direct.k === b.k && direct.sd === b.sd) continue; const q = ang(b.c); if (q >= cos) cand.push({ q, ...b }); }
     cand.sort((x, y) => y.q - x.q);
+    ctx.indirect = true;                                                       // 擴散到的不算「直接命中」
     for (const c of cand) {
       if (n >= W.max) break;
       const done = c.k === 'enemy' ? damageEnemy(g, ctx, c.e, 1, false, c.c) : damageBoss(g, ctx, c, 1, c.c);
@@ -738,7 +749,7 @@ function updateRockets(g) {
     const rk = R.rockets[i];
     if (g.lt < rk.at) continue;
     R.rockets.splice(i, 1);
-    const p = g.players[rk.side], ctx = { side: rk.side, p, beat: rk.beat, kills: [], pts: 0 };
+    const p = g.players[rk.side], ctx = { side: rk.side, p, beat: rk.beat, kills: [], pts: 0, indirect: true };
     let ok = 0;
     for (const l of rk.locks) {                                                // 鎖定後目標消失：不重複計分
       if (l.tk === 'enemy') { const e = g.enemies.find((x) => x.id === l.eid); if (e && damageEnemy(g, ctx, e, 2, false, enemyCenter(e.type, e.pos))) ok++; }

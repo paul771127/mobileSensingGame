@@ -105,6 +105,12 @@ class Room {
     this.displays = new Set();
     this.controllers = { A: null, B: null };
     this.lastActivity = Date.now();
+    this.writer = null;   // 乘客簿：負責落盤的那一個顯示端（其他螢幕只讀）
+    if (this.game.album) this.game.album.onChange = (why) => this.sendAlbum(why);
+  }
+  sendAlbum(why, only) {
+    const A = this.game.album; if (!A) return;
+    for (const ws of only ? [only] : [...this.displays, this.controllers.A, this.controllers.B]) if (ws) safeSend(ws, JSON.stringify({ type: 'album', save: A.save, why, writer: ws === this.writer, loaded: A.loaded }));
   }
   // tick = 主迴圈的定時廣播。手槍遊戲的手機只需要自己的彈量、階段、劇情與改裝選擇：
   // 給手機精簡版、每秒 10 次（事件觸發的廣播照樣立刻送），不再每秒 30 次灌整份場景（原本每支手機約 100 KB/s，Wi-Fi 一弱就塞車、斷線、瞄準卡頓）
@@ -388,12 +394,32 @@ function handleGunMessage(ws, room, msg) {
     }
     case 'draft': {  // 夜班快線改裝：手機選卡（或顯示端替鍵盤 / 滑鼠玩家送）
       if (!side || (isDisplay && !game.players[side].kb)) return true;
-      if (game.draftPick(side, Number(msg.pick))) room.broadcast({ type: 'state', state: game.snapshot() });
+      if (msg.reroll ? game.draftReroll(side) : game.draftPick(side, Number(msg.pick))) room.broadcast({ type: 'state', state: game.snapshot() });
       return true;
     }
     case 'unlock':   // 顯示端帶著本機存的解鎖紀錄與最佳成績回來
       if (isDisplay) { game.unlocked = true; if (msg.fixed) game.opts.expressFixed = true; if (Number.isFinite(msg.seed)) game.opts.expressSeed = msg.seed >>> 0; game.bestExpress = Math.max(game.bestExpress || 0, Math.min(9999999, Number(msg.best) || 0)); }
       return true;
+    case 'album': {  // 乘客簿：顯示端帶存檔進房（load）、或玩家操作（op）
+      const A = game.album; if (!A) return true;
+      if (msg.load !== undefined) {
+        if (!isDisplay) return true;
+        // 第一個帶存檔進來的顯示端負責落盤；之後進來的螢幕只讀（除非它拿的是同一份存檔而原本的已經離開）
+        const r = msg.load === null ? { ok: true, fresh: true } : A.loaded && room.writer && room.writer !== ws ? { ok: true, readonly: true } : A.load(msg.load);
+        if (!r.ok) { safeSend(ws, JSON.stringify({ type: 'albumBad', why: r.why })); return true; }
+        if (!r.readonly && (!room.writer || !room.displays.has(room.writer))) { room.writer = ws; A.loaded = true; }
+        room.sendAlbum('load', ws);
+        return true;
+      }
+      if (isDisplay && ws !== room.writer && !['open', 'close', 'nav'].includes(msg.op)) return true;   // 第二螢幕只讀
+      const from = isCtrl ? ws.meta.side : side;
+      const r = game.albumOp(msg, isCtrl ? ws.meta.side : null);
+      const out = JSON.stringify({ type: 'albumRes', op: msg.op, tx: msg.tx, from, ok: r.ok, why: r.why, res: r.res, replay: !!r.replay, rev: A.save.rev });
+      for (const d of room.displays) safeSend(d, out);
+      if (isCtrl) safeSend(ws, out);
+      room.broadcast({ type: 'state', state: game.snapshot() });
+      return true;
+    }
     case 'skip': {   // 略過劇情：手機按鍵，或顯示端替鍵盤 / 滑鼠玩家送
       if (!side || (isDisplay && !game.players[side].kb)) return true;
       if (game.skipStory(side)) room.broadcast({ type: 'state', state: game.snapshot() });

@@ -3,6 +3,7 @@
 //   init / update / prop（物件被打中）/ propLive（物件現在收不收命中）/ torpedo（魚雷抵達）/ targets、damage、wall、snap（首領）/ extra（快照）/ bonus
 import { BEAT, CENTER_Y, RAIL_TYPES, worldToScreen } from '../public/gun/rail-shared.js';
 import { MANTA, PUNCH, SKIFF, skiffCenter } from '../public/gun/rail-levels.js';
+import { track } from './gun-album.js';
 import { ev, addShot, pickTarget, quiet, bossDown, counterBonus, modBonus, targetSnap } from './gun-rail.js';
 
 const SIDES = ['A', 'B'];
@@ -251,7 +252,7 @@ STAGES[3] = {
     }
     if (pr.kind === 'boiler') return { pts: 100 };
     if (pr.hand) return addCell(g, ctx.side);
-    if (R.cells > 0) { R.cells--; ev(g, { k: 'cell', cells: R.cells }); coolant(g); return { pts: 100, note: '冷卻！' }; }
+    if (R.cells > 0) { R.cells--; ev(g, { k: 'cell', cells: R.cells }); track(g, 'valve', { pid: pr.id }); coolant(g); return { pts: 100, note: '冷卻！' }; }
     // 沒電：手動轉兩次，第一發保留 2 秒
     if (pr.handAt != null && lt - pr.handAt <= 2) { coolant(g); return { pts: 150, note: '手動冷卻！' }; }
     pr.handAt = lt; return 'again';
