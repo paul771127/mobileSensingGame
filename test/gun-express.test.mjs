@@ -412,6 +412,17 @@ const pull = (g, x, y) => { g.players.A.cd = 0; return g.fire('A', ...toAim(x, y
   assert.deepEqual([t.result, t.rail.timeout], ['fail', true]); assert.ok(Math.abs(t.lt - t.rail.L.deadline) < 0.05, '首領照原本的時間限制');
   ok('陣亡 / 逾時後再跑一班');
 }
+// B8b. 結算畫面：陣亡時彈匣打空、或正抬著槍換彈，準星對到靶照樣能重試（以前會卡住）
+{
+  for (const prep of [(p) => { p.ammo = 0; }, (p) => { p.ammo = 0; p.reloading = true; }]) {
+    const g = storyGame(false, { story: false }); g.start('rail', { level: 1 });
+    play(g, { hazard: false, dodge: false, shoot: false }); assert.equal(g.result, 'fail'); tick(g, 2.2);
+    const p = g.players.A, b = g.buttons.find((x) => x.mode === 'rail'); prep(p); p.cd = 0;
+    assert.equal(g.fire('A', ...toAim(b.x, b.y)).hit, true); assert.deepEqual([g.phase, p.ammo, p.reloading], ['playing', 8, false]);
+  }
+  const l = storyGame(false, { story: false }), q = l.players.A; q.ammo = 0; assert.equal(l.fire('A', -0.95, -0.95).empty, true, '沒對到靶的空射照舊');
+  ok('結算 / 大廳：沒子彈或換彈中也能射靶');
+}
 // B9. 原本的模式都還在
 {
   for (const n of [1, 2, 3, 4, 5]) { const g = storyGame(false, { story: false }); g.start('rail', { level: n }); tick(g, 3); assert.deepEqual([g.phase, g.level, g.rail.ex, g.players.A.ex], ['playing', n, undefined, null]); }

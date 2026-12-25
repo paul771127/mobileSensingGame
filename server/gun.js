@@ -250,6 +250,24 @@ export class GunGame {
     if (this.story) return { ok: false };                     // 過場中：不收射擊
     // 末班車 3D：拾取、各武器的彈量與射速都在 gun-rail 處理（先看拾取，再扣彈或判空槍）
     if (this.mode === 'rail' && this.phase === 'playing') return railTrigger(this, side, p, lag);
+    // 大廳 / 結算畫面：準星在靶上就一定算數，不看彈量也不看換彈狀態
+    // （陣亡時常常剛好打空或正抬著槍，以前會卡在結算畫面按不動）。沒對到靶的空射照舊扣彈，可以練換彈
+    if (this.phase !== 'playing') {
+      if (p.cd > 0) return { ok: false };
+      const a = this.aimPx(side);
+      const btn = this.buttons.find((b) => !b.locked && Math.hypot(a.x - b.x, a.y - b.y) <= b.r + 10);
+      if (!btn && p.reloading) return { ok: false };
+      p.cd = FIRE_CD;
+      if (!btn) {
+        if (p.ammo <= 0) { this.emit({ k: 'empty', side, x: a.x, y: a.y }); return { ok: false, empty: true }; }
+        p.ammo--; this.emit({ k: 'shot', side, x: a.x, y: a.y });
+        return { ok: true, hit: false };
+      }
+      p.reloading = false; if (!btn.mod) p.ammo = MAG_SIZE;
+      this.emit({ k: 'shot', side, x: a.x, y: a.y });
+      if (btn.mod) { this.upgrade(side, btn.mod); return { ok: true, hit: true }; }   // 改造不耗子彈
+      this.start(btn.mode, { level: btn.level, cells: btn.cells, intro: this.phase === 'lobby' }); return { ok: true, hit: true };
+    }
     if (p.cd > 0 || p.reloading) return { ok: false };
     p.cd = FIRE_CD;
     const a = this.aimPx(side);
@@ -257,14 +275,6 @@ export class GunGame {
     p.ammo--;
     this.emit({ k: 'shot', side, x: a.x, y: a.y });
 
-    if (this.phase !== 'playing') {
-      for (const btn of this.buttons) {
-        if (btn.locked || Math.hypot(a.x - btn.x, a.y - btn.y) > btn.r + 10) continue;
-        if (btn.mod) { p.ammo = Math.min(MAG_SIZE, p.ammo + 1); this.upgrade(side, btn.mod); return { ok: true, hit: true }; } // 改造不耗子彈
-        this.start(btn.mode, { level: btn.level, cells: btn.cells, intro: this.phase === 'lobby' }); return { ok: true, hit: true };
-      }
-      return { ok: true, hit: false };
-    }
     const train = this.isTrain;
     if (train && this.lt < 0) return { ok: true, hit: false }; // 預備拍：可以試槍，不計分
     p.shots++;
