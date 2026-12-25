@@ -2,12 +2,13 @@
 // 相機固定在 (0, 3.30, 5.30)、俯角 0.21 弧度、垂直視角 58°，不跟著槍手橫移；HUD 與準星由 display.js 畫在上層的 2D 畫布。
 // 模型在 /assets/gun/market3d/；缺檔就用方塊代替並把路徑記在 missing。
 import * as THREE from 'three';
+import { EXPRESS } from '/gun/rail-levels.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   BEAT, CAM, SPEED, SEG_LEN, PLAYER_Y, CENTER_Y, RAIL_TYPES, DODGE_TOL, ARRIVE_SEC, PROPS, BOSS, SURGE_TEACH,
   enemyAt, weakWorld, muzzleWorld, shotAt, screenRay, hitEnemy, worldToScreen, propAt, bossPart, GROUND, WEAPONS, bastionOpenAt,
 } from '/gun/rail-shared.js';
-import { levelOf, SKIFF, skiffCenter, pathOf, ACTION, HAZARD } from '/gun/rail-levels.js';
+import { levelOf, LEVEL_COUNT, SKIFF, skiffCenter, pathOf, ACTION, HAZARD, hazardAsset, ECHO } from '/gun/rail-levels.js';
 import { poseAt, toCar, onTrack, SEG } from '/gun/rail-path.js';
 
 const ROOT = '/assets/gun/market3d/';
@@ -25,7 +26,7 @@ const FILES = [
 const STAGE = { crossing: 'surge/stage/crossing', cargo: 'surge/stage/cargo', quay: 'surge/stage/quay' };
 const segAsset1 = (kind) => STAGE[kind] || `scene/${kind}`;
 const enemyModel = (type) => RAIL_TYPES[type].model || `enemy/${type}`;
-const SHOT_MODEL = { torpedo: 'skyway/fx/torpedo', rivet: 'foundry/fx/rivet' };
+const SHOT_MODEL = { torpedo: 'skyway/fx/torpedo', rivet: 'foundry/fx/rivet', dart: 'metro/fx/dart', glyph: 'nexus/fx/pulse' };
 const PROP_FX = { buoy: 'skyway/fx/discharge', jammer: 'skyway/fx/discharge', anchor: 'skyway/fx/foam', valve: 'foundry/fx/steam', boiler: 'foundry/fx/slag', coupler: 'foundry/fx/grind' };
 const SHOT_FX = { pulse: 'surge/fx/tracer', twin: 'surge/fx/bolt', rail: 'surge/fx/beam', scatter: 'surge/fx/fan', fork: 'surge/fx/tracer', breaker: 'surge/fx/bolt' };
 const FALLBACK = { 'enemy/grunt': [1.6, 2.1, 0.9, 0x3fbf9f], 'enemy/runner': [1.6, 1.7, 0.9, 0xf2c230], 'enemy/tank': [2.6, 2.5, 1.2, 0xd9534a], 'enemy/drone': [1.8, 0.6, 0.8, 0x9b6cf0], 'player/blue': [0.9, 2, 0.9, 0x3aa0ff], 'player/orange': [0.9, 2, 0.9, 0xff9f2e], 'fx/plasma': [0.4, 0.4, 0.9, 0xff5364], 'fx/shell': [0.5, 0.5, 1, 0xffb435] };
@@ -65,6 +66,16 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   const preload = (n) => { const L = levelOf(n); load([...(L.files || []), ...(L.enemyFiles || []), ...(L.bendFiles || [])]); };   // 含這一關用到的彎道區域與障礙
   let LV = levelOf(1), backdrop = null;
   preload(1);
+  // 換關時釋放別關的模型（基本包與目前這一關留著），五關不會一起常駐
+  function release() {
+    const keep = new Set([...FILES, ...(LV.files || []), ...(LV.enemyFiles || []), ...(LV.bendFiles || [])]);
+    for (const f of Object.keys(assets)) {
+      if (keep.has(f)) continue;
+      assets[f].scene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose(); } });
+      delete assets[f]; asked.delete(f);
+    }
+    for (const k of Object.keys(segPool)) delete segPool[k];
+  }
   // 產生一份模型：{ obj, mixer, actions }
   function make(name, { ownMaterials = false } = {}) {
     const g = assets[name];
@@ -90,7 +101,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     for (const [i, s] of segActive) if (i < lo || i > hi) { scene.remove(s.obj); (segPool[s.kind] ||= []).push(s.obj); segActive.delete(i); }
     for (let i = lo; i <= hi; i++) {
       let s = segActive.get(i);
-      const kind = LV.segmentKind(i, arriveSeg), segAsset = (k) => LV.segAsset(k) || segAsset1(k);   // 彎道區域 → 這一關自己的場景 → 第一關原本的
+      const kind = LV.segmentKind(i, arriveSeg, lastState.ref?.surge?.picks), segAsset = (k) => LV.segAsset(k) || segAsset1(k);   // 彎道區域 → 這一關自己的場景 → 第一關原本的
       if (s && s.kind !== kind) { scene.remove(s.obj); (segPool[s.kind] ||= []).push(s.obj); segActive.delete(i); s = null; } // 擊破首領後，前方的碼頭換成車站
       if (!s) {
         let obj = segPool[kind]?.pop();
@@ -124,6 +135,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     LV = levelOf(n); preload(n);
     for (const [i, sg] of segActive) { scene.remove(sg.obj); (segPool[sg.kind] ||= []).push(sg.obj); segActive.delete(i); }
     if (backdrop) { scene.remove(backdrop.obj); backdrop = null; }
+    release();
   }
 
   // ---------- 槍手 ----------
@@ -249,7 +261,8 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       let m = shots.get(s.id);
       if (!m) {
         if (s.kind === 'wave') { m = make('surge/fx/shock'); m.obj.rotation.x = -Math.PI / 2; m.obj.scale.setScalar(0.55); for (const a of Object.values(m.actions)) a.play(); } // 地波：貼地的衝擊圈
-        else { m = make(SHOT_MODEL[s.kind] || `fx/${s.kind}`); (m.actions.Spin || m.actions.Fly)?.play(); if (s.kind === 'torpedo') m.obj.scale.setScalar(1.5); m.obj.position.copy(V(s.from)); m.obj.lookAt(V(s.to)); }
+        else { m = make(SHOT_MODEL[s.kind] || `fx/${s.kind}`, { ownMaterials: !!s.decoy }); if (s.decoy) m.obj.traverse((o) => { if (o.isMesh) o.material.opacity = 0.4; });   // 尾跡：半透明、不傷人
+          (m.actions.Spin || m.actions.Fly)?.play(); if (s.kind === 'torpedo') m.obj.scale.setScalar(1.5); m.obj.position.copy(V(s.from)); m.obj.lookAt(V(s.to)); }
         shots.set(s.id, m); scene.add(m.obj);
       }
       m.obj.position.copy(V(shotAt(s, b)));
@@ -339,6 +352,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
         if (ev.k === 'kill') {
           const m = enemies.get(ev.eid);
           if (m) { m.dying = 0.75; if (m.actions.Defeat) { for (const n of NAMES) m.actions[n]?.setEffectiveWeight(0); m.actions.Defeat.reset().setEffectiveWeight(1).play(); } }
+          if (RAIL_TYPES[ev.etype]?.killFx) spawnFx(RAIL_TYPES[ev.etype].killFx, V(ev.w), { scale: 2.2 });
           spawnFx('fx/burst', V(ev.w), { scale: ev.etype === 'tank' || ev.etype === 'bastion' ? 3.2 : RAIL_TYPES[ev.etype]?.fly || ev.etype === 'drone' ? 1.8 : 2.3 });
         }
         if (ev.k === 'intercept') { spawnFx('fx/burst', V(ev.w), { scale: 1.5 }); const s = shots.get(ev.shot); if (s) { scene.remove(s.obj); shots.delete(ev.shot); } }
@@ -386,6 +400,15 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       case 'clang': spawnFx('surge/fx/spark', V(ev.hw), { scale: 0.6 }); break;
       case 'cannon': spawnFx('surge/fx/detonate', V(ev.w), { scale: 1.3 }); if (!calm) shake = 0.6; break;
       case 'level': setLevel(ev.level); break;
+      // 第四、五關
+      case 'pick': spawnFx('metro/fx/slipstream', V(ev.w), { scale: 1.8 }); break;
+      case 'ex': {                                                              // 夜班快線的能力：在觸發點（沒有就在槍手身上）放一次 Burst
+        const pl = players[ev.side], at = ev.w ? V(ev.w) : new THREE.Vector3(pl ? pl.box.position.x : 0, 1.3, -0.4);
+        spawnFx(`express/fx/${ev.mod}`, at, { scale: ev.w ? 1.5 : 1.1 });
+        break;
+      }
+      case 'cut': spawnFx('metro/fx/slipstream', V(ev.w), { scale: 1.4 }); spawnFx('surge/fx/spark', V(ev.w), { scale: 2 }); break;
+      case 'echo': if (ev.ok && ev.w) spawnFx('nexus/fx/unlock', V(ev.w), { scale: 1.5 }); else if (ev.ok === false && ev.w) spawnFx('surge/fx/spark', V(ev.w), { scale: 0.8 }); break;
       case 'obhit': if (players[ev.side]) { playOnce(players[ev.side], 'Hit'); spawnFx('bends/fx/crash', new THREE.Vector3(ev.wx, ev.act === 'jump' ? 0.9 : 1.9, -0.2), { scale: 2.6 }); if (!calm) shake = 0.8; } break;
       case 'latch': spawnFx('surge/fx/detonate', V(ev.w), { scale: 0.9 }); spawnFx('surge/fx/spark', V(ev.w), { scale: 2 }); break;
       case 'slamland': spawnFx('surge/fx/shock', new THREE.Vector3(ev.w[0], 0.06, ev.w[2]), { rotX: -Math.PI / 2, scale: 1.6 }); if (!calm) shake = 0.5; break;
@@ -394,6 +417,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       case 'bossdown': {
         const c = V(ev.w);
         spawnFx('surge/fx/detonate', c, { scale: 2.6 });
+        if (bossLv() === 4) spawnFx('metro/fx/plume', c, { scale: 3.4 }); if (bossLv() === 5) spawnFx('nexus/fx/sundown', c, { scale: 4.2 });
         for (let i = 0; i < (calm ? 2 : 6); i++) spawnFx('surge/fx/scrap', new THREE.Vector3(c.x + (i - 2.5) * 1.3, c.y + ((i * 7) % 3) - 0.6, c.z + 0.6), { scale: 2.2 });
         if (!calm) shake = 1;
         break;
@@ -466,6 +490,18 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       if (P.hide && p.state === 'hit' && lt - p.hitAt > P.anim[1]) { seen.delete(p.id); continue; } // 播完 Release 就收掉
       if (!m) { m = make(P.model || `surge/prop/${p.kind}`); m.obj.scale.setScalar(P.scale); props.set(p.id, m); scene.add(m.obj); }
       m.obj.position.set(...a.pos); m.obj.rotation.y = a.yaw;
+      if (P.panel) {                                                             // 路牌 / 回聲牌：亮牌（Cue）、翻面（Confirm）、射錯（Error）都由快照裡的起始時間決定
+        const E = U.echo, idx = p.panel - 1;
+        let cue = p.cueAt != null && lt - p.cueAt < ECHO.cue ? lt - p.cueAt : -1;
+        if (cue < 0 && E && ECHO.kinds.includes(p.kind) && lt < E.t0 + ECHO.open) E.seq.forEach((v, k) => { const u = lt - (E.t0 + k * ECHO.cue); if (v === idx && u >= 0 && u < ECHO.cue) cue = u; });   // 回聲播放：每 0.5 秒亮一面
+        if (cue < 0 && !ECHO.kinds.includes(p.kind) && p.live !== false && p.conf == null) cue = lt % ECHO.cue;                  // 等人選的路牌：一直閃
+        const err = p.errAt != null && lt - p.errAt < 0.24;
+        pose(m, 'Cue', Math.max(0, cue), cue >= 0 && p.conf == null && !err ? 1 : 0);
+        pose(m, 'Confirm', p.conf != null ? lt - p.conf : 0, p.conf != null ? 1 : 0);
+        pose(m, 'Error', err ? lt - p.errAt : 0, err ? 1 : 0);
+        m.obj.scale.setScalar(P.scale * (p.s || 1) * (cue >= 0 && !calm ? 1 + 0.14 * Math.sin(Math.PI * cue / ECHO.cue) : 1));   // 亮牌時同時膨脹，不只靠顏色
+        m.mixer.update(0); continue;
+      }
       if (P.model) {                                                             // 第二、三關：待機循環 → 命中播 Release
         const idle = p.state !== 'hit';
         if (P.idle) pose(m, P.idle, lt % (m.actions[P.idle]?.getClip().duration || 1), idle ? 1 : 0);
@@ -506,7 +542,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       seen.add(h.id);
       let m = hazards.get(h.id);
       if (!m) {
-        m = make(`bends/hazard/${h.theme}-${h.act}`, { ownMaterials: true }); m.actions.Warn?.play();
+        m = make(hazardAsset(h), { ownMaterials: true }); m.actions.Warn?.play();
         m.obj.traverse((o) => { if (o.isMesh) { o.material.opacity = 0.72; o.material.depthWrite = false; } });   // 半透明：不擋後面的補給與物件
         m.cue = make(h.act === 'jump' ? 'bends/fx/up' : 'bends/fx/down'); m.cue.actions.Cue?.play();
         hazards.set(h.id, m); scene.add(m.obj, m.cue.obj);
@@ -522,7 +558,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   // 地面警示帶：沖壓 / 蒸汽帶（第三關）、俯衝與鉗口標記（首領）
   function updateBands(state, B, lt, dt) {
     const want = new Map();
-    for (const s of state.shots || []) if (!s.done && (s.kind === 'band' || s.kind === 'dive') && lt < s.ab * BEAT) want.set(`s${s.id}`, { x: s.to[0], half: s.kind === 'band' ? 0.36 : 0.37, fx: s.band ? 'foundry/fx/piston' : 'surge/fx/lane', hot: s.ab * BEAT - lt < 0.4 });
+    for (const s of state.shots || []) if (!s.done && (s.kind === 'band' || s.kind === 'dive') && lt < s.ab * BEAT) want.set(`s${s.id}`, { x: s.to[0], half: s.kind === 'band' ? 0.36 : 0.37, fx: s.band && s.band !== 'beam' ? 'foundry/fx/piston' : 'surge/fx/lane', hot: s.ab * BEAT - lt < 0.4 });
     for (const [i, m] of (B?.marks || []).entries()) if (!m.crush || lt < m.until) want.set(`m${i}${m.at}`, { x: m.x, half: m.half, fx: 'surge/fx/lane', hot: m.until - lt < 0.4 });
     for (const [key, w] of want) {
       let m = bands.get(key);
@@ -536,7 +572,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   function updateBossGeneric(B, lt) {
     if (boss && boss.model !== B.model) { scene.remove(boss.obj); boss = null; }
     if (!boss) { boss = make(B.model); boss.model = B.model; scene.add(boss.obj); }
-    boss.obj.position.set(...B.pos);
+    boss.obj.position.set(...B.pos); if (B.scale) boss.obj.scale.setScalar(B.scale);
     const on = new Map(B.anims.map((a) => [a.n, a]));
     for (const n of Object.keys(boss.actions)) {
       const a = on.get(n);
@@ -580,6 +616,37 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     }
     for (const [id, m] of lanes) if (!want.has(id)) { scene.remove(m.obj); lanes.delete(id); }
   }
+  const bossLv = () => (LV.express ? LV.express.boss : LV.id);
+  // ---------- 夜班快線：改裝門 ----------
+  // 門在前方 8 m（Arrive 之後循環 Pulse）；單人把兩張卡掛在門上的 Left / Right 節點，直接射徽章。雙人各自在手機選，門上只亮確認色
+  let gantry = null;
+  function updateDraft(U, state, dt) {
+    const d = U?.draft;
+    if (!d) { if (gantry) { scene.remove(gantry.obj); gantry = null; } return; }
+    if (!gantry || gantry.id !== d.id) {
+      if (gantry) scene.remove(gantry.obj);
+      gantry = make('express/ui/gantry'); gantry.id = d.id; gantry.t = 0; gantry.cards = []; gantry.picked = null;
+      gantry.obj.position.set(...EXPRESS.gantry); scene.add(gantry.obj);
+      once(gantry.actions.Arrive)?.play(); gantry.actions.Pulse?.play();
+      const side = SIDES.find((s) => d.opts[s]);
+      if (!d.duo && side) d.opts[side].forEach((id, i) => {
+        const c = make(`express/card/${id}`), node = gantry.obj.getObjectByName(i ? 'Right' : 'Left');
+        c.i = i; c.actions.Float?.play();
+        if (node) node.add(c.obj); else { c.obj.position.set((i ? 1 : -1) * EXPRESS.badge[0], EXPRESS.badge[1], 0); gantry.obj.add(c.obj); }
+        gantry.cards.push(c);
+      });
+      gantry.side = side;
+    }
+    const pk = gantry.side ? d.pick[gantry.side] : null;
+    if (pk != null && gantry.picked == null) {                                   // 選定：選中的 Select，另一張 Dismiss
+      gantry.picked = pk;
+      for (const c of gantry.cards) { c.actions.Float?.stop(); once(c.actions[c.i === pk ? 'Select' : 'Dismiss'])?.play(); }
+    }
+    const step = calm ? 0 : dt; gantry.t += dt;
+    if (calm && gantry.t < 0.1) gantry.mixer.setTime(0.62);                      // 低動態：直接到位，不播進場
+    gantry.mixer.update(step);
+    for (const c of gantry.cards) c.mixer.update(calm && gantry.picked == null ? 0 : dt);
+  }
   function updateFlyers(dt) {
     for (const list of [rockets, decoys]) for (let i = list.length - 1; i >= 0; i--) {
       const r = list[i]; r.t += dt;
@@ -594,10 +661,10 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   // ---------- 一格畫面 ----------
   // wx = { A, B }：顯示端插值後的槍手世界 X；aims = 準星畫面座標
   let built = false, curSky = 'market', bank = 0;
-  const sky = SKY.market.clone();
+  const sky = SKY.market.clone(), DAWN = new THREE.Color(0xf4b98c);
   function frame(state, lt, dt, { wx, aims }) {
     if (state.level && state.level !== LV.id) setLevel(state.level);
-    if (state.phase === 'over' && state.result === 'clear' && state.level < 3) preload(state.level + 1);
+    if (state.phase === 'over' && state.result === 'clear' && state.level < LEVEL_COUNT) preload(state.level + 1);
     if (pending > 0) return false;
     if (!built) { buildStatics(); built = true; }
     lastState.ref = state; lastState.lt = lt;
@@ -607,28 +674,32 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     if (deadAt != null) { const u = clamp(lt - deadAt, 0, ARRIVE_SEC); run = deadAt + u - u * u / (2 * ARRIVE_SEC); arriveSeg = Math.floor(deadAt * SPEED / SEG_LEN) + 1; }
     const beat = lt / BEAT, dist = run * SPEED;                    // 低動態也逐幀更新位置與朝向（只取消側傾與震動）
     updateSegments(dist, arriveSeg);
-    const one = LV.id === 1;
-    curSky = deadAt != null && lt - deadAt > 1.5 ? 'arrival' : one ? LV.sceneAt(lt) : 'level';
+    const VW = LV.view ? LV.view(lt) : LV, one = VW.id === 1;                 // 夜班快線：天色、霧、遠景跟著現在這一區（首領前一秒換成首領場地）
+    if (backdrop && backdrop.of !== VW) { scene.remove(backdrop.obj); backdrop = null; }
+    curSky = deadAt != null && lt - deadAt > 1.5 ? 'arrival' : one ? VW.sceneAt(lt) : 'level';
     if (one) { sky.lerp(SKY[curSky], Math.min(1, dt * 4)); scene.background.copy(sky); scene.fog.color.copy(sky); scene.fog.near = 45; scene.fog.far = 118; }
-    else { sky.setHex(LV.sky); scene.background.copy(sky); scene.fog.color.setHex(LV.fog[0]); scene.fog.near = LV.fog[1]; scene.fog.far = LV.fog[2]; }
-    if (!one && !backdrop && LV.backdrop) { backdrop = make(LV.backdrop[0]); backdrop.obj.position.set(...LV.backdrop[1]); for (const a of Object.values(backdrop.actions)) a.play(); scene.add(backdrop.obj); }
-    if (backdrop) { backdrop.mixer.update(calm ? 0 : dt); const bf = LV.backdropFrom; backdrop.obj.visible = bf == null || (lt >= bf && deadAt == null); if (bf != null) backdrop.obj.position.z = LV.backdrop[1][2] - Math.max(0, bf + 4 - lt) * SPEED; }
+    else { sky.setHex(VW.sky); scene.background.copy(sky); scene.fog.color.setHex(VW.fog[0]); scene.fog.near = VW.fog[1]; scene.fog.far = VW.fog[2]; }
+    if (LV.id === 5 && deadAt != null) { const k = clamp(lt - deadAt - 3, 0, 1); if (k > 0) { sky.lerp(DAWN, k); scene.background.copy(sky); scene.fog.color.copy(sky); } }   // 結局最後一秒：黑底漸亮成清晨
+    if (!one && !backdrop && VW.backdrop) { backdrop = make(VW.backdrop[0], { ownMaterials: VW.id >= 4 }); backdrop.of = VW; if (VW.id >= 4) backdrop.obj.traverse((o) => { if (o.isMesh) { o.material.fog = false; o.material.transparent = false; } });   // 遠景不吃霧，才看得到地平線
+      backdrop.obj.position.set(...VW.backdrop[1]); for (const a of Object.values(backdrop.actions)) a.play(); scene.add(backdrop.obj); }
+    if (backdrop) { backdrop.mixer.update(calm || deadAt != null ? 0 : dt); const bf = VW.backdropFrom; backdrop.obj.visible = bf == null || (lt >= bf && deadAt == null); if (bf != null) backdrop.obj.position.z = VW.backdrop[1][2] - Math.max(0, bf + 4 - lt) * SPEED; }
     // 隧道：熄掉環境主光，只留輪廓；66 秒場內短暫亮起
     const dim = curSky === 'tunnel' ? (lt >= 66 && lt < 66.7 ? 1.1 : 0.22) : curSky === 'arrival' ? 1.25 : 1;
     hemi.intensity += (1.5 * dim - hemi.intensity) * Math.min(1, dt * 4); sun.intensity += (1.7 * dim - sun.intensity) * Math.min(1, dt * 4);
     // 遠景保留世界方位：放在玩家前方世界 −Z 的固定距離，相對鏡頭反轉累計朝向（轉彎時地標會換到視野另一邊）
     const hd = poseAt(pathOf(LV.id), dist).h, far = (obj, d, y = 0) => { obj.position.set(-d * Math.sin(hd), y, -d * Math.cos(hd)); obj.rotation.y = hd; };
     far(skyline, 78);
-    if (backdrop && LV.backdropFrom == null) far(backdrop.obj, 58, LV.backdrop[1][1]);
+    if (backdrop && VW.backdropFrom == null) far(backdrop.obj, VW.id >= 4 ? -VW.backdrop[1][2] : 58, VW.backdrop[1][1]);
     const kNow = pathOf(LV.id).segs[Math.max(0, Math.min(pathOf(LV.id).count - 1, Math.floor(dist / SEG)))].k;
     bank += ((calm ? 0 : -kNow * 1.6) - bank) * Math.min(1, dt * 3);            // 過彎時鏡頭微微側傾；低動態取消
     skyline.visible = one && curSky !== 'tunnel';
     rain.visible = one && (curSky === 'market' || curSky === 'crossing' || curSky === 'bridge');
     rain.position.set(0, calm ? 0 : -((lt * 9) % 1.5), 1.5 + (calm ? 0 : (lt * 4) % 1));
     // 吊車：跟著街景靠近到 z=−17 就留在首領兩側；擊破後再被街景帶走
-    const cz = Math.min(-17, -17 - (BOSS.enterAt - 2 - lt) * SPEED) + (deadAt != null ? (run - deadAt) * SPEED : 0);
-    cranes.visible = one && cz > -120 && cz < 20; cranes.position.set(0, 0, cz);
+    const cz = Math.min(-17, -17 - (LV.routeSec - 2 - lt) * SPEED) + (deadAt != null ? (run - deadAt) * SPEED : 0);
+    cranes.visible = bossLv() === 1 && cz > -120 && cz < 20; cranes.position.set(0, 0, cz);
     updateHazards(U, lt, dist, dt);
+    updateDraft(U, state, dt);
     updateProps(U, lt); updateTokens(U, dt); updateBoss(U, lt, dt); updateFlyers(dt); updateSkiff(U, lt, dt); updateBands(state, U?.boss, lt, dt);
 
     updateEnemies(state, beat, dt);

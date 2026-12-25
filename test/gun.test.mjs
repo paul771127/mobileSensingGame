@@ -17,7 +17,7 @@ function shootEnemy(g, side, e, part = 'body') {
 
 // 1. 大廳：沒瞄準靶子不會開始；瞄準正中間的靶子開槍就開始
 {
-  const g = new GunGame({ seed: 1 });
+  const g = new GunGame({ seed: 1, story: false });
   g.setConnected('A', true, '測試');
   assert.equal(g.phase, 'lobby');
   assert.equal(g.fire('A', -0.9, -0.9).hit, false);
@@ -35,7 +35,7 @@ function shootEnemy(g, side, e, part = 'body') {
 
 // 2. 射擊：打中身體扣血、打頭兩倍、打倒得分；沒打中歸零連擊
 {
-  const g = new GunGame({ seed: 2 });
+  const g = new GunGame({ seed: 2, story: false });
   g.setConnected('A', true);
   g.start();
   g.enemies.length = 0; g.toSpawn = 0; g.droneTimer = 999;
@@ -67,7 +67,7 @@ function shootEnemy(g, side, e, part = 'body') {
 
 // 3. 彈匣：打完就是空槍；槍口朝上時不能開槍；朝前才裝好
 {
-  const g = new GunGame({ seed: 3 });
+  const g = new GunGame({ seed: 3, story: false });
   g.setConnected('A', true);
   g.start(); g.toSpawn = 0; g.enemies.length = 0; g.droneTimer = 999; g.breakLeft = 999;
   for (let i = 0; i < MAG_SIZE; i++) { step(g, 0.15); assert.equal(g.fire('A', 0, -0.9).ok, true); }
@@ -92,7 +92,7 @@ function shootEnemy(g, side, e, part = 'body') {
 
 // 4. 不開槍：敵人走到面前攻擊，血量歸零結束；結算鎖 1.5 秒後射靶再來一局
 {
-  const g = new GunGame({ seed: 4 });
+  const g = new GunGame({ seed: 4, story: false });
   g.setConnected('A', true);
   g.start();
   let t = 0;
@@ -114,7 +114,7 @@ function shootEnemy(g, side, e, part = 'body') {
 
 // 5. 自動瞄準的腳本玩家可以撐過好幾波；快照可序列化
 {
-  const g = new GunGame({ seed: 5 });
+  const g = new GunGame({ seed: 5, story: false });
   g.setConnected('A', true); g.setConnected('B', true);
   g.start();
   let t = 0, cd = 0;
@@ -141,7 +141,7 @@ function shootEnemy(g, side, e, part = 'body') {
 
 // 6. 離線：沒有人時遊戲暫停
 {
-  const g = new GunGame({ seed: 6 });
+  const g = new GunGame({ seed: 6, story: false });
   g.setConnected('A', true); g.start();
   step(g, 3);
   const before = JSON.stringify(g.enemies.map((e) => e.t));

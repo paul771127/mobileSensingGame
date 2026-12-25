@@ -56,6 +56,7 @@ function onMessage(msg) {
     lastState = msg.state;
     const me = msg.state.players?.[mySide];
     if (me) { ammo = me.ammo; mag = msg.state.mag; setWeapon(me.weapon || 'pulse', me.special || 0); }
+    updateCover(msg.state);
     playScreen.classList.toggle('rail', msg.state.mode === 'rail' && msg.state.phase === 'playing');   // 跳 / 蹲鍵只在末班車 3D 出現
     if (holding && (msg.state.phase !== 'playing' || weapon !== 'twin')) stopHold(false); // 局末、切回手槍：停火，要重新按下
     render();
@@ -525,3 +526,40 @@ document.addEventListener('touchend', (e) => {
   if (now - lastTouchEnd < 350 && !e.target.closest?.('input, textarea, select')) { e.preventDefault(); e.target.closest?.('#panel button, #join button, #calibScreen button')?.click(); }
   lastTouchEnd = now;
 }, { passive: false });
+
+// ---------- 劇情過場（準備 / 略過）與夜班快線改裝（兩張卡選一張） ----------
+// 影片只在主畫面播；手機蓋住射擊區，避免誤觸。校正鍵在上層，照常可用
+const EX_NAME = { recover: '餘電回收', impact: '落地反擊', pierce: '低姿蓄能', salvage: '拆解專家', reserve: '緊急供電', focus: '精準校準' };
+let coverKey = '';
+function updateCover(s) {
+  const st = s.story, d = s.surge?.draft, mine = d && d.opts?.[mySide];
+  const on = !!st || (!!mine && s.phase === 'playing');
+  $('cover').classList.toggle('on', on); playScreen.classList.toggle('covered', on);
+  if (!on) { coverKey = ''; return; }
+  if (holding) stopHold(false);
+  if (st) {
+    const others = ['A', 'B'].filter((k) => k !== mySide && s.players[k].connected);
+    $('cards').classList.remove('on'); $('coverSkip').style.display = '';
+    $('coverTitle').textContent = st.ev === 'intro' ? '準備出發　看主畫面' : '劇情播放中　看主畫面';
+    $('coverSkip').disabled = !!st.skip[mySide];
+    $('coverSkip').textContent = st.skip[mySide] ? '已同意略過' : '略過';
+    $('coverSub').textContent = st.skip[mySide] && others.length ? '等另一位也按略過' : others.length ? '兩人都按才會略過' : '';
+    return;
+  }
+  const picked = d.pick?.[mySide];
+  $('cards').classList.add('on'); $('coverSkip').style.display = 'none';
+  $('coverTitle').textContent = `改裝 ${d.n + 1}／2　選一張`;
+  $('coverSub').textContent = picked != null ? '已確認，等發車' : `${Math.max(0, Math.ceil(d.left))} 秒內沒選：自動選`;
+  const key = `${d.id}:${mine.join()}:${picked}`;
+  if (key === coverKey) return;
+  coverKey = key;
+  mine.forEach((id, i) => {
+    const b = $(`card${i}`);
+    b.querySelector('img').src = `/assets/gun/market3d/express/card/${id}.svg`;
+    b.setAttribute('aria-label', EX_NAME[id] || id); b.querySelector('span').textContent = '';   // 名稱與說明已經在卡面上
+    b.disabled = picked != null; b.classList.toggle('sel', picked === i);
+  });
+}
+$('coverSkip').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (joined) ws.send({ type: 'skip' }); });
+for (const i of [0, 1]) $(`card${i}`).addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (joined) ws.send({ type: 'draft', pick: i }); });
+$('cover').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });

@@ -13,7 +13,7 @@ const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 const toAim = (x, y) => [x / (FIELD.w / 2) - 1, y / (FIELD.h / 2) - 1];
 const aimAtWorld = (p) => { const s = worldToScreen(p); return toAim(s.x, s.y); };
 let seq = 0;
-const newGame = (level, two = false, opt = {}) => { const g = new GunGame({ seed: 1 }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start(opt.mode || 'rail', { level, ...opt }); return g; };
+const newGame = (level, two = false, opt = {}) => { const g = new GunGame({ seed: 1, story: false }); g.setConnected('A', true); if (two) g.setConnected('B', true); g.start(opt.mode || 'rail', { level, ...opt }); return g; };
 const run = (g, until, log) => { const ids = (log && (log.ids ||= new Set())); while (g.phase === 'playing' && g.lt < until - 1e-9) { g.update(DT); if (log) for (const e of g.events) if (!ids.has(e.id)) { ids.add(e.id); log.push(e); } } };
 const evs = (log, k) => log.filter((e) => e.k === k);
 const act = (g, side, k, extra) => g.act(side, { k, seq: ++seq, t: seq * 16, ...extra });
@@ -120,7 +120,7 @@ const shoot = (g, side, w) => { const p = g.players[side]; p.cd = 0; if (p.weapo
   assert.ok(!g.act('A', { k: 'fly', seq: 2e6 }), '不認得的動作');
   assert.ok(g.act('A', { k: 'jump', seq: 2e6 + 1, lag: 9999 }) && near(g.players.A.act.at, g.lt - 0.15, 1e-6), '回溯最多 0.15 秒');
   assert.ok(at0 === 2 || near(at0, 2, 0.01));
-  const g0 = new GunGame({ seed: 1 }); g0.setConnected('A', true); assert.ok(!g0.act('A', { k: 'jump', seq: 1 }), '大廳不收'); g0.start('endless'); assert.ok(!g0.act('A', { k: 'jump', seq: 2 }), '無限守線不收');
+  const g0 = new GunGame({ seed: 1, story: false }); g0.setConnected('A', true); assert.ok(!g0.act('A', { k: 'jump', seq: 1 }), '大廳不收'); g0.start('endless'); assert.ok(!g0.act('A', { k: 'jump', seq: 2 }), '無限守線不收');
   // 動作不凍結其他輸入：跳的時候照樣能射擊、平移；跳蹲不給無敵（來彈照樣要躲）
   const g2 = newGame(1); g2.rail.hazards = []; g2.players.A.taught = true; run(g2, 7.4); act(g2, 'A', 'jump'); assert.ok(g2.slide('A', { p: 0, seq: ++seq, t: seq * 16 }) !== false);
   run(g2, 8.3); assert.equal(g2.hp, MAX_HP - 1, '跳起來躲不掉來彈');
@@ -189,7 +189,7 @@ const shoot = (g, side, w) => { const p = g.players[side]; p.cd = 0; if (p.weapo
   }
   const out = [];
   for (const two of [false, true]) {
-    const g = new GunGame({ seed: 1 }); g.setConnected('A', true); if (two) g.setConnected('B', true);
+    const g = new GunGame({ seed: 1, story: false }); g.setConnected('A', true); if (two) g.setConnected('B', true);
     for (const n of [1, 2, 3]) {
       if (n === 1) g.start('rail', { level: 1 }); else { g.update(2); const b = g.buttons.find((x) => x.next); assert.equal(b.level, n); g.players.A.cd = 0; g.players.A.ammo = 8; g.fire('A', ...toAim(b.x, b.y)); }
       assert.ok(g.phase === 'playing' && g.level === n && g.rail.hazards.length === 5 && g.rail.hazards.every((h) => !h.done), '續關：障礙從頭、不沿用上一關');

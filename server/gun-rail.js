@@ -12,6 +12,8 @@ import {
 } from '../public/gun/rail-shared.js';
 import { levelOf, LEVEL_COUNT, skiffCenter, ACTION } from '../public/gun/rail-levels.js';
 import { STAGES } from './gun-rail-stages.js';
+import { expressStage, expressInit, expressPaused, expressAdvance, expressDraftShot, expressOn, expressEmpty, expressSalvage, expressFocus } from './gun-rail-express.js';
+import './gun-rail-stages45.js';                                               // 第四、五關的掛勾（登記到同一張 STAGES）
 
 const SIDES = ['A', 'B'];
 // 機甲改造（房間內有效）：零件在每局結束時依成績發；在大廳 / 結算畫面射改造靶升級
@@ -53,16 +55,18 @@ export function railStart(g, opt = {}) {
     props: L.props.map((p) => ({ ...p, lv: level, state: from ? 'gone' : 'idle', hits: 0, hitAt: null, by: null, fired: false })),
     drops: L.drops.map((d) => ({ ...d, done: d.at < from })), teach: L.teach.map((t, i) => ({ ...t, i, stage: t.at < from ? 3 : 0, targets: [] })),
     maxHp: MAX_HP, gain: null, cancelled: [], healed: false, boss: null, deadAt: null, retry: from > 0, timeout: false, from, opt,
+    stage: L.express ? expressStage(L) : STAGES[level] || {}, bossLv: L.express ? L.express.boss : level, shift: L.bossShift || 0,   // 夜班快線：合成的掛勾；首領時間平移
   };
   if (from) { g.lt = from - 2; while (R.idx < L.enemies.length && L.enemies[R.idx].sb * BEAT < from) R.idx++; }
   for (const s of SIDES) {
     const p = g.players[s], lane = laneOf(s, g.humans);
-    Object.assign(p, { pos: 0, base: lane.base, range: lane.range, wx: lane.base, posHist: [] }, freshStats());
+    Object.assign(p, { pos: 0, base: lane.base, range: lane.range, wx: lane.base, posHist: [] }, freshStats(), { grpHit: null, ex: null });
   }
+  if (L.express) expressInit(g, R, opt.plan || { seed: 0 });
   R.maxHp = g.hp = teamHp(g);                                                   // 裝甲改造：取在場最高的一位
   STAGE(g).init?.(g, R, opt);
 }
-const STAGE = (g) => STAGES[g.rail.level] || {};
+const STAGE = (g) => g.rail.stage;
 // 事件：唯一 ID（GunGame.emit）＋ 關卡時間
 export const ev = (g, e) => g.emit({ lt: r3(g.lt), ...e });
 
@@ -110,7 +114,7 @@ function updateHazards(g) {
       if (!p.connected || p.joinLt > h.at - 2) continue;                       // 剛加入的人從下一道開始
       const a = p.act, u = a ? h.at - a.at : -1, W = ACTION[h.act];
       const ok = !!a && a.k === h.act && u >= W.from - 1e-6 && u <= W.to + 1e-6; // 動作錯、沒做、太早結束、太晚都算失敗
-      if (ok) { p.cleared++; ev(g, { k: 'obpass', side: s, hid: h.id, act: h.act }); }
+      if (ok) { p.cleared++; ev(g, { k: 'obpass', side: s, hid: h.id, act: h.act }); expressOn(g, h.act, s); }
       else { p.crashed++; p.hurtBy++; fails.push(s); ev(g, { k: 'obhit', side: s, hid: h.id, act: h.act, wx: r3(p.wx), why: !a || lt >= a.at + ACTION.len ? 'none' : a.k !== h.act ? 'wrong' : u < W.from ? 'late' : 'early' }); }
     }
     h.fail = fails;
@@ -192,7 +196,9 @@ export const quiet = (g) => !g.practice && g.lt >= g.rail.L.deadline - 2;   // �
 
 // ---------- 主迴圈 ----------
 export function railUpdate(g, dt) {
+  if (g.rail.ex && expressPaused(g)) return;                                    // 改裝選擇：里程與戰鬥時鐘暫停
   g.lt += dt;
+  if (g.rail.ex) { expressAdvance(g); if (g.rail.ex.draft) return; }            // 區界：清場 → 改裝（下一區的東西等發車才出）/ 首領前整備
   const lt = g.lt, beat = lt / BEAT, R = g.rail;
   // 站位：人數改變時平滑換位（單人居中 ±1.55；雙人各據一側 ±0.65）
   for (const s of SIDES) {
@@ -232,7 +238,11 @@ export function railUpdate(g, dt) {
     if (e.flash > 0) e.flash -= dt;
     const st = enemyAt(e, beat);
     e.pos = st.pos; e.t = -st.pos[2];
-    if (e.as != null && beat >= e.as && !st.leaving) {
+    const T = RAIL_TYPES[e.type];
+    if (T.beam) {                                                              // 稜鏡：不鎖人，改在兩側各投一條地面光束（由該關的掛勾建立）
+      if (e.as != null && beat >= e.as && !st.leaving && !e.beamed) { e.beamed = true; if (R.hazards.some((b) => Math.abs(b.at - e.ab * BEAT) < ATTACK_GAP) || !STAGE(g).beam?.(g, e)) cancelAttack(g, e); }
+      if (e.as != null && e.beamed && !e.fired && beat >= e.fb) { e.fired = true; ev(g, { k: 'efire', eid: e.id, from: 'enemy', kind: 'beam' }); }
+    } else if (e.as != null && beat >= e.as && !st.leaving) {
       if (!e.target) {
         // ◆ 鎖送電艇（艇有自己的狀態，不在 players 裡）；★ 輪流鎖玩家，跟地面帶或別的來彈撞期就取消
         e.target = e.skiff ? (R.skiff ? 'skiff' : null) : [...(R.L.bands || []), ...R.hazards].some((b) => Math.abs(b.at - e.ab * BEAT) < ATTACK_GAP) ? null : pickTarget(g, e.ab * BEAT);
@@ -242,9 +252,11 @@ export function railUpdate(g, dt) {
       // 抬槍結束就把鎖定點定住：之後玩家移開，子彈照樣飛向舊位置
       if (!e.lockPt && beat >= e.as + LOCK_FREEZE) e.lockPt = e.target === 'skiff' ? skiffCenter(R.skiff.x) : [g.players[e.target].wx, CENTER_Y, 0];
     }
-    if (e.as != null && !e.fired && beat >= e.fb && e.lockPt) {
+    if (!T.beam && e.as != null && !e.fired && beat >= e.fb && e.lockPt) {
       e.fired = true;
-      addShot(g, { src: e.id, srcKind: 'enemy', target: e.target, kind: RAIL_TYPES[e.type].shot || (RAIL_TYPES[e.type].shell ? 'shell' : 'plasma'), hp: e.target === 'skiff' && R.skiff.jam > lt ? 2 : 1, fs: e.fb * BEAT, as: e.ab * BEAT, from: muzzleWorld(e.type, e.pos), to: e.lockPt });
+      const o = { src: e.id, srcKind: 'enemy', target: e.target, kind: T.shot || (T.shell ? 'shell' : 'plasma'), hp: e.target === 'skiff' && R.skiff.jam > lt ? 2 : 1, fs: e.fb * BEAT, as: e.ab * BEAT, from: muzzleWorld(e.type, e.pos), to: e.lockPt };
+      addShot(g, o);
+      if (T.trail) addShot(g, { ...o, fs: o.fs + T.trail, as: o.as + T.trail, silent: true, decoy: true, done: true, result: 'decoy' });   // 警監的第二枚：同一落點的尾跡，不傷人、不能攔
     }
     if (beat >= e.eb) g.enemies.splice(i, 1);
   }
@@ -260,13 +272,13 @@ export function railUpdate(g, dt) {
   if (g.phase !== 'playing' || R.deadAt != null) return;
   settleShots(g);
 }
-function spawnEnemy(g, plan) {
+export function spawnEnemy(g, plan) {
   const T = RAIL_TYPES[plan.type];
-  const e = { id: ++g.enemySeq, ...plan, lv: g.rail.level, hp: T.hp, maxHp: T.hp, flash: 0, target: null, lockPt: null, fired: false, pos: plan.from, t: 0 };
+  const e = { id: ++g.enemySeq, ...plan, lv: plan.zl || g.rail.bossLv, hp: T.hp, maxHp: T.hp, flash: 0, target: null, lockPt: null, fired: false, pos: plan.from, t: 0 };
   g.enemies.push(e);
   return e;
 }
-function cancelAttack(g, e) {
+export function cancelAttack(g, e) {
   if (e.as == null || e.fired) return false;
   const had = !!e.target;
   e.as = null; e.fb = null; e.ab = null; e.atk = false; e.target = null; e.lockPt = null;
@@ -285,8 +297,13 @@ function finish(g, result) {
   for (const s of SIDES) g.players[s].hold = false;
   // 正式成績：練習與「再戰首領」不進排行，也不覆寫連續闖關帶到下一關的狀態
   const formal = !g.blown && !R.retry && !g.practice;
-  if (!g.blown && !R.retry) { if (R.level === 1) g.bestTrain = Math.max(g.bestTrain, g.totalScore); else g.bestLv[R.level] = Math.max(g.bestLv[R.level] || 0, g.totalScore); }
-  if (result === 'clear' && formal) { g.campaign = { level: R.level, cells: R.skiff ? R.skiff.cells : R.cells ?? null }; g.cleared = Math.max(g.cleared || 0, R.level); }
+  if (R.L.express) { if (!g.blown) g.bestExpress = Math.max(g.bestExpress || 0, g.totalScore); }
+  else if (!g.blown && !R.retry) { if (R.level === 1) g.bestTrain = Math.max(g.bestTrain, g.totalScore); else g.bestLv[R.level] = Math.max(g.bestLv[R.level] || 0, g.totalScore); }
+  if (result === 'clear' && formal && !R.L.express) {
+    const was = g.expressOpen;
+    g.campaign = { level: R.level, cells: R.skiff ? R.skiff.cells : R.cells ?? null }; g.cleared = Math.max(g.cleared || 0, R.level);
+    if (!was && g.expressOpen) ev(g, { k: 'exopen' });                         // 第一次完整破關：解鎖夜班快線
+  }
   // 零件：每 4000 分 1 個、通關再加 2、至少 1 個（「再戰吞街者」減半）
   R.gain = {};
   for (const s of SIDES) {
@@ -310,7 +327,9 @@ function settleShots(g) {
       const p = g.players[s.target];
       const sc = worldToScreen(GROUND[s.kind] ? [s.to[0], CENTER_Y, 0] : s.to);
       const j = p.connected ? judgeDodge(p, s.to[0], s.as, DODGE_TOL[s.kind]) : 'gone';
+      if (j === 'hit' && s.grp && p.grpHit === s.grp) { s.result = 'dup'; continue; }   // 齊射 / 雙光束共用一個威脅：每人至多中一次
       if (j === 'hit') {
+        if (s.grp) p.grpHit = s.grp;
         // 每位玩家一次教學容錯：在第一顆教學彈結算之前，第一次沒躲掉（含 6 秒那顆）只算擦傷
         if (!p.taught) { p.taught = true; s.result = 'graze'; ev(g, { k: 'graze', shot: s.id, side: s.target, x: r1(sc.x), y: r1(sc.y) }); }
         else {
@@ -329,6 +348,7 @@ function settleShots(g) {
           p.perfects++; p.perfectAt = lt; p.score += 100;
           p.counter = COUNTER_KEEP; p.counterLeft = hasTarget(g) ? COUNTER_SEC : null;
           ev(g, { k: 'perfect', side: s.target, shot: s.id, dir, w: [r3(p.wx), CENTER_Y, 0], pts: 100 });
+          expressOn(g, 'perfect', s.target);                                     // 餘電回收：同一枚來彈只會有一次完美閃避
         }
       }
       if (s.teach) p.taught = true;
@@ -429,7 +449,7 @@ function triggerProp(g, ctx, pr) {
     const r = STAGE(g).prop(g, ctx, pr, c);
     if (r === 'again') { pr.hits++; ev(g, { k: 'prophit', side: ctx.side, pid: pr.id, w: r3v(c) }); return true; }
     if (!r) return false;
-    pr.state = 'hit'; pr.hitAt = lt; pr.by = ctx.side; ctx.p.score += r.pts ?? 100;
+    pr.state = 'hit'; pr.hitAt = lt; pr.by = ctx.side; ctx.p.score += r.pts ?? 100; expressSalvage(g, ctx.side, pr);
     if (!PROPS[pr.kind].delay) pr.fired = true;
     ev(g, { k: 'prop', side: ctx.side, pid: pr.id, kind: pr.kind, w: r3v(c), pts: r.pts ?? 100, note: r.note });
     return true;
@@ -437,7 +457,7 @@ function triggerProp(g, ctx, pr) {
   pr.hits++;
   if (pr.hits < (P.hits || 1)) { ev(g, { k: 'prophit', side: ctx.side, pid: pr.id, w: r3v(c) }); return true; }
   pr.state = 'hit'; pr.hitAt = lt; pr.by = ctx.side;
-  ctx.p.score += 100;
+  ctx.p.score += 100; expressSalvage(g, ctx.side, pr);
   ev(g, { k: 'prop', side: ctx.side, pid: pr.id, kind: pr.kind, w: r3v(c), pts: 100 });
   if (pr.kind === 'relay') {                                                   // 電弧：5 m 內最近三台各扣 1，取消還沒出膛的那一輪
     pr.fired = true;
@@ -489,7 +509,7 @@ function castAll(g, ray) {
     const [w0, w1] = propWindow(pr);
     if (lt < w0 || lt > w1) continue;
     if (PROPS[pr.kind].model && !STAGE(g).propLive(g, pr)) continue;            // 例如空場時的冷卻閥：標靶熄滅，不浪費電
-    const t = hitSphere(ray, propTarget(pr, lt), propRadius(pr.kind), 12);
+    const t = hitSphere(ray, propTarget(pr, lt), propRadius(pr.kind, pr.s), 12);
     if (t != null) hits.push({ t, k: 'prop', pr });
   }
   const B = R.boss;
@@ -540,7 +560,7 @@ function damageEnemy(g, ctx, e, dmg, head, hw) {
   if (head) p.weak++;
   if (e.hp > 0) { ev(g, { k: 'hit', side: ctx.side, eid: e.id, x: ctx.a?.x, y: ctx.a?.y, hw: r3v(hw), head, beat: ctx.beat && !ctx.env }); return true; }
   const mult = 1 + Math.min(p.combo, 20) * 0.05;
-  const pts = Math.round(RAIL_TYPES[e.type].pts * (head ? 1.5 : 1) * mult / 10) * 10;
+  const pts = Math.round(RAIL_TYPES[e.type].pts * (head ? 1.5 : 1) * mult * (STAGE(g).killMult?.(g) || 1) / 10) * 10;   // 快線區間 ×1.5
   p.score += pts; p.kills++; ctx.pts += pts;
   g.enemies.splice(g.enemies.indexOf(e), 1);                                   // 出膛前擊破就不會發射；已經飛出去的子彈照飛
   if (e.target && !e.fired) ev(g, { k: 'unlock', eid: e.id });
@@ -607,6 +627,7 @@ function applyHit(g, ctx, h, ray, dmg) {
 export function railTrigger(g, side, p, lag = 0, auto = false) {
   if (g.phase !== 'playing' || !p.connected || p.cd > 0 || p.reloading) return { ok: false };
   const a = g.aimPx(side), ray = screenRay(a.x, a.y), R = g.rail;
+  if (R.ex?.draft) { if (auto) return { ok: false }; p.cd = TAP_CD; const hit = expressDraftShot(g, side, ray); return { ok: hit, hit }; }   // 改裝門：射徽章選卡，不扣彈
   if (!auto) {
     const t = tokenHit(g, side, ray);
     if (t) { take(g, side, t); p.cd = TAP_CD; return { ok: true, hit: true, pickup: t.weapon }; }
@@ -616,13 +637,15 @@ export function railTrigger(g, side, p, lag = 0, auto = false) {
   if (wname === 'pulse') {
     if (p.ammo <= 0) { p.cd = TAP_CD; ev(g, { k: 'empty', side, x: a.x, y: a.y }); return { ok: false, empty: true }; }
     p.ammo--;                                                                  // 天生 8 發彈匣與特殊彈各扣各的
+    if (R.ex) expressEmpty(g, side);
   } else p.special--;
   p.cd = Math.max(0.07, (W.cd - 0.004) * (1 - 0.1 * (p.mods?.rate || 0)));      // 攻速改造
   p.shots++;
   const lagSec = clamp(Number(lag) || 0, -0.15, 0.4);
-  const ctx = { side, p, a, beat: !auto && beatError(g.lt - lagSec) <= ON_BEAT_WINDOW, kills: [], pts: 0, counted: false };
+  const ctx = { side, p, a, beat: !auto && beatError(g.lt - lagSec) <= ON_BEAT_WINDOW, kills: [], pts: 0, counted: false, auto };
   const hits = g.lt < 0 ? [] : castAll(g, ray);                                 // 預備拍：可以試槍
   const first = hits[0];
+  ctx.firstProp = first && first.k === 'prop' ? first.pr : null;                // 選牌 / 解碼只收「直接點射的第一個交點」
   const aimPt = along(ray, first ? first.t : (-9.5 - ray.o[2]) / ray.d[2]);
   ev(g, { k: 'shot', side, x: a.x, y: a.y, weapon: wname, to: r3v(aimPt) });
   let ok = 0;
@@ -683,8 +706,28 @@ export function railTrigger(g, side, p, lag = 0, auto = false) {
       }
     }
   }
+  if (p.ex) {                                                                  // 夜班快線的能力：一次扳機最多各觸發一次，可以同時生效
+    const combat = first && first.k !== 'prop' && first.k !== 'wall' && ok > 0;  // 機關 / 答題 / 選路不消耗充能
+    if (combat && p.ex.impact) {                                               // 落地反擊：命中點 1.8 m 內的其他小怪各 1 傷（不連鎖、不傷首領）
+      p.ex.impact = false;
+      const o = along(ray, first.t), near = g.enemies.filter((e) => e !== first.e && dist(enemyCenter(e.type, e.pos), o) <= 1.8);
+      ev(g, { k: 'ex', side, mod: 'impact', w: r3v(o), n: near.length });
+      for (const e of near) damageEnemy(g, ctx, e, 1, false, enemyCenter(e.type, e.pos));
+    }
+    if (combat && p.ex.pierce) {                                               // 低姿蓄能：沿射線最多兩台不同的小怪；穿不過車體，也不答題
+      p.ex.pierce = false;
+      let n = first.k === 'enemy' ? 1 : 0, end = along(ray, first.t);
+      for (const h of hits.slice(1)) {
+        if (n >= 2 || h.k === 'wall') break;
+        if (h.k !== 'enemy' || h.e === first.e || !g.enemies.includes(h.e)) continue;
+        if (applyHit(g, ctx, h, ray, (x) => (x.part === 'head' ? 2 : 1))) { n++; end = along(ray, h.t); }
+      }
+      ev(g, { k: 'ex', side, mod: 'pierce', w: r3v(end), from: r3v(along(ray, first.t)), n });
+    }
+    if (ok >= 0) expressFocus(g, side, !first || ok === 0 ? 'miss' : first.k === 'prop' || first.k === 'shot' ? 'other' : first.k === 'enemy' && first.part !== 'head' ? 'miss' : first.k === 'wall' ? 'miss' : 'weak');
+  }
   if (ok > 0) { p.hits++; p.combo++; if (ctx.beat) { p.onBeat++; p.score += ON_BEAT_BONUS; } } // 一次扳機只計一次合拍與連擊
-  else if (ok === 0) p.combo = 0;
+  else if (ok === 0 && !(p.ex && g.lt < p.ex.guard)) p.combo = 0;                // 拆解專家：保護時間內失手不斷連擊
   flushKills(g, ctx, a);
   if (wname !== 'pulse' && p.special <= 0 && p.weapon === wname) { equip(g, side, 'pulse'); ev(g, { k: 'swap', side, weapon: 'pulse' }); } // 特殊彈打完切回手槍
   return { ok: true, hit: ok !== 0, kill: ctx.kills.length > 0, beat: ctx.beat && ok > 0 };
@@ -737,17 +780,18 @@ export function bossDown(g, ctx, wpos) {
   const pts = 2000 + Math.max(0, Math.round(R.L.deadline - g.lt)) * 20 + bonus;
   for (const s of SIDES) { const p = g.players[s]; p.hold = false; if (p.connected) p.score += pts; }
   ev(g, { k: 'bossdown', side: ctx.side, pts, bonus, w: r3v(wpos || bossPart(BOSS.core, 1, B.z)) });
+  g.bossStory?.();                                                             // 正式闖關：接尾聲影片
 }
 function updateBoss(g) {
   const R = g.rail, lt = g.lt;
   let B = R.boss;
   if (!B) {
-    if (lt < BOSS.enterAt) return;
+    if (lt < R.L.routeSec) return;
     B = R.boss = { phase: 0, t0: lt, z: BOSS.zFrom, tier: tier(g), cannon: { L: { hp: 0, max: 0, dead: false, deadAt: null, charge: null, shootAt: null }, R: { hp: 0, max: 0, dead: false, deadAt: null, charge: null, shootAt: null } }, latches: BOSS.latches, slam: null, slamSeq: 0, coreHp: 0, coreMax: 0, volley: null, volleys: 0 };
     ev(g, { k: 'boss', phase: 0 });
   }
-  B.z = bossZ(lt);
-  if (B.phase === 0 && lt >= BOSS.fightAt) bossPhase(g, 1);
+  B.z = bossZ(lt - R.shift);
+  if (B.phase === 0 && lt >= R.L.fightAt) bossPhase(g, 1);
   // 中途少一人：按剩餘比例降低血量上限（只降不升）
   if (B.phase >= 1 && B.phase <= 3 && tier(g) < B.tier && g.humans > 0) {
     B.tier = tier(g);
@@ -812,7 +856,7 @@ function updateBoss(g) {
     }
   }
 }
-STAGES[1] = { update: updateBoss, targets: bossTargets1, damage: damageBoss1, wall: (g) => bossWall(g.rail.boss.z), snap: bossSnap1 };
+STAGES[1] = { update: updateBoss, boss: updateBoss, targets: bossTargets1, damage: damageBoss1, wall: (g) => bossWall(g.rail.boss.z), snap: bossSnap1 };
 
 // ---------- 快照：重連的顯示端只靠這個還原（不重播事件） ----------
 export function railSnapshot(g) {
@@ -842,12 +886,13 @@ export function railSnapshot(g) {
         db: e.as, gone: leaving, near: false, atk2: null,
       };
     }),
-    shots: R.shots.map((s) => ({ id: s.id, kind: s.kind, band: s.band, hp: s.hp > 1 ? s.hp : undefined, safe: s.safe, from: r3v(s.from), to: r3v(s.to), target: s.target, fb: r3(s.fb), ab: r3(s.ab), src: s.srcKind, teach: s.teach || undefined, done: s.done, result: s.result })),
+    shots: R.shots.map((s) => ({ id: s.id, kind: s.kind, band: s.band, hp: s.hp > 1 ? s.hp : undefined, safe: s.safe, from: r3v(s.from), to: r3v(s.to), target: s.target, fb: r3(s.fb), ab: r3(s.ab), src: s.srcKind, teach: s.teach || undefined, decoy: s.decoy || undefined, done: s.done, result: s.result })),
     surge: {
       level: R.level, from: R.from,
       hazards: R.hazards.filter((h) => g.lt >= h.at - 3.2 && g.lt < h.at + 1).map((h) => ({ id: h.id, at: h.at, act: h.act, theme: h.theme, done: h.done, fail: h.fail })), retry: R.retry, deadAt: R.deadAt == null ? null : r3(R.deadAt), timeout: R.timeout, cancelled: R.cancelled,
       tokens: R.tokens.map((t) => ({ id: t.id, weapon: t.weapon, side: t.side, pos: r3v(t.pos), from: r3(t.from), until: r3(t.until), taken: t.side ? undefined : SIDES.filter((s) => g.players[s].got[t.key]) })),
-      props: R.props.filter((p) => p.state !== 'gone').map((p) => ({ id: p.id, kind: p.kind, lv: p.lv, ext: p.ext, side: p.side, at: p.at, t0: p.t0, t1: p.t1, h0: p.h0, h1: p.h1, pos: p.pos, live: !PROPS[p.kind].model || STAGE(g).propLive(g, p), state: p.state, hits: p.hits, hitAt: p.hitAt == null ? null : r3(p.hitAt) })),
+      props: R.props.filter((p) => p.state !== 'gone').map((p) => ({ id: p.id, kind: p.kind, lv: p.lv, ext: p.ext, side: p.side, at: p.at, t0: p.t0, t1: p.t1, h0: p.h0, h1: p.h1, pos: p.pos, live: !PROPS[p.kind].model || STAGE(g).propLive(g, p), state: p.state, hits: p.hits, hitAt: p.hitAt == null ? null : r3(p.hitAt),
+        s: p.s, panel: p.panel, tag: p.tag, cueAt: p.cueAt == null ? undefined : r3(p.cueAt), errAt: p.errAt == null ? undefined : r3(p.errAt), conf: p.conf == null ? undefined : r3(p.conf) })),
       lamps: R.teach.filter((t) => t.stage > 0 && lt < t.at + 0.6).map((t) => ({ i: t.i, at: t.at, from: t.from, targets: t.targets.map((x) => ({ side: x.side, lockX: x.lockPt ? r3(x.lockPt[0]) : null })) })),
       rockets: R.rockets.map((r) => ({ side: r.side, at: r3(r.at) })),
       boss: B && STAGE(g).snap(g),

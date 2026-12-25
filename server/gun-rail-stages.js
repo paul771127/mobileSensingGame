@@ -12,12 +12,12 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const part = (root, local, sgn) => [root[0] + local[0] * sgn, root[1] + local[1], root[2] + local[2]];
-const tier = (g) => (g.humans > 1 ? 1 : 0);
+export const tier = (g) => (g.humans > 1 ? 1 : 0);
 const ease = (u) => 1 - (1 - u) ** 3;
 export const STAGES = {};
 
 // ---------- 首領共用 ----------
-function enterBoss(g, G, extra) {
+export function enterBoss(g, G, extra) {
   const R = g.rail;
   if (R.boss || g.lt < R.L.routeSec) return R.boss;
   R.boss = { phase: 0, t0: g.lt, tier: tier(g), pos: G.from, ...extra };
@@ -25,7 +25,7 @@ function enterBoss(g, G, extra) {
   return R.boss;
 }
 function setPhase(g, phase) { const B = g.rail.boss; B.phase = phase; B.t0 = g.lt; B.tier = tier(g); ev(g, { k: 'boss', phase }); }
-const bossPos = (g, G) => { const u = ease(clamp((g.lt - g.rail.L.routeSec) / 2, 0, 1)); return G.from.map((v, i) => v + (G.root[i] - v) * u); };
+export const bossPos = (g, G) => { const u = ease(clamp((g.lt - g.rail.L.routeSec) / 2, 0, 1)); return G.from.map((v, i) => v + (G.root[i] - v) * u); };
 // 中途少一人：按剩餘比例降低血量上限（只降不升，重連不回滿）
 function rescale(g, parts, table) {
   const B = g.rail.boss;
@@ -33,9 +33,9 @@ function rescale(g, parts, table) {
   B.tier = tier(g);
   for (const [o, tb] of parts) if (o.max > tb[B.tier]) { o.hp = Math.ceil(o.hp * tb[B.tier] / o.max); o.max = tb[B.tier]; }
 }
-const snapBase = (g, extra) => { const B = g.rail.boss; return { phase: B.phase, t0: r3(B.t0), pos: B.pos.map(r3), deadline: g.practice ? null : g.rail.L.deadline, targets: targetSnap(g), ...extra }; };
-const oneShot = (n, at, dur, lt) => (at != null && lt - at < dur ? [{ n, at: r3(at) }] : []);
-function spawnProp(g, o) { const R = g.rail; const p = { id: ++R.propSeq, state: 'idle', hits: 0, hitAt: null, by: null, fired: false, side: 1, at: o.t0, ...o }; R.props.push(p); ev(g, { k: 'propin', pid: p.id, kind: p.kind }); return p; }
+export const snapBase = (g, extra) => { const B = g.rail.boss; return { phase: B.phase, t0: r3(B.t0), pos: B.pos.map(r3), deadline: g.practice ? null : g.rail.L.deadline, targets: targetSnap(g), ...extra }; };
+export const oneShot = (n, at, dur, lt) => (at != null && lt - at < dur ? [{ n, at: r3(at) }] : []);
+export function spawnProp(g, o) { const R = g.rail; const p = { id: ++R.propSeq, state: 'idle', hits: 0, hitAt: null, by: null, fired: false, side: 1, at: o.t0, ...o }; R.props.push(p); ev(g, { k: 'propin', pid: p.id, kind: p.kind }); return p; }
 // 首領戰裡的地面壓區：每位玩家只判一次；第一次失誤給一次無傷練習
 function zoneHit(g, side, note) {
   const p = g.players[side], sc = worldToScreen([p.wx, CENTER_Y, 0]);
@@ -54,7 +54,9 @@ STAGES[2] = {
     R.skiff = { x: s0 * SKIFF.x, side: s0, cells: R.from ? 2 : SKIFF.cells, ward: false, taught: !!R.from, jam: 0, gustAt: null, drift: 0 };
     for (const p of R.props) if (!p.side) p.side = sideAt(R.L, p.at) || 1;       // 浮標出現在靠艇的那一側
   },
-  update(g, dt) {
+  boss: (g) => updateManta(g),
+  update(g, dt) { this.route(g, dt); this.boss(g); },
+  route(g, dt) {
     const R = g.rail, K = R.skiff, lt = g.lt, L = R.L;
     // 換側：預告時停穩，威脅結束才換；每次 1.5 秒
     const want = sideAt(L, lt);
@@ -70,7 +72,6 @@ STAGES[2] = {
       if (p.kind === 'anchor' && !p.clasp && p.state === 'idle' && !p.gusted && lt >= p.at + 1) { p.gusted = true; p.state = 'gone'; K.gustAt = lt; ev(g, { k: 'gust', dir: K.side || 1 }); } // 漏掉繫留扣：側風
     }
     K.drift = K.gustAt != null && lt - K.gustAt < 2 ? 0.6 * Math.sin(Math.PI * (lt - K.gustAt) / 2) * (K.side || 1) : 0; // 只讓艇往外漂再回來，不動玩家的平移基準
-    updateManta(g);
   },
   prop(g, ctx, pr) {
     const K = g.rail.skiff, B = g.rail.boss;
@@ -226,7 +227,9 @@ STAGES[3] = {
     R.bands = R.L.bands.map((b) => ({ ...b, stage: b.at < R.from ? 2 : 0 }));
     if (R.cells === 0 && !R.from) R.props.push({ id: ++R.propSeq, kind: 'valve', at: 3, side: -1, hand: true, state: 'idle', hits: 0, hitAt: null, by: null, fired: false }); // 零電進廠：手動閥，打中回一格
   },
-  update(g) {
+  boss: (g) => updatePunch(g),
+  update(g, dt) { this.route(g, dt); this.boss(g); },
+  route(g) {
     const R = g.rail, lt = g.lt;
     for (const b of R.bands) {                                                 // 地面帶：提前 1.5 秒鎖在目標玩家原位置
       if (b.stage || lt < b.at - 1.5) continue;
@@ -237,7 +240,6 @@ STAGES[3] = {
       addShot(g, { srcKind: 'band', silent: true, band: b.kind, target, kind: 'band', fs: lt, as: b.at, from: [x, 0, -14], to: [x, 0, 0], safe: p.pos <= 0 ? 1 : -1 }); // safe = 比較寬的安全方向
       ev(g, { k: 'band', side: target, kind: b.kind, x: r3(x) });
     }
-    updatePunch(g);
   },
   prop(g, ctx, pr) {
     const R = g.rail, B = R.boss, lt = g.lt;
