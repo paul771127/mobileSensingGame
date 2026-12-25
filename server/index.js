@@ -307,7 +307,14 @@ function handleGunMessage(ws, room, msg) {
   if (isCtrl) side = ws.meta.side;
   else if (isDisplay && (msg.side === 'A' || msg.side === 'B') && !room.controllers[msg.side]) side = msg.side;
   const sendPlayers = () => room.broadcast({ type: 'players', players: { A: game.players.A.connected, B: game.players.B.connected } });
+  if (isCtrl && side) game.seen(side); // 心跳：任何訊息都算；連射中太久沒消息就停火
   switch (msg.type) {
+    case 'hold': { // { on } 雙管連射：按下 / 放開。射速由伺服器控制
+      if (!side || (isDisplay && !game.players[side].kb)) return true;
+      if (isDisplay) game.seen(side);
+      game.hold(side, !!msg.on);
+      return true;
+    }
     case 'aim': {  // { x:-1..1, y:-1..1 } 槍口指向（0,0 = 螢幕正中間）；立刻轉給顯示端，準星不用等下一次狀態廣播
       if (!side || (isDisplay && !game.players[side].kb)) return true;
       game.setAim(side, Number(msg.x), Number(msg.y));
@@ -320,7 +327,7 @@ function handleGunMessage(ws, room, msg) {
       room.lastActivity = Date.now();
       const res = game.fire(side, msg.x, msg.y, Number(msg.lag) / 1000);
       const p = game.players[side];
-      if (isCtrl) safeSend(ws, JSON.stringify({ type: 'fire_ack', ...res, ammo: p.ammo }));
+      if (isCtrl) safeSend(ws, JSON.stringify({ type: 'fire_ack', ...res, ammo: p.ammo, weapon: p.weapon, special: p.special }));
       room.broadcast({ type: 'state', state: game.snapshot() }); // 開槍結果馬上送，不等 30Hz
       return true;
     }

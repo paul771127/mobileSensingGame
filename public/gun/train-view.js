@@ -21,6 +21,7 @@ const SCENE_NAME = { market: '雨棚夜市', tunnel: '隧道', arrival: '進站'
 const lerp = (a, b, u) => a + (b - a) * u;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
+const SP_COL = { scatter: '#ffcf4a', rail: '#b78cff', swarm: '#7dff8a', twin: '#ff8fb3' }, SP_BARS = { scatter: 2, rail: 3, swarm: 4, twin: 5 };
 export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker, drawDrone, drawCrosshairOld }) {
   // ---------- 預載 ----------
   const images = {}, missing = [];
@@ -246,7 +247,9 @@ export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker
     const bw = 420, bx = W / 2 - bw / 2, by = 84, u = clamp01(lt / state.levelSec);
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(bx - 2, by - 2, bw + 4, 12);
     ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.fillRect(bx, by, bw, 8);
-    ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillRect(bx + bw * 36 / 60, by, bw * 4 / 60, 8);
+    if (opt.marks) { // 3D 版 150 秒：標出隧道與首領戰
+      for (const [a, b, col] of opt.marks) { ctx.fillStyle = col; ctx.fillRect(bx + bw * a / state.levelSec, by, bw * (b - a) / state.levelSec, 8); }
+    } else { ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.fillRect(bx + bw * 36 / 60, by, bw * 4 / 60, 8); }
     ctx.fillStyle = '#ffe5ae'; ctx.fillRect(bx, by, bw * u, 8);
     const f = ((lt / BEAT) % 1 + 1) % 1;       // 節拍點：關掉聲音也看得到拍子
     ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.5 + 0.5 * Math.exp(-f * 6);
@@ -278,7 +281,13 @@ export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker
     ctx.globalAlpha = 1;
     // 八顆彈點跟著準星走；抬槍時全部顯示空槽，回正補滿
     const gap = 15, x0 = -(mag - 1) * gap / 2, y0 = size / 2 + 10;
-    for (let i = 0; i < mag; i++) {
+    const sp = p.weapon && p.weapon !== 'pulse' ? p.weapon : null;
+    if (sp) { // 特殊武器：彈點旁用大數字顯示餘量，槓數代表武器（色弱也認得）
+      const col = SP_COL[sp] || '#fff';
+      text(String(p.special), 0, y0 + 34, { size: 40, weight: 900, col });
+      ctx.fillStyle = col; for (let i = 0; i < SP_BARS[sp]; i++) ctx.fillRect(-SP_BARS[sp] * 5 + i * 10 + 1, y0 + 42, 8, 5);
+    }
+    for (let i = 0; i < (sp ? 0 : mag); i++) {
       const on = !p.reloading && i < p.ammo;
       ctx.globalAlpha = on ? 1 : 0.22;
       if (ammoImg) ctx.drawImage(ammoImg, x0 + i * gap - 6, y0, 12, 24);
@@ -343,18 +352,20 @@ export function createTrainView({ ctx, W, H, COLOR, text, fallbackBg, drawWalker
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
   function drawResult(state, drawButton) {
-    const clear = state.result === 'clear';
+    const clear = state.result === 'clear', rail = state.mode === 'rail', U = state.surge;
     ctx.fillStyle = clear ? 'rgba(8,12,26,.55)' : 'rgba(3,5,12,.8)'; ctx.fillRect(0, 0, W, H);
-    const title = clear ? (state.blown ? '練習完成 · 末班車進站' : '末班車進站 · 店燈復亮') : '緊急停車';
+    const title = rail ? (clear ? (state.blown || U?.retry ? '練習完成 · 港灣站進站' : '港灣站進站 · 車站復電') : U?.timeout ? '列車被吞街者拖走了' : '緊急停車')
+      : clear ? (state.blown ? '練習完成 · 末班車進站' : '末班車進站 · 店燈復亮') : '緊急停車';
     text(title, W / 2, 170, { size: 78, weight: 900, col: clear ? '#ffe5ae' : '#ff5364' });
-    const note = state.practice ? (state.blown ? '練習成績（保險絲曾耗盡，不列入最高分）' : '練習成績') : `最高 ${state.best}`;
+    const note = U?.retry ? '再戰吞街者：練習成績，正式排行要從頭完成' : state.practice ? (state.blown ? '練習成績（保險絲曾耗盡，不列入最高分）' : '練習成績') : `最高 ${state.best}`;
     text(`隊伍總分 ${state.score}　·　保險絲 ${state.hp}/${state.maxHp}　·　${note}`, W / 2, 240, { size: 34 });
     let y = 310;
     for (const s of ['A', 'B']) {
       const p = state.players[s]; if (!p.connected && !p.shots) continue;
       const acc = p.shots ? `${Math.round(p.hits / p.shots * 100)}%` : '—';
       const onb = p.hits ? `${Math.round(p.onBeat / p.hits * 100)}%` : '—';   // 合拍率 = 合拍命中 ÷ 全部命中
-      text(`${p.name || (s === 'A' ? '藍槍手' : '橘槍手')}　命中 ${acc}　合拍 ${onb}　紅燈 ${p.weak}　擊倒 ${p.kills}${p.dodged != null ? `　閃避 ${p.dodged}　攔截 ${p.intercepts}` : ''}`, W / 2, y, { size: p.dodged != null ? 26 : 30, col: COLOR[s] }); y += 46;
+      text(`${p.name || (s === 'A' ? '藍槍手' : '橘槍手')}　命中 ${acc}　合拍 ${onb}　紅燈 ${p.weak}　擊倒 ${p.kills}${p.dodged != null ? `　閃避 ${p.dodged}　攔截 ${p.intercepts}` : ''}`, W / 2, y, { size: p.dodged != null ? 26 : 30, col: COLOR[s] }); y += rail ? 34 : 46;
+      if (rail) { text(`完美閃避 ${p.perfects}　環境擊破 ${p.env}　隊友救援 ${p.saves}${state.gain?.[s] ? `　·　零件 +${state.gain[s]}（共 ${p.parts}）` : ''}`, W / 2, y, { size: 24, col: '#ffe5ae' }); y += 44; }
     }
     for (const b of state.buttons) drawButton(b);
   }

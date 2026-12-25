@@ -4,20 +4,30 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-  BEAT, CAM, SPEED, SEG_LEN, PLAYER_Y, CENTER_Y, GATE_DIST, GATE_OPEN_AT, BARRICADE, RAIL_TYPES, DODGE_TOL,
-  segmentKind, sceneAt, enemyAt, weakWorld, muzzleWorld, shotAt, screenRay, hitEnemy, worldToScreen,
+  BEAT, CAM, SPEED, SEG_LEN, PLAYER_Y, CENTER_Y, RAIL_TYPES, DODGE_TOL, ARRIVE_SEC, PROPS, BOSS, SURGE_TEACH,
+  segmentKind, sceneAt, enemyAt, weakWorld, muzzleWorld, shotAt, screenRay, hitEnemy, worldToScreen, propAt, bossPart,
 } from '/gun/rail-shared.js';
 
 const ROOT = '/assets/gun/market3d/';
 const FILES = [
   'player/blue', 'player/orange', 'enemy/grunt', 'enemy/runner', 'enemy/tank', 'enemy/drone',
   'fx/burst', 'fx/evade', 'fx/flash', 'fx/impact', 'fx/lock', 'fx/plasma', 'fx/shell', 'fx/trail',
-  'scene/market-1', 'scene/market-2', 'scene/market-3', 'scene/tunnel', 'scene/bridge', 'scene/station', 'scene/gate', 'scene/barricade', 'scene/rain', 'scene/skyline',
+  'scene/market-1', 'scene/market-2', 'scene/market-3', 'scene/tunnel', 'scene/bridge', 'scene/station', 'scene/rain', 'scene/skyline',
+  // 第一關改版的美術包（surge/）：首領、武器與拾取標記、可互動物件、場地、特效
+  'surge/boss/devourer',
+  ...['pulse', 'rail', 'scatter', 'swarm', 'twin'].flatMap((w) => [`surge/weapon/${w}`, `surge/weapon/${w}-token`]),
+  ...['cylinder', 'kiosk', 'relay', 'sign', 'truck'].map((n) => `surge/prop/${n}`),
+  ...['cargo', 'cranes', 'crossing', 'quay'].map((n) => `surge/stage/${n}`),
+  ...['arc', 'beam', 'bolt', 'detonate', 'fan', 'lane', 'perfect', 'recover', 'rocket', 'scrap', 'shock', 'spark', 'tracer', 'volley', 'wake'].map((n) => `surge/fx/${n}`),
 ];
+const STAGE = { crossing: 'surge/stage/crossing', cargo: 'surge/stage/cargo', quay: 'surge/stage/quay' };
+const segAsset = (kind) => STAGE[kind] || `scene/${kind}`;
+const SHOT_FX = { pulse: 'surge/fx/tracer', twin: 'surge/fx/bolt', rail: 'surge/fx/beam', scatter: 'surge/fx/fan' };
 const FALLBACK = { 'enemy/grunt': [1.6, 2.1, 0.9, 0x3fbf9f], 'enemy/runner': [1.6, 1.7, 0.9, 0xf2c230], 'enemy/tank': [2.6, 2.5, 1.2, 0xd9534a], 'enemy/drone': [1.8, 0.6, 0.8, 0x9b6cf0], 'player/blue': [0.9, 2, 0.9, 0x3aa0ff], 'player/orange': [0.9, 2, 0.9, 0xff9f2e], 'fx/plasma': [0.4, 0.4, 0.9, 0xff5364], 'fx/shell': [0.5, 0.5, 1, 0xffb435] };
 const SIDES = ['A', 'B'];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+const BOSS_BAND = DODGE_TOL.wave;
 
 export function createRailView({ canvas, W = 1600, H = 900 }) {
   let renderer;
@@ -25,7 +35,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   catch (e) { console.warn('[gun/rail] 無法建立 WebGL，末班車改用 2D 版', e); return { ok: false, missing: [], loading: false }; }
   renderer.setSize(W, H, false);
   const scene = new THREE.Scene();
-  const SKY = { market: new THREE.Color(0x0b1433), tunnel: new THREE.Color(0x04060c), bridge: new THREE.Color(0x0e1a40), arrival: new THREE.Color(0x2a2340) };
+  const SKY = { market: new THREE.Color(0x0b1433), crossing: new THREE.Color(0x0d1736), tunnel: new THREE.Color(0x020308), bridge: new THREE.Color(0x0e1a40), cargo: new THREE.Color(0x0a1428), quay: new THREE.Color(0x10162e), arrival: new THREE.Color(0x2a2340) };
   scene.background = SKY.market.clone();
   scene.fog = new THREE.Fog(scene.background.getHex(), 45, 118);
   const camera = new THREE.PerspectiveCamera(CAM.fov, CAM.aspect, CAM.near, CAM.far);
@@ -61,30 +71,29 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
 
   // ---------- 街景：每段 12 m，以每秒 6 m 往 +Z 流過 ----------
   const segPool = {}, segActive = new Map();
-  function updateSegments(dist) {
+  function updateSegments(dist, arriveSeg) {
     const lo = Math.floor((dist - 22) / SEG_LEN), hi = lo + 12;
     for (const [i, s] of segActive) if (i < lo || i > hi) { scene.remove(s.obj); (segPool[s.kind] ||= []).push(s.obj); segActive.delete(i); }
     for (let i = lo; i <= hi; i++) {
       let s = segActive.get(i);
+      const kind = segmentKind(i, arriveSeg);
+      if (s && s.kind !== kind) { scene.remove(s.obj); (segPool[s.kind] ||= []).push(s.obj); segActive.delete(i); s = null; } // 擊破首領後，前方的碼頭換成車站
       if (!s) {
-        const kind = segmentKind(i);
         let obj = segPool[kind]?.pop();
         if (!obj) {
-          obj = assets[`scene/${kind}`] ? assets[`scene/${kind}`].scene.clone(true) : new THREE.Mesh(new THREE.PlaneGeometry(24, SEG_LEN).rotateX(-Math.PI / 2).translate(0, 0, -SEG_LEN / 2), new THREE.MeshStandardMaterial({ color: kind === 'tunnel' ? 0x10131f : 0x1b2a44 }));
+          obj = assets[segAsset(kind)] ? assets[segAsset(kind)].scene.clone(true) : new THREE.Mesh(new THREE.PlaneGeometry(24, SEG_LEN).rotateX(-Math.PI / 2).translate(0, 0, -SEG_LEN / 2), new THREE.MeshStandardMaterial({ color: kind === 'tunnel' ? 0x10131f : 0x1b2a44 }));
         }
         s = { obj, kind }; segActive.set(i, s); scene.add(obj);
       }
       s.obj.position.z = -i * SEG_LEN + dist;
     }
   }
-  let skyline = null, rain = null, gate = null, barricade = null;
+  let skyline = null, rain = null, cranes = null;
   function buildStatics() {
     skyline = make('scene/skyline').obj; skyline.position.set(0, 0, -112); scene.add(skyline);
     rain = make('scene/rain').obj; scene.add(rain);
     rain.traverse((m) => { if (m.isMesh) { m.material = m.material.clone(); m.material.transparent = true; m.material.opacity = 0.35; m.material.depthWrite = false; } });
-    gate = make('scene/gate'); scene.add(gate.obj);
-    if (gate.actions.Open) { gate.actions.Open.play(); gate.actions.Open.paused = true; }
-    barricade = make('scene/barricade').obj; scene.add(barricade);
+    cranes = make('surge/stage/cranes').obj; cranes.visible = false; scene.add(cranes);
   }
 
   // ---------- 槍手 ----------
@@ -93,10 +102,26 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     if (players[side]) return players[side];
     const m = make(side === 'A' ? 'player/blue' : 'player/orange', { ownMaterials: true });
     const box = new THREE.Group(); box.add(m.obj); scene.add(box);       // 外層容器負責平移；動畫只管姿勢
-    const p = { ...m, box, x: null, v: 0, lean: 0, opacity: 1, reloading: false, muzzle: m.obj.getObjectByName('Muzzle') };
+    const p = { ...m, box, x: null, v: 0, lean: 0, opacity: 1, reloading: false, muzzle: m.obj.getObjectByName('Muzzle'), gun: m.obj.getObjectByName('Gun'), weapon: null, wm: null, barrel: 0 };
+    // 新槍掛在 Gun 底下的獨立容器：沿用 Gun 的動畫變換，只藏掉原本的舊槍網格（不能藏整個 Gun，否則新槍也不見）
+    if (p.gun) {
+      if (p.gun.isMesh) { p.gun.material = p.gun.material.clone(); p.gun.material.visible = false; p.gun.userData.hiddenGun = true; }
+      p.mount = new THREE.Group(); p.mount.position.set(0, 0.04, -0.12); p.gun.add(p.mount);
+    }
     for (const n of ['Cruise', 'LeanLeft', 'LeanRight']) if (p.actions[n]) { p.actions[n].play(); p.actions[n].setEffectiveWeight(n === 'Cruise' ? 1 : 0); }
     for (const n of ['Fire', 'Reload', 'Hit']) once(p.actions[n]);
     return (players[side] = p);
+  }
+  function setWeapon(p, name) {
+    if (p.weapon === name || !p.mount) return;
+    if (p.wm) { p.wm.mixer.stopAllAction(); p.mount.remove(p.wm.obj); }         // 切槍：停掉舊動作，不讓不同模型的同名動畫互相綁定
+    const first = p.weapon == null;
+    p.weapon = name;
+    p.wm = make(`surge/weapon/${name}`, { ownMaterials: true });
+    once(p.wm.actions.Fire); once(p.wm.actions.Equip);
+    p.mount.add(p.wm.obj);
+    p.tips = ['Tip', 'BarrelL', 'BarrelR'].map((n) => p.wm.obj.getObjectByName(n));
+    if (!first) p.wm.actions.Equip?.reset().play();
   }
   function playOnce(p, name, fade = 0.04) { const a = p.actions[name]; if (!a) return; a.reset().setEffectiveWeight(1).fadeIn(fade).play(); a.paused = false; a.timeScale = 1; }
   function updatePlayer(side, sp, wx, dt, fadeOut) {
@@ -121,11 +146,17 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     p.box.visible = true;
     // 擋到準星或敵人弱點時把自己變淡
     p.opacity += ((fadeOut ? 0.45 : 1) - p.opacity) * Math.min(1, dt * 10);
-    p.obj.traverse((m) => { if (m.isMesh) { m.material.opacity = p.opacity; m.material.depthWrite = p.opacity > 0.9; } });
+    setWeapon(p, sp.weapon || 'pulse');
+    p.obj.traverse((m) => { if (m.isMesh && !m.userData.hiddenGun) { m.material.opacity = p.opacity; m.material.depthWrite = p.opacity > 0.9; } });
     p.mixer.update(calm ? dt * 0.5 : dt);
+    p.wm?.mixer.update(dt);
   }
   const muzzlePos = (side) => {
     const p = players[side];
+    if (p?.tips) { // 新槍的 Tip；雙管交替從左右槍管出
+      const tip = (p.tips[1] && p.tips[2] ? p.tips[1 + (p.barrel++ % 2)] : null) || p.tips[0];
+      if (tip) { p.box.updateMatrixWorld(true); return tip.getWorldPosition(new THREE.Vector3()); }
+    }
     if (p?.muzzle) { p.box.updateMatrixWorld(true); return p.muzzle.getWorldPosition(new THREE.Vector3()); }
     return new THREE.Vector3((p?.x || 0) + 0.34, PLAYER_Y + 1.44, -1.06);
   };
@@ -162,20 +193,25 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   // ---------- 敵方子彈、鎖定圈 ----------
   const shots = new Map();         // id → { obj, mixer, data }
   const locks = new Map();         // key → { obj, mixer, line }
+  const slow = new Map();          // 被完美閃避的子彈 id
   function updateShots(state, beat, dt) {
     const seen = new Set();
     for (const s of state.shots || []) {
       if (s.result === 'hit' || s.result === 'graze') continue;      // 打中人：到此為止
-      const u = (beat - s.fb) / (s.ab - s.fb);
-      if (u < 0 || u > 1.7) continue;
+      let b = beat;
+      const sl = slow.get(s.id);                 // 完美閃避：只有這顆擦身而過的殘彈放慢（0.35 倍、0.32 秒），其他東西照常
+      if (sl) b = s.ab + Math.min(beat - s.ab, 0.32 / BEAT) * 0.35 + Math.max(0, beat - s.ab - 0.32 / BEAT);
+      const u = (b - s.fb) / (s.ab - s.fb);
+      if (u < 0 || u > (s.kind === 'wave' ? 1.05 : 1.7)) continue;
       seen.add(s.id);
       let m = shots.get(s.id);
       if (!m) {
-        m = make(`fx/${s.kind}`); m.actions.Spin?.play();
-        m.obj.position.copy(V(s.from)); m.obj.lookAt(V(s.to));
+        if (s.kind === 'wave') { m = make('surge/fx/shock'); m.obj.rotation.x = -Math.PI / 2; m.obj.scale.setScalar(0.55); for (const a of Object.values(m.actions)) a.play(); } // 地波：貼地的衝擊圈
+        else { m = make(`fx/${s.kind}`); m.actions.Spin?.play(); m.obj.position.copy(V(s.from)); m.obj.lookAt(V(s.to)); }
         shots.set(s.id, m); scene.add(m.obj);
       }
-      m.obj.position.copy(V(shotAt(s, beat)));
+      m.obj.position.copy(V(shotAt(s, b)));
+      if (s.kind === 'wave') m.obj.position.y = 0.06;
       m.mixer.update(dt);
     }
     for (const [id, m] of shots) if (!seen.has(id)) { scene.remove(m.obj); shots.delete(id); }
@@ -183,7 +219,11 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   function updateLocks(state, wx, dt) {
     const want = new Map();
     for (const e of state.enemies) if (e.target && !e.fired && !e.gone) want.set(`e${e.id}`, { x: e.lockX ?? wx[e.target], frozen: e.lockX != null, from: muzzleWorld(e.type, enemies.get(e.id)?.pos || e.hold), kind: RAIL_TYPES[e.type].shell ? 'shell' : 'plasma' });
-    for (const s of state.shots || []) if (!s.done) want.set(`s${s.id}`, { x: s.to[0], frozen: true, from: null, kind: s.kind });
+    for (const s of state.shots || []) if (!s.done && s.kind !== 'wave') want.set(`s${s.id}`, { x: s.to[0], frozen: true, from: null, kind: s.kind });
+    const U = state.surge, B = U?.boss;
+    for (const l of U?.lamps || []) for (const t of l.targets) if (lastState.lt < l.at) want.set(`l${l.i}${t.side}`, { x: t.lockX ?? wx[t.side], frozen: t.lockX != null, from: l.from, kind: 'plasma' }); // 訓練燈
+    if (B && B.phase === 1) for (const sd of ['L', 'R']) { const c = B.cannon[sd]; if (c.target) want.set(`c${sd}`, { x: c.lockX ?? wx[c.target], frozen: c.lockX != null, from: bossPart(BOSS.muzzle, sd === 'L' ? -1 : 1, B.z), kind: 'plasma' }); }
+    if (B && B.volley) for (const l of B.volley.locks) want.set(`v${l.side}`, { x: l.x, frozen: true, from: bossPart(BOSS.core, 1, B.z), kind: 'plasma' });
     for (const [key, w] of want) {
       let m = locks.get(key);
       if (!m) {
@@ -204,12 +244,14 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
 
   // ---------- 特效 ----------
   const fx = [];
-  function spawnFx(name, pos, { scale = 1, lookAt = null, stretch = 0, mirror = false } = {}) {
-    if (fx.length > 40) { const old = fx.shift(); scene.remove(old.obj); }
-    const m = make(name), clip = assets[name]?.animations[0];
+  function spawnFx(name, pos, { scale = 1, lookAt = null, stretch = 0, mirror = false, clip: clipName = null, rotX = 0, wide = 0 } = {}) {
+    if (fx.length > 48) { const old = fx.shift(); scene.remove(old.obj); }      // 限制同時顯示的數量，多人連射不會堆積
+    const anims = assets[name]?.animations || [];
+    const m = make(name), clip = (clipName && anims.find((c) => c.name === clipName)) || anims[0]; // 指定名稱就按名稱播，不是只拿第一段
     m.obj.position.copy(pos);
     if (lookAt) m.obj.lookAt(lookAt);
-    m.obj.scale.set(mirror ? -scale : scale, scale, stretch || scale);
+    m.obj.scale.set((mirror ? -scale : scale) * (wide || 1), scale, stretch || scale);
+    if (rotX) m.obj.rotation.x = rotX;
     if (clip) once(m.actions[clip.name]).play();
     m.life = clip ? clip.duration : 0.15;
     fx.push(m); scene.add(m.obj);
@@ -220,6 +262,15 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     for (const t of tracers.splice(0)) {
       const from = muzzlePos(t.side);
       let to = t.to;
+      if (t.weapon === 'swarm') { spawnFx('fx/flash', from, { scale: 0.9 }); continue; }   // 飛彈另外飛
+      const fxName = SHOT_FX[t.weapon];
+      if (fxName && to) { // 新武器的彈道：模型沿 −Z 長 1 m，拉到目標距離；霰彈的扇形連 X 也跟著距離放大
+        const len = from.distanceTo(to);
+        spawnFx(fxName, from, { lookAt: from.clone().multiplyScalar(2).sub(to), stretch: len, wide: t.weapon === 'scatter' ? len * 0.95 : 0 });
+        spawnFx('fx/flash', from, { scale: t.weapon === 'rail' ? 1.1 : 0.7 });
+        if (t.impact) spawnFx('fx/impact', to, { scale: 1.1 });
+        continue;
+      }
       if (!to) { // 沒打中東西：射線與地面的交點，或前方遠點
         const ray = screenRay(t.x, t.y);
         let d = 45;
@@ -236,11 +287,11 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   let shake = 0, calm = false;
   function onEvent(ev) {
     switch (ev.k) {
-      case 'shot': tracers.push({ side: ev.side, x: ev.x, y: ev.y, to: null, impact: false }); if (players[ev.side]) playOnce(players[ev.side], 'Fire', 0.02); break;
+      case 'shot': tracers.push({ side: ev.side, x: ev.x, y: ev.y, to: ev.to ? V(ev.to) : null, weapon: ev.weapon, impact: false, aimed: !!ev.to }); if (players[ev.side]) { playOnce(players[ev.side], 'Fire', 0.02); players[ev.side].wm?.actions.Fire?.reset().play(); } break;
       case 'hit': case 'kill': case 'intercept': {
-        const t = [...tracers].reverse().find((x) => x.side === ev.side && !x.to);
+        const t = [...tracers].reverse().find((x) => x.side === ev.side && (!x.to || x.aimed));
         const hw = ev.hw || ev.w;
-        if (t && hw) { t.to = V(hw); t.impact = ev.k === 'hit'; }
+        if (t && hw && !ev.env && t.weapon !== 'scatter' && t.weapon !== 'rail') { t.to = V(hw); t.aimed = false; t.impact = ev.k === 'hit'; }
         if (ev.k === 'hit') { const m = enemies.get(ev.eid); if (m?.actions.Hit) m.actions.Hit.reset().setEffectiveWeight(1).play(); }
         if (ev.k === 'kill') {
           const m = enemies.get(ev.eid);
@@ -250,7 +301,49 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
         if (ev.k === 'intercept') { spawnFx('fx/burst', V(ev.w), { scale: 1.5 }); const s = shots.get(ev.shot); if (s) { scene.remove(s.obj); shots.delete(ev.shot); } }
         break;
       }
-      case 'efire': { const m = enemies.get(ev.eid); if (m) spawnFx('fx/flash', V(muzzleWorld(m.type, m.pos)), { scale: ev.kind === 'shell' ? 2 : 1.3 }); break; }
+      case 'efire': {
+        const m = enemies.get(ev.eid);
+        if (m) spawnFx('fx/flash', V(muzzleWorld(m.type, m.pos)), { scale: ev.kind === 'shell' ? 2 : 1.3 });
+        else { const s = lastState.ref?.shots?.find((x) => x.id === ev.shot); if (s && s.kind !== 'wave') spawnFx('fx/flash', V(s.from), { scale: 1.8 }); }
+        break;
+      }
+      case 'perfect': { // 青色光圈在胸前、滑板後方留殘影；低動態只亮光圈
+        const c = V(ev.w);
+        spawnFx('surge/fx/perfect', new THREE.Vector3(c.x, c.y, 0.25), { scale: 1.1 });
+        if (!calm) { spawnFx('surge/fx/wake', new THREE.Vector3(c.x - ev.dir * 0.5, PLAYER_Y, 0.2), { mirror: ev.dir < 0 }); slow.set(ev.shot, true); }
+        break;
+      }
+      case 'counter': case 'refill': case 'heal':
+        for (const sd of ev.side ? [ev.side] : SIDES) if (players[sd]?.box.visible) spawnFx('surge/fx/recover', new THREE.Vector3(players[sd].x || 0, CENTER_Y, 0.3), { scale: 0.9 });
+        break;
+      case 'pickup': {
+        spawnFx(`surge/weapon/${ev.weapon}-token`, V(ev.w), { clip: 'Collect' });
+        spawnFx('surge/fx/spark', V(ev.w), { scale: 1.4 });
+        const tk = [...tokens.entries()].find(([, m]) => m.tid === ev.tid && m.solo); if (tk) { scene.remove(tk[1].obj); tokens.delete(tk[0]); }
+        break;
+      }
+      case 'prophit': spawnFx('surge/fx/spark', V(ev.w), { scale: 1.2 }); break;
+      case 'prop': spawnFx('surge/fx/spark', V(ev.w), { scale: 1.6 }); break;
+      case 'arc': for (const to of ev.to) { const a = V(ev.from), b = V(to); spawnFx('surge/fx/arc', a, { lookAt: b, stretch: a.distanceTo(b) }); spawnFx('surge/fx/spark', b, { scale: 1.2 }); } break; // arc 是 +Z 朝目標
+      case 'envhit':
+        if (ev.kind === 'cylinder') { spawnFx('surge/fx/detonate', V(ev.w), { scale: 1.7 }); if (!calm) shake = 0.7; }
+        if (ev.kind === 'sign') { spawnFx('surge/fx/shock', new THREE.Vector3(ev.w[0], 0.06, ev.w[2]), { rotX: -Math.PI / 2, scale: 2 }); if (!calm) shake = 0.4; }
+        break;
+      case 'rockets': for (const to of ev.to) rockets.push({ ...make('surge/fx/rocket'), from: V(ev.from), to: V(to), t: 0, fly: ev.fly }); for (const r of rockets) if (!r.obj.parent) { r.actions.Fly?.play(); scene.add(r.obj); } break;
+      case 'bosshit': spawnFx('fx/impact', V(ev.hw), { scale: 1.3 }); break;
+      case 'clang': spawnFx('surge/fx/spark', V(ev.hw), { scale: 0.6 }); break;
+      case 'cannon': spawnFx('surge/fx/detonate', V(ev.w), { scale: 1.3 }); if (!calm) shake = 0.6; break;
+      case 'latch': spawnFx('surge/fx/detonate', V(ev.w), { scale: 0.9 }); spawnFx('surge/fx/spark', V(ev.w), { scale: 2 }); break;
+      case 'slamland': spawnFx('surge/fx/shock', new THREE.Vector3(ev.w[0], 0.06, ev.w[2]), { rotX: -Math.PI / 2, scale: 1.6 }); if (!calm) shake = 0.5; break;
+      case 'volley': if (lastState.ref?.surge?.boss) spawnFx('surge/fx/volley', V(bossPart(BOSS.core, 1, lastState.ref.surge.boss.z)).add(new THREE.Vector3(0, 0, 0.7)), { scale: 1.5 }); break;
+      case 'vfire': for (const d of ev.decoys) { const m = make('fx/plasma', { ownMaterials: true }); m.obj.traverse((o) => { if (o.isMesh) { o.material.opacity = 0.35; o.material.color?.multiplyScalar(0.45); } }); m.actions.Spin?.play(); decoys.push({ ...m, from: V(ev.from), to: V(d), t: 0, fly: ev.fly }); scene.add(m.obj); } break; // 偏離軌道的裝飾彈：顏色偏暗
+      case 'bossdown': {
+        const c = V(ev.w);
+        spawnFx('surge/fx/detonate', c, { scale: 2.6 });
+        for (let i = 0; i < (calm ? 2 : 6); i++) spawnFx('surge/fx/scrap', new THREE.Vector3(c.x + (i - 2.5) * 1.3, c.y + ((i * 7) % 3) - 0.6, c.z + 0.6), { scale: 2.2 });
+        if (!calm) shake = 1;
+        break;
+      }
       case 'pass': { // 擦身而過：在彈道那一側拉一道風切
         const s = lastState.ref?.shots?.find((x) => x.id === ev.shot);
         if (s) spawnFx('fx/evade', new THREE.Vector3(s.to[0], CENTER_Y - 0.2, 0.6), { mirror: ev.dir > 0 });
@@ -271,8 +364,97 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     for (const m of shots.values()) scene.remove(m.obj); shots.clear();
     for (const m of locks.values()) scene.remove(m.obj, m.line); locks.clear();
     for (const m of fx) scene.remove(m.obj); fx.length = 0;
+    for (const m of tokens.values()) scene.remove(m.obj); tokens.clear();
+    for (const m of props.values()) scene.remove(m.obj); props.clear();
+    for (const m of [...rockets, ...decoys, ...lanes.values()]) scene.remove(m.obj); rockets.length = 0; decoys.length = 0; lanes.clear();
+    if (boss) { scene.remove(boss.obj); boss = null; }
+    slow.clear(); lastVolleyAt = null;
     tracers.length = 0; shake = 0;
     for (const s of SIDES) if (players[s]) { players[s].x = null; players[s].v = 0; players[s].lean = 0; }
+  }
+
+  // ---------- 拾取標記、環境物件、首領（全部由快照的狀態與起始時間決定姿勢：重連直接還原，不重播） ----------
+  const tokens = new Map(), props = new Map(), rockets = [], decoys = [], lanes = new Map();
+  let boss = null, lastVolleyAt = null;
+  // 把一段動畫釘在指定時間（暫停著由我們設定 time）
+  function pose(m, name, t, w = 1) {
+    const a = m.actions[name]; if (!a) return;
+    if (!a.isRunning() && !a.paused) { a.play(); }
+    a.paused = true; a.setEffectiveWeight(w); a.time = clamp(t, 0, a.getClip().duration - 0.001);
+  }
+  function updateTokens(U, dt) {
+    const seen = new Set();
+    for (const t of U?.tokens || []) {
+      const key = `${t.id}`;
+      seen.add(key);
+      let m = tokens.get(key);
+      if (!m) { m = { ...make(`surge/weapon/${t.weapon}-token`), tid: t.id, solo: !!t.side }; m.actions.Float?.play(); tokens.set(key, m); scene.add(m.obj); }
+      m.obj.position.set(...t.pos);
+      const pop = clamp((lastState.lt - t.from) / 0.2, 0, 1), fade = clamp((t.until - lastState.lt) / 0.3, 0, 1);
+      m.obj.scale.setScalar(0.95 * pop * (0.4 + 0.6 * fade));
+      m.mixer.update(dt);
+    }
+    for (const [key, m] of tokens) if (!seen.has(key)) { scene.remove(m.obj); tokens.delete(key); }
+  }
+  function updateProps(U, lt) {
+    const seen = new Set();
+    for (const p of U?.props || []) {
+      const P = PROPS[p.kind];
+      let a = propAt(p, lt);
+      if (p.kind === 'truck' && p.state === 'hit') { const h = propAt(p, p.hitAt); a = { pos: [h.pos[0], 0, h.pos[2] + (lt - p.hitAt) * SPEED * 0.6], yaw: h.yaw, vis: h.pos[2] + (lt - p.hitAt) * SPEED * 0.6 < 9 }; } // 失控：停在原地被街景帶走
+      if (!a.vis) continue;
+      seen.add(p.id);
+      let m = props.get(p.id);
+      if (!m) { m = make(`surge/prop/${p.kind}`); m.obj.scale.setScalar(P.scale); props.set(p.id, m); scene.add(m.obj); }
+      m.obj.position.set(...a.pos); m.obj.rotation.y = a.yaw;
+      if (p.kind === 'sign' && p.side > 0) m.obj.scale.x = -P.scale;             // 右側的招牌鏡射，往路中央倒
+      pose(m, P.anim[0], p.state === 'hit' ? lt - p.hitAt : 0);                  // 單次、停在尾幀：保留破壞後的姿勢
+      m.mixer.update(0);
+    }
+    for (const [id, m] of props) if (!seen.has(id)) { scene.remove(m.obj); props.delete(id); }
+  }
+  function updateBoss(U, lt, dt) {
+    const B = U?.boss;
+    if (!B) { if (boss) { scene.remove(boss.obj); boss = null; } return; }
+    if (!boss) { boss = make('surge/boss/devourer'); boss.bat = { L: boss.obj.getObjectByName('BatteryL'), R: boss.obj.getObjectByName('BatteryR') }; scene.add(boss.obj); }
+    boss.obj.position.set(0, 0, B.z);
+    const dead = B.phase >= 4;
+    pose(boss, 'Cruise', lt % 2, dead ? 0 : 1);
+    for (const sd of ['L', 'R']) {
+      const c = B.cannon[sd];
+      const shooting = !c.dead && c.shootAt != null && lt - c.shootAt < 1.5;
+      pose(boss, `Shoot${sd}`, shooting ? lt - c.shootAt : 0, shooting ? 1 : 0);
+      pose(boss, `Break${sd}`, c.dead ? lt - c.deadAt : 0, c.dead ? 1 : 0);
+      if (boss.bat[sd]) boss.bat[sd].visible = !(c.dead && lt - c.deadAt > 0.82);   // 拆掉之後維持已拆狀態
+      const sl = B.slam && B.slam.side === sd && lt - B.slam.at < 1.75 ? B.slam : null;
+      pose(boss, `Slam${sd}`, sl ? lt - sl.at : 0, sl && !dead ? 1 : 0);
+    }
+    pose(boss, 'Expose', B.phase >= 3 ? (B.phase === 3 ? lt - B.t0 : 1) : 0, B.phase >= 3 ? 1 : 0); // 開門後保持打開
+    if (B.volley) lastVolleyAt = B.volley.at;
+    const bt = lastVolleyAt == null ? 9 : lt - lastVolleyAt;
+    pose(boss, 'Barrage', bt < 1.5 ? bt : 0, bt < 1.5 && !dead ? 1 : 0);
+    pose(boss, 'Wreck', dead ? lt - B.t0 : 0, dead ? 1 : 0);
+    boss.mixer.update(0);
+    // 揮拳的紅色警示走廊：鎖在舊位置，到地波抵達為止
+    const want = new Map();
+    if (B.phase === 2 && B.slam && lt < B.slam.at + BOSS.slamLand + BOSS.waveFly) want.set(B.slam.id, B.slam);
+    for (const [id, sl] of want) {
+      let m = lanes.get(id);
+      if (!m) { m = make('surge/fx/lane'); m.actions.Warn?.play(); lanes.set(id, m); scene.add(m.obj); }
+      m.obj.position.set(sl.x, 0.05, -4.2); m.obj.scale.set(BOSS_BAND * 2, 1, 9.6);
+      m.mixer.update(dt);
+    }
+    for (const [id, m] of lanes) if (!want.has(id)) { scene.remove(m.obj); lanes.delete(id); }
+  }
+  function updateFlyers(dt) {
+    for (const list of [rockets, decoys]) for (let i = list.length - 1; i >= 0; i--) {
+      const r = list[i]; r.t += dt;
+      const u = r.t / r.fly;
+      if (u >= (list === decoys ? 1.5 : 1)) { scene.remove(r.obj); list.splice(i, 1); continue; }
+      r.obj.position.lerpVectors(r.from, r.to, u);
+      if (list === rockets) { r.obj.position.y += Math.sin(Math.PI * u) * 0.8; r.obj.lookAt(r.from.clone().multiplyScalar(2).sub(r.to)); } // rocket 前端是 −Z
+      r.mixer.update(dt);
+    }
   }
 
   // ---------- 一格畫面 ----------
@@ -282,20 +464,26 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   function frame(state, lt, dt, { wx, aims }) {
     if (pending > 0) return false;
     if (!built) { buildStatics(); built = true; }
-    lastState.ref = state;
-    const beat = lt / BEAT, dist = (calm ? Math.round(lt * 2) / 2 : lt) * SPEED;   // 減少動態：街景半秒才跳一格
-    updateSegments(dist);
-    curSky = sceneAt(lt);
+    lastState.ref = state; lastState.lt = lt;
+    const U = state.surge, deadAt = U?.deadAt;
+    // 擊破首領後：列車 4 秒內減速停靠（多走一段 12 m），前方接上車站；沒擊破就不會進站
+    let run = lt, arriveSeg = Infinity;
+    if (deadAt != null) { const u = clamp(lt - deadAt, 0, ARRIVE_SEC); run = deadAt + u - u * u / (2 * ARRIVE_SEC); arriveSeg = Math.floor(deadAt * SPEED / SEG_LEN) + 1; }
+    const beat = lt / BEAT, dist = (calm && deadAt == null ? Math.round(run * 2) / 2 : run) * SPEED;   // 減少動態：街景半秒才跳一格
+    updateSegments(dist, arriveSeg);
+    curSky = deadAt != null && lt - deadAt > 1.5 ? 'arrival' : sceneAt(lt);
     sky.lerp(SKY[curSky], Math.min(1, dt * 4));
     scene.background.copy(sky); scene.fog.color.copy(sky);
-    const dim = curSky === 'tunnel' ? 0.55 : curSky === 'arrival' ? 1.25 : 1;
+    // 隧道：熄掉環境主光，只留輪廓；66 秒場內短暫亮起
+    const dim = curSky === 'tunnel' ? (lt >= 66 && lt < 66.7 ? 1.1 : 0.22) : curSky === 'arrival' ? 1.25 : 1;
     hemi.intensity += (1.5 * dim - hemi.intensity) * Math.min(1, dt * 4); sun.intensity += (1.7 * dim - sun.intensity) * Math.min(1, dt * 4);
     skyline.visible = curSky !== 'tunnel';
-    rain.visible = (curSky === 'market' || curSky === 'bridge') && lt < 57;
+    rain.visible = curSky === 'market' || curSky === 'crossing' || curSky === 'bridge';
     rain.position.set(0, calm ? 0 : -((lt * 9) % 1.5), 1.5 + (calm ? 0 : (lt * 4) % 1));
-    gate.obj.position.z = -GATE_DIST + lt * SPEED; gate.obj.visible = gate.obj.position.z > -110 && gate.obj.position.z < 14;
-    if (gate.actions.Open) { gate.actions.Open.time = clamp(lt - GATE_OPEN_AT, 0, 0.79); gate.mixer.update(0); }
-    barricade.position.set(BARRICADE.x, 0, -BARRICADE.dist + lt * SPEED); barricade.visible = barricade.position.z > -110 && barricade.position.z < 14;
+    // 吊車：跟著街景靠近到 z=−17 就留在首領兩側；擊破後再被街景帶走
+    const cz = Math.min(-17, -17 - (BOSS.enterAt - 2 - lt) * SPEED) + (deadAt != null ? (run - deadAt) * SPEED : 0);
+    cranes.visible = cz > -120 && cz < 20; cranes.position.set(0, 0, cz);
+    updateProps(U, lt); updateTokens(U, dt); updateBoss(U, lt, dt); updateFlyers(dt);
 
     updateEnemies(state, beat, dt);
     updateShots(state, beat, dt);

@@ -44,6 +44,7 @@ function onMessage(msg) {
     const u = new URL(location.href); u.searchParams.set('room', room); u.searchParams.set('side', mySide); history.replaceState(null, '', u);
     requestWakeLock();
     sendAim(true);
+    stopHold(false);
     est.reset(); slideSeq = 0; lastSlideP = 9; sendSlide(true); // 重連：序號從頭、清掉舊片段，位置照舊
   } else if (msg.type === 'error') {
     $('joinMsg').textContent = msg.text;
@@ -52,17 +53,42 @@ function onMessage(msg) {
   } else if (msg.type === 'state') {
     lastState = msg.state;
     const me = msg.state.players?.[mySide];
-    if (me) { ammo = me.ammo; mag = msg.state.mag; }
+    if (me) { ammo = me.ammo; mag = msg.state.mag; setWeapon(me.weapon || 'pulse', me.special || 0); }
+    if (holding && (msg.state.phase !== 'playing' || weapon !== 'twin')) stopHold(false); // 局末、切回手槍：停火，要重新按下
     render();
   } else if (msg.type === 'pong') {
     const r = Date.now() - msg.t;               // 來回延遲；取平滑值的一半當作點按送到伺服器的時間
     if (r >= 0 && r < 2000) rtt = rtt == null ? r : rtt * 0.7 + r * 0.3;
   } else if (msg.type === 'fire_ack') {
     ammo = msg.ammo;
+    if (msg.weapon) setWeapon(msg.weapon, msg.special || 0);
+    if (msg.pickup) { buzz([20, 30, 60]); flash('shot', `換上 ${WEAPON_NAME[msg.pickup] || ''}！`, 500); }
+    else if (msg.empty) { buzz(8); if (sound) sfx.play('empty'); flash('empty', '沒子彈了！', 400); }
     if (msg.beat && !msg.kill) buzz([10, 20, 10]);
     if (msg.kill) { buzz([15, 40, 30]); if (sound) sfx.play(msg.head ? 'head' : 'kill'); }
     render();
   }
+}
+
+// ---------- 武器（由伺服器決定；手機不用開選單切槍） ----------
+const WEAPON_NAME = { pulse: '手槍', scatter: '霰彈', rail: '電磁槍', swarm: '追蹤飛彈', twin: '雙管機槍' };
+const WEAPON_MAX = { scatter: 6, rail: 5, swarm: 3, twin: 32 };
+let weapon = 'pulse', special = 0, holding = false, holdTimer = null;
+function setWeapon(w, n) {
+  if (w !== weapon && holding) stopHold(false);
+  weapon = w; special = n;
+}
+// 雙管：按住只送「按下 / 放開」的意圖，射速由伺服器控制；按住期間每 0.2 秒送一次心跳，斷了伺服器就停火
+function startHold() {
+  holding = true;
+  ws.send({ type: 'hold', on: true });
+  clearInterval(holdTimer);
+  holdTimer = setInterval(() => { if (holding && joined) ws.send({ type: 'ping', t: Date.now() }); }, 200);
+}
+function stopHold(tell = true) {
+  if (!holding) return;
+  holding = false; clearInterval(holdTimer);
+  if (tell && joined) ws.send({ type: 'hold', on: false });
 }
 
 // ---------- 畫面 ----------
@@ -76,7 +102,9 @@ function flash(cls, text, ms = 160) {
 }
 function render() {
   const s = lastState, me = s?.players?.[mySide];
-  $('ammo').innerHTML = Array.from({ length: mag }, (_, i) => `<i class="${i < ammo ? 'on' : ''}"></i>`).join('');
+  $('ammo').innerHTML = weapon === 'pulse'
+    ? Array.from({ length: mag }, (_, i) => `<i class="${i < ammo ? 'on' : ''}"></i>`).join('')
+    : `<b class="sp sp-${weapon}">${WEAPON_NAME[weapon]} ${special}<small>/${WEAPON_MAX[weapon]}${weapon === 'twin' ? ' · 按住連射' : ''}</small></b>`;
   $('fireZone').classList.toggle('up', reloadState === 'up');
   let big = '點螢幕射擊', sub = '';
   if (reloadState === 'up') { big = '⬇ 槍口朝前'; sub = '彈夾退出了，把槍口放回前方就裝好'; }
@@ -231,6 +259,7 @@ function updateReload() {
   const up = upThreshold();
   if (reloadState === 'idle' && elev > up) {
     reloadState = 'up';
+    stopHold();
     ws.send({ type: 'reload', stage: 'up' });
     buzz(25); sfx.play('magout'); render();
   } else if (reloadState === 'up' && elev < up - 26) {
@@ -254,11 +283,18 @@ $('fireZone').addEventListener('pointerdown', (e) => {
   if (reloadState === 'up') { flash('empty', '⬇ 先把槍口朝前'); return; }
   const a = aimForShot();
   ws.send({ type: 'fire', x: +a.x.toFixed(4), y: +a.y.toFixed(4), lag: tapLag() });
-  if (ammo <= 0) { buzz(8); if (sound) sfx.play('empty'); flash('empty', '沒子彈了！', 400); return; }
-  ammo--; // 先自己扣，伺服器回覆後會校正
+  try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  if (weapon === 'twin') startHold();
+  if (weapon === 'pulse') {
+    if (ammo <= 0) return;                    // 空槍也可能是在撿武器：等伺服器回覆再決定要不要顯示「沒子彈」
+    ammo--;                                   // 先自己扣，伺服器回覆後會校正
+  } else special = Math.max(0, special - 1);
   buzz(35); if (sound) sfx.play('shot');
-  flash('shot', '砰！');
+  flash('shot', weapon === 'twin' ? '噠噠噠！' : '砰！');
 });
+// 放開、取消、失去指標、失焦：一律停火（設定與校正按鈕自己 stopPropagation，不會經過這裡）
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fireZone').addEventListener(t, () => stopHold());
+addEventListener('blur', () => stopHold());
 
 // ---------- 角落：校正 / 設定 ----------
 $('calib').addEventListener('pointerdown', (e) => {
@@ -445,7 +481,7 @@ async function requestWakeLock() { try { wakeLock = await navigator.wakeLock?.re
 document.addEventListener('visibilitychange', () => {
   if (!joined) return;
   if (document.visibilityState === 'visible') { requestWakeLock(); sendJoin(); }
-  else ws.send({ type: 'leave' });
+  else { stopHold(); ws.send({ type: 'leave' }); }
 });
 addEventListener('pagehide', () => { if (joined) ws.send({ type: 'leave' }); });
 setInterval(() => { if (joined && document.visibilityState === 'visible') { ws.send({ type: 'ping', t: Date.now() }); render(); } }, 2000);

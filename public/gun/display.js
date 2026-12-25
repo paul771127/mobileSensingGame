@@ -3,7 +3,7 @@
 import { connect, qs } from '/common.js';
 import * as sfx from '/gun/sfx.js';
 import { createTrainView } from '/gun/train-view.js';
-import { BEAT, HINTS as RAIL_HINTS, RAIL_TYPES, CENTER_Y, enemyAt, weakWorld, worldToScreen, sceneAt as railSceneAt } from '/gun/rail-shared.js';
+import { BEAT, HINTS as RAIL_HINTS, RAIL_TYPES, CENTER_Y, PLAYER_Y, enemyAt, weakWorld, worldToScreen, sceneAt as railSceneAt, SCENE_NAME, WEAPONS, PROPS, PROP_R, BOSS, BOSS_LINES, BOSS_DEADLINE, ROUTE_SEC, propTarget, propWindow } from '/gun/rail-shared.js';
 
 const $ = (id) => document.getElementById(id);
 const W = 1600, H = 900, HORIZON = 400;
@@ -96,6 +96,8 @@ function handleEvents(events) {
     lastEventId = ev.id;
     const col = COLOR[ev.side] || '#fff';
     if (ev.k === 'start') { trainMode = ev.mode !== 'endless'; railMode = ev.mode === 'rail'; }
+    if (ev.k === 'mod') { const b = state.buttons.find((x) => x.mod === ev.mod); if (b) fx.push({ k: 'text', x: b.x, y: b.y - 70, t: 0, life: 1.2, text: `${b.label} Lv${ev.lv}`, col, size: 36 }); sfx.play('reload'); continue; }
+    if (ev.k === 'deny') { const b = state.buttons.find((x) => x.mod === ev.mod); if (b) fx.push({ k: 'text', x: b.x, y: b.y - 70, t: 0, life: 1, text: '零件不夠或已滿級', col: '#ff9aa5', size: 26 }); sfx.play('empty'); continue; }
     if (trainMode && handleTrainEvent(ev, col)) continue;
     switch (ev.k) {
       case 'shot':
@@ -129,7 +131,59 @@ function handleEvents(events) {
   }
 }
 // 末班車模式的事件：命中演出交給 train-view，這裡只處理音效與分數字
-let trainMode = false, railMode = false;
+let trainMode = false, railMode = false, bossLine = null;
+const wtext = (w, str, col, size = 34) => { const q = worldToScreen(w); fx.push({ k: 'text', x: q.x, y: q.y - 40, t: 0, life: 1, text: str, col, size }); };
+// 末班車 3D 的 HUD：可互動物件的靶心、拾取標記、首領部位與狀態、特殊彈量、反擊倒數
+function drawSurge(lt, wx, now) {
+  const U = state.surge; if (!U) return;
+  const playing = state.phase === 'playing', pulse = 0.5 + 0.5 * Math.sin(now / 90);
+  if (playing) for (const p of U.props) { // 只有新的可互動靶心有短促脈衝
+    const [w0, w1] = propWindow(p);
+    if (p.state !== 'idle' || lt < w0 || lt > w1) continue;
+    const q = worldToScreen(propTarget(p, lt)), r = Math.max(14, PROP_R * PROPS[p.kind].scale * q.ppm + 8);
+    ctx.strokeStyle = `rgba(255,226,122,${0.55 + 0.45 * pulse})`; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(q.x, q.y, r + 6 * pulse, 0, 7); ctx.stroke();
+    if (p.kind === 'truck') text(`冷卻器 ${p.hits}/2`, q.x, q.y - r - 14, { size: 22, col: '#ffe27a' });
+  }
+  for (const t of U.tokens) { // 標記下方標武器名與槓數；剩不到一秒會閃
+    if ((t.taken || []).length && (t.taken || []).length >= SIDES.filter((s) => state.players[s].connected).length) continue;
+    const q = worldToScreen(t.pos), W9 = WEAPONS[t.weapon], left = t.until - lt;
+    ctx.globalAlpha = left < 1 ? 0.5 + 0.5 * pulse : 1;
+    text(W9.name, q.x, q.y + 0.58 * q.ppm + 26, { size: 24, weight: 900, col: t.side ? COLOR[t.side] : W9.col });
+    ctx.globalAlpha = 1;
+  }
+  const B = U.boss;
+  if (B && playing) {
+    for (const t of B.targets) { ctx.strokeStyle = `rgba(255,95,109,${0.6 + 0.4 * pulse})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(t.x, t.y, t.r + 4 + 5 * pulse, 0, 7); ctx.stroke(); }
+    // 中央只顯示當前目標
+    const bar = (x, w, hp, max, label) => { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(x - 2, 150, w + 4, 16); ctx.fillStyle = '#ff5364'; ctx.fillRect(x, 152, w * Math.max(0, hp) / max, 12); text(label, x + w / 2, 186, { size: 18, col: 'rgba(255,255,255,.8)' }); };
+    if (B.phase === 1) { bar(W / 2 - 250, 220, B.cannon.L.hp, B.cannon.L.max, '左砲'); bar(W / 2 + 30, 220, B.cannon.R.hp, B.cannon.R.max, '右砲'); }
+    if (B.phase === 2) text(`扣鎖 ${'◆'.repeat(B.latches)}${'◇'.repeat(BOSS.latches - B.latches)}${B.slam?.lit ? '　拳頭亮了，打！' : ''}`, W / 2, 172, { size: 30, weight: 900, col: B.slam?.lit ? '#fff27a' : '#ff9aa5' });
+    if (B.phase === 3) bar(W / 2 - 220, 440, B.coreHp, B.coreMax, B.coreOpen ? '核心' : '核心門開啟中…');
+    if (B.deadline != null && B.phase < 4 && lt >= BOSS.warnAt) text(`列車即將被拖走　${Math.max(0, Math.ceil(B.deadline - lt))}`, W / 2, 262, { size: 40, weight: 900, col: '#ff5364' });
+  }
+  if (bossLine && playing) { bossLine.t += 1 / 60; if (bossLine.t < 2.6) { ctx.globalAlpha = Math.min(1, (2.6 - bossLine.t) * 2); text(bossLine.text, W / 2, 226, { size: 46, weight: 900, col: '#ffe5ae' }); ctx.globalAlpha = 1; } }
+  // 左下 / 右下：特殊彈量與槓數；反擊倒數跟在角色旁邊
+  for (const s of SIDES) {
+    const p = state.players[s]; if (!p.connected) continue;
+    const x = s === 'A' ? 40 : W - 40, align = s === 'A' ? 'left' : 'right', W9 = WEAPONS[p.weapon || 'pulse'];
+    text(`${W9.name}${p.hold ? ' · 連射中' : ''}`, x, H - 86, { size: 22, col: W9.col, align });
+    text(p.weapon === 'pulse' ? `${p.ammo}/${state.mag}` : String(p.special), x, H - 42, { size: 46, weight: 900, col: W9.col, align });
+    ctx.fillStyle = W9.col; for (let i = 0; i < W9.bars; i++) ctx.fillRect(s === 'A' ? x + 120 + i * 16 : x - 132 - i * 16, H - 74, 12, 30);
+    if (p.counter > 0 && playing) { const h = worldToScreen([wx[s], PLAYER_Y + 2.45, 0]); text(p.counterOn ? `反擊 +2　${p.counter.toFixed(1)}` : '反擊 +2 待命', h.x, h.y, { size: 24, weight: 900, col: '#7df6ff' }); }
+  }
+}
+// 大廳 / 結算：每位槍手的零件與改造等級
+function drawMods() {
+  if (!state.buttons.some((b) => b.mod)) return;
+  for (const s of SIDES) {
+    const p = state.players[s]; if (!p.connected || !p.mods) continue;
+    const x = s === 'A' ? 40 : W - 40, align = s === 'A' ? 'left' : 'right';
+    text(`${p.name}　零件 ${p.parts}`, x, 730, { size: 26, weight: 900, col: COLOR[s], align });
+    text(`攻速 Lv${p.mods.rate}　傷害 Lv${p.mods.dmg}　裝甲 Lv${p.mods.armor}`, x, 764, { size: 22, col: '#fff', align });
+    text('射下方的靶改造機甲（升級花 等級+1 個零件）', x, 792, { size: 16, col: 'rgba(255,255,255,.6)', align });
+  }
+}
 function handleTrainEvent(ev, col) {
   tv.onEvent(ev, aims);
   if (railMode) {
@@ -138,8 +192,32 @@ function handleTrainEvent(ev, col) {
       case 'lock': sfx.play('lock'); return true;
       case 'efire': sfx.play(ev.kind === 'shell' ? 'boom' : 'zap'); return true;
       case 'intercept': fx.push({ k: 'text', x: ev.x, y: ev.y - 40, t: 0, life: 0.9, text: `攔截 +${ev.pts}`, col: ev.beat ? '#fff4c8' : col, size: 36 }); sfx.play('head'); return true;
-      case 'pass': fx.push({ k: 'text', x: ev.x, y: ev.y - 150, t: 0, life: 0.8, text: '閃過！', col: COLOR[ev.side], size: 34 }); sfx.play('whoosh'); return true;
       case 'graze': fx.push({ k: 'text', x: ev.x, y: ev.y - 150, t: 0, life: 1.4, text: '擦到了！下次要移開', col: '#ffe5ae', size: 34 }); sfx.play('hit'); return true;
+      case 'pass': fx.push({ k: 'text', x: ev.x, y: ev.y - 150, t: 0, life: ev.perfect ? 1.1 : 0.8, text: ev.perfect ? '完美閃避！反擊 +2' : '閃過！', col: ev.perfect ? '#7df6ff' : COLOR[ev.side], size: ev.perfect ? 42 : 34 }); sfx.play(ev.perfect ? 'head' : 'whoosh'); return true;
+      case 'kill': // 三台以上只跳一個「連鎖 ×N」
+        if (!ev.quiet) fx.push({ k: 'text', x: ev.x, y: ev.y - ev.h * 0.45, t: 0, life: 0.9, text: `${ev.beat ? '合拍 ' : ''}+${ev.pts}`, col: ev.beat ? '#fff4c8' : col, size: ev.head ? 40 : 34 });
+        sfx.play(ev.head ? 'head' : 'kill'); return true;
+      case 'chain': fx.push({ k: 'text', x: ev.x, y: ev.y - 90, t: 0, life: 1.2, text: `連鎖 ×${ev.n}　+${ev.pts}`, col: '#ffe27a', size: 46 }); return true;
+      case 'shot': aims[ev.side].kick = 1; sfx.play(ev.weapon === 'rail' ? 'zap' : ev.weapon === 'scatter' ? 'boom' : 'shot'); return true;
+      case 'pickup': wtext(ev.w, `${WEAPONS[ev.weapon].name}！`, WEAPONS[ev.weapon].col, 40); sfx.play('reload'); return true;
+      case 'swap': sfx.play('magout'); return true;
+      case 'prop': wtext(ev.w, `+${ev.pts}`, col, 32); sfx.play('head'); return true;
+      case 'prophit': sfx.play('hit'); return true;
+      case 'envhit': sfx.play(ev.kind === 'relay' ? 'zap' : 'boom'); return true;
+      case 'bosshit': sfx.play('hit'); return true;
+      case 'clang': sfx.play('empty'); return true;
+      case 'cannon': wtext(ev.w, `砲台擊毀 +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
+      case 'latch': wtext(ev.w, `扣鎖破壞 +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
+      case 'slam': sfx.play('lock'); return true;
+      case 'slamland': sfx.play('boom'); return true;
+      case 'volley': sfx.play('lock'); return true;
+      case 'boss': bossLine = { text: BOSS_LINES[ev.phase], t: 0 }; sfx.play('wave'); return true;
+      case 'bossdown': bossLine = { text: `吞街者擊破！每人 +${ev.pts}`, t: 0 }; sfx.play('boom'); sfx.play('wave'); return true;
+      case 'heal': fx.push({ k: 'text', x: 180, y: 130, t: 0, life: 1.4, text: '保險絲 +1', col: '#7dff8a', size: 32 }); sfx.play('reload'); return true;
+      case 'refill': sfx.play('reload'); return true;
+      case 'counter': sfx.play('head'); return true;
+      case 'over': if (ev.reason === 'timeout') sfx.play('hurt'); return false;
+      case 'start': bossLine = null; break;
     }
   }
   switch (ev.k) {
@@ -323,8 +401,9 @@ function drawButton(b) {
   const rings = ['#fff', '#ff5f6d', '#fff', '#ff5f6d', '#fff27a'];
   rings.forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(0, 0, b.r * (1 - i / rings.length), 0, 7); ctx.fill(); });
   ctx.restore();
-  text(b.label, b.x, b.y + b.r + 52, { size: 40, col: b.locked ? 'rgba(255,255,255,.4)' : '#fff' });
-  if (b.sub) text(b.sub, b.x, b.y + b.r + 86, { size: 20, col: 'rgba(255,255,255,.7)' });
+  const small = b.r < 60;   // 改造靶比較小，字也跟著縮
+  text(b.label, b.x, b.y + b.r + (small ? 30 : 52), { size: small ? 26 : 40, col: b.locked ? 'rgba(255,255,255,.4)' : '#fff' });
+  if (b.sub) text(b.sub, b.x, b.y + b.r + (small ? 52 : 86), { size: small ? 15 : 20, col: 'rgba(255,255,255,.7)' });
 }
 function drawHud() {
   // 血量
@@ -383,6 +462,7 @@ function frame(now) {
       const n = SIDES.filter((s) => state.players[s].connected).length;
       text(n ? '把準星移到靶子上，點手機螢幕開槍就開始' : '等待槍手加入…（掃左邊的 QR code）', W / 2, 190, { size: 30, col: '#d9ff4a' });
       if (n) for (const b of state.buttons) drawButton(b);
+      if (n) drawMods();
       if (rv?.missing.length) text(`末班車 3D 缺 ${rv.missing.length} 個模型，用方塊代替（路徑見 console）`, W / 2, H - 106, { size: 18, col: '#ff9f2e' });
       else if (rvTried && !rv) text('這台裝置跑不動 3D，末班車使用 2D 版', W / 2, H - 106, { size: 18, col: '#ff9f2e' });
       if (tv.missing.length) text(`末班車缺 ${tv.missing.length} 個素材，改用原版繪製（路徑見 console）`, W / 2, H - 80, { size: 18, col: '#ff9f2e' });
@@ -502,13 +582,20 @@ function frameRail(now, dt) {
   // 被鎖定的槍手頭上標名字，雙人時才知道子彈找誰
   if (state.phase === 'playing') for (const s of SIDES) {
     if (!state.players[s].connected) continue;
-    const locked = state.enemies.some((e) => e.target === s && !e.fired) || (state.shots || []).some((x) => x.target === s && !x.done);
+    const U = state.surge, B = U?.boss;
+    const locked = state.enemies.some((e) => e.target === s && !e.fired) || (state.shots || []).some((x) => x.target === s && !x.done)
+      || (U?.lamps || []).some((l) => lt < l.at && l.targets.some((t) => t.side === s))
+      || (B && (B.cannon.L.target === s || B.cannon.R.target === s || (B.slam && B.slam.target === s && !B.slam.landed) || (B.volley && B.volley.locks.some((l) => l.side === s))));
     if (locked) { const h = worldToScreen([wx[s], CENTER_Y + 1.25, 0]); text('被鎖定 · 移開！', h.x, h.y, { size: 26, weight: 900, col: '#ff5364' }); }
   }
-  tv.draw(state, lt, dt, list, aims, now, { overlay: true, hints: RAIL_HINTS, sceneName: { market: '雨棚夜市', tunnel: '隧道', bridge: '橋面', arrival: '進站' }[railSceneAt(lt)] });
+  drawSurge(lt, wx, now);
+  const sceneName = state.surge?.deadAt != null ? SCENE_NAME.arrival : state.surge?.boss ? '首領 · 吞街者' : SCENE_NAME[railSceneAt(lt)];
+  tv.draw(state, lt, dt, list, aims, now, { overlay: true, hints: state.surge?.deadAt != null ? [] : RAIL_HINTS, sceneName: state.surge?.retry ? `${sceneName} · 再戰（練習）` : sceneName,
+    marks: [[62, 70, 'rgba(0,0,0,.75)'], [ROUTE_SEC, BOSS_DEADLINE, 'rgba(255,83,100,.55)']] });
   drawFx(dt);
   if (state.phase === 'over') {
     tv.drawResult(state, drawButton);
+    drawMods();
     for (const s of SIDES) if (state.players[s].connected) drawCrosshair(s, state.players[s], dt);
   }
   if (showDev) drawDev(wx);

@@ -5,7 +5,10 @@
 
 export const BPM = 120;
 export const BEAT = 60 / BPM;
-export const LEVEL_SEC = 60;
+export const ROUTE_SEC = 110;                // 固定路線的長度（秒）；之後是首領戰
+export const BOSS_DEADLINE = 146;            // 首領戰的絕對截止時間
+export const LEVEL_SEC = 150;                // 規劃總長（進度條用；實際以擊破首領後 4 秒進站為準）
+export const ARRIVE_SEC = 4;                 // 擊破後的進站演出
 export const SPEED = 6;                     // 街景流速（m/s）
 export const SEG_LEN = 12;                  // 每段街景長度（m）＝兩秒一段
 export const ON_BEAT_WINDOW = 0.1;
@@ -74,39 +77,48 @@ export const SLIDE_MAX_SPEED = 5;           // 正規化位置每秒最多變化
 // weak = 弱點中心（模型原姿勢局部座標）、wr = 弱點半徑（m）、muzzle = 槍口大約位置、boxes = 身體方塊 [中心, 半邊長]
 // lead = 提示拍前幾拍登場、atkWait = 提示拍後幾拍才開始 Attack 動作、shell = 發射重砲
 // Attack 動作 1.5 秒：0–0.45 抬槍、0.45–1.0 蓄力、1.0 秒（兩拍）出膛；子彈再飛兩拍抵達
+// 所以提示到來彈抵達：一般 2 秒、重甲 4 秒
 export const RAIL_TYPES = {
-  grunt:  { hp: 1, pts: 100, weak: [0, 1.565, 0.55], wr: 0.3,  muzzle: [-0.8, 1.1, 0.9],  boxes: [[[0, 1.05, 0], [0.85, 1.05, 0.5]]], lead: 6, atkWait: 0, shell: false, y: 0.1 },
+  grunt:  { hp: 1, pts: 100, weak: [0, 1.565, 0.55], wr: 0.3,  muzzle: [-0.8, 1.1, 0.9],   boxes: [[[0, 1.05, 0], [0.85, 1.05, 0.5]]], lead: 6, atkWait: 0, shell: false, y: 0.1 },
   runner: { hp: 1, pts: 150, weak: [0, 1.135, 0.55], wr: 0.28, muzzle: [0, 0.49, 0.84],    boxes: [[[0, 0.75, 0], [0.83, 0.75, 0.5]]], lead: 5, atkWait: 0, shell: false, y: 0.1 },
-  tank:   { hp: 4, pts: 300, weak: [0, 1.935, 0.55], wr: 0.3,  muzzle: [-1.08, 1.47, 1.33],  boxes: [[[0, 1.25, 0], [1.3, 1.25, 0.6]]], lead: 6, atkWait: 4, shell: true, y: 0.1 },
+  tank:   { hp: 4, pts: 300, weak: [0, 1.935, 0.55], wr: 0.3,  muzzle: [-1.08, 1.47, 1.33], boxes: [[[0, 1.25, 0], [1.3, 1.25, 0.6]]], lead: 6, atkWait: 4, shell: true, y: 0.1 },
   drone:  { hp: 1, pts: 200, weak: [0, 0.03, 0.49],  wr: 0.26, muzzle: [0, -0.35, 0.84],   boxes: [[[0, 0, 0.1], [0.56, 0.34, 0.45]]], lead: 6, atkWait: 0, shell: false, y: 0 },
 };
+export const ENEMY_HEIGHT = { grunt: 2.1, runner: 1.8, tank: 2.5, drone: 0.7 };
 export const ATTACK_FIRE = 2;               // Attack 開始後幾拍出膛
 export const FLIGHT = 2;                    // 子彈飛幾拍
 export const LOCK_FREEZE = 0.9;             // Attack 開始後幾拍把鎖定點定住（0.45 秒，抬槍結束時）
-export const DODGE_TOL = { plasma: 0.3, shell: 0.4 }; // 抵達時玩家中心離彈道多近算被打中（m）
+export const DODGE_TOL = { plasma: 0.3, shell: 0.4, wave: 0.38 }; // 抵達時玩家中心離彈道多近算被打中（m）
 export const SHOT_RADIUS = { plasma: 0.36, shell: 0.45 }; // 攔截用的彈體半徑（m）
-export const SETTLE_GRACE = 0.1;            // 抵達後延後結算（秒），讓剛送到的平移來得及算
+export const SETTLE_GRACE = 0.1;            // 抵達後延後結算（秒）：只用來等資料，判定點仍是抵達那一刻
+export const PERFECT_WINDOW = 0.22;         // 抵達前這麼久還在危險範圍內、抵達時已經在外 = 完美閃避
+export const PERFECT_CD = 2;                // 完美閃避的個人冷卻（秒）
+export const COUNTER_SEC = 2;               // 反擊：有目標後幾秒內的第一次有效命中
+export const COUNTER_KEEP = 6;              // 沒有目標時最多記住幾秒
+export const ATTACK_GAP = 1.5;              // 同一位玩家兩次需要閃避的攻擊至少隔這麼久（秒）
 
 const ease = (u) => 1 - (1 - u) ** 3;
 const mix = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const rotY = (v, yaw) => { const c = Math.cos(yaw), s = Math.sin(yaw); return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c]; };
 
-// 由排程的一筆資料算出這隻敵人的完整時間表與路線
+// 由排程的一筆資料（cue 已經是拍）算出這隻敵人的完整時間表與路線
 export function planEnemy(s) {
   const T = RAIL_TYPES[s.type], side = s.side;
   const as = s.cue + T.atkWait, fb = as + ATTACK_FIRE, ab = fb + FLIGHT;
-  const y = s.type === 'drone' ? 3.5 : T.y;
+  const y = s.type === 'drone' ? (s.y ?? 3.5) : T.y;
+  const cross = s.type === 'drone' && !s.atk && !s.hover;
   let from, hold, exit;
   if (s.type === 'grunt') { from = [side * 6.5, y, s.z - 9]; hold = [s.x, y, s.z]; exit = [side * 7.5, y, s.z - 4]; }
   else if (s.type === 'runner') { from = [-side * 6.5, y, s.z - 13]; hold = [s.x, y, s.z]; exit = [side * 9, y, s.z + 5]; }
   else if (s.type === 'tank') { from = [s.x, y, s.z - 19]; hold = [s.x, y, s.z]; exit = [s.x, y, s.z - 14]; }
-  else if (s.atk) { from = [-side * 10, y + 1, s.z - 4]; hold = [s.x, y, s.z]; exit = [side * 11, y + 2, s.z - 3]; }
-  else { from = [-side * 10, y, s.z]; hold = [0, y + 0.3, s.z]; exit = [side * 10, y, s.z]; } // 橫飛的加分機：不停
+  else if (!cross) { from = [-side * 10, y + 1, s.z - 4]; hold = [s.x, y, s.z]; exit = [side * 11, y + 2, s.z - 3]; }
+  else { from = [side * 10, y, s.z]; hold = [0, y + 0.3, s.z]; exit = [-side * 10, y, s.z]; } // 橫飛的加分機：從標示的那一側進場，不停
   const sb = s.cue - T.lead;
   // 不攻擊的：提示拍後六拍離場。攻擊的：出膛後一拍開始撤（快腿出膛就走）
-  const lb = s.atk ? fb + (s.type === 'runner' ? 0.3 : 1) : s.cue + (s.type === 'drone' ? 0 : 6);
-  const eb = lb + (s.type === 'drone' && !s.atk ? T.lead : 3);
-  return { type: s.type, side, atk: !!s.atk, teach: !!s.teach, sb, cb: s.cue, as: s.atk ? as : null, fb: s.atk ? fb : null, ab: s.atk ? ab : null, lb, eb, from, hold, exit, cross: s.type === 'drone' && !s.atk };
+  const lb = s.atk ? fb + (s.type === 'runner' ? 0.3 : 1) : s.cue + (cross ? 0 : 6);
+  const eb = lb + (cross ? T.lead : 3);
+  return { type: s.type, side, atk: !!s.atk, group: s.group || null, bonus: !!s.bonus, sb, cb: s.cue, as: s.atk ? as : null, fb: s.atk ? fb : null, ab: s.atk ? ab : null, lb, eb, from, hold, exit, cross };
 }
 // 敵人在某一拍的位置與動作：{ pos, anim: 'Move'|'Idle'|'Attack', at（動作已播放秒數）, leaving }
 export function enemyAt(e, beat) {
@@ -126,6 +138,7 @@ export function enemyAt(e, beat) {
 export const addv = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const weakWorld = (type, pos) => addv(pos, RAIL_TYPES[type].weak);
 export const muzzleWorld = (type, pos) => addv(pos, RAIL_TYPES[type].muzzle);
+export const enemyCenter = (type, pos) => [pos[0], pos[1] + (type === 'drone' ? 0 : ENEMY_HEIGHT[type] / 2), pos[2]];
 
 // 命中判定：射線對一隻敵人。回傳 null | { part: 'head'|'body', t }。pad = 以像素計的容錯
 export function hitEnemy(ray, type, pos, padPx = 12) {
@@ -140,64 +153,167 @@ export function hitEnemy(ray, type, pos, padPx = 12) {
   }
   return best == null ? null : { part: 'body', t: best };
 }
+// 射線對一個球形靶（拾取標記、環境靶心、Boss 部位）；pad 以像素計
+export function hitSphere(ray, c, r, padPx = 12) { return raySphere(ray, c, r + padPx / worldToScreen(c).ppm); }
 // 子彈在某一拍的位置：出膛點直線飛向鎖定點，抵達後沿原方向繼續（擦身而過）
 export function shotAt(s, beat) {
   const u = (beat - s.fb) / (s.ab - s.fb);
   return mix(s.from, s.to, u);
 }
 
-// ---------- 第一關排程（GUN_3D_HANDOFF.md 第四節） ----------
-// 每筆：cue = 建議開火拍（節拍圈收到弱點上）、type、side（−1 左 / +1 右）、x / z = 停下的位置、atk = 會開火、teach = 教學彈（第一次沒躲掉不扣血）
-const sec = (s) => Math.round(s / BEAT);
-export const RAIL_LEVEL = [
-  // 0–8 秒：先看攤位掠過，再打兩名鐵罐兵（不開火）
-  { cue: sec(4), type: 'grunt', side: -1, x: -2.6, z: -8 },
-  { cue: sec(6), type: 'grunt', side: 1, x: 2.6, z: -8 },
-  // 8–16 秒：路肩的鐵罐兵射出一顆教學彈（可攔截或側閃，首次失誤不扣血）；14–16 秒留給換彈
-  { cue: sec(9), type: 'grunt', side: -1, x: -2.4, z: -9, atk: true, teach: true },
-  { cue: sec(12), type: 'grunt', side: 1, x: 2.4, z: -9 },
-  // 16–24 秒：左右快腿交替出巷，偵查機橫飛
-  { cue: sec(16), type: 'runner', side: -1, x: -1.9, z: -8.5, atk: true },
-  { cue: sec(18), type: 'runner', side: 1, x: 1.9, z: -8.5 },
-  { cue: sec(19), type: 'drone', side: 1, x: 0, z: -13 },
-  { cue: sec(20), type: 'runner', side: -1, x: -1.9, z: -8.5 },
-  { cue: sec(22), type: 'runner', side: 1, x: 1.9, z: -8.5, atk: true },
-  // 24–30 秒：路障提示向右，鐵門升起露出重甲，第一顆可攔截的重砲
-  { cue: sec(26), type: 'tank', side: 1, x: 0.6, z: -11, atk: true },
-  // 30–36 秒：重回市場，輪流被鎖定
-  { cue: sec(31), type: 'grunt', side: -1, x: -2.5, z: -8.5, atk: true },
-  { cue: sec(33), type: 'grunt', side: 1, x: 2.5, z: -8.5, atk: true },
-  // 36–40 秒：兩段隧道，補彈，沒有新威脅
-  // 40–52 秒：橋面接夜市，一台會開火的無人機，保持輪流攻擊
-  { cue: sec(41), type: 'drone', side: 1, x: 2.2, z: -10, atk: true },
-  { cue: sec(43), type: 'grunt', side: -1, x: -2.5, z: -8.5 },
-  { cue: sec(44), type: 'grunt', side: 1, x: 2.5, z: -8.5, atk: true },
-  { cue: sec(46), type: 'runner', side: 1, x: 1.9, z: -8.5 },
-  { cue: sec(47), type: 'runner', side: -1, x: -1.9, z: -8.5, atk: true },
-  { cue: sec(49), type: 'drone', side: -1, x: -2.2, z: -10, atk: true },
-  // 52–60 秒：最後一組重甲和快腿；58 秒前結清飛行物，進站亮燈
-  { cue: sec(50), type: 'tank', side: -1, x: -0.6, z: -11, atk: true },   // 重砲 54 秒抵達
-  { cue: sec(53), type: 'runner', side: 1, x: 2.0, z: -8.5, atk: true },  // 55 秒抵達
-  { cue: sec(55), type: 'runner', side: -1, x: -2.0, z: -8.5 },
-].map(planEnemy).sort((a, b) => a.sb - b.sb);
+// ---------- 武器 ----------
+// ammo = 每次拾取的彈量、cd = 射擊間隔（秒）、bars = 標記上的槓數（色弱也認得出來）
+export const WEAPONS = {
+  pulse:   { name: '手槍',     ammo: 8,  cd: 0.14,  bars: 1, col: '#35edff' },
+  scatter: { name: '霰彈',     ammo: 6,  cd: 0.48,  bars: 2, col: '#ffcf4a', cone: 12, max: 4 },
+  rail:    { name: '電磁槍',   ammo: 5,  cd: 0.65,  bars: 3, col: '#b78cff', pierce: 3 },
+  swarm:   { name: '追蹤飛彈', ammo: 3,  cd: 0.9,   bars: 4, col: '#7dff8a', locks: 3, fly: 0.35, lockPx: 280 },
+  twin:    { name: '雙管機槍', ammo: 32, cd: 0.125, bars: 5, col: '#ff8fb3' },
+};
+export const TOKEN = { y: 2.35, z: -6.5, r: 0.58, life: 3 };
+// 標記的位置：單人中心偏側；雙人在各自半邊各一份。k / n = 第幾個 / 共幾個（二選一時左右並排）
+export function tokenPos(side, humans, k = 0, n = 1) {
+  const duo = humans > 1, cx = duo ? (side === 'A' ? -1.75 : 1.75) : (n > 1 ? 0 : -1.1);
+  const off = n > 1 ? (k ? 1 : -1) * (duo ? 0.66 : 1.1) : 0;
+  return [cx + off, TOKEN.y, TOKEN.z];
+}
 
-// 街景：第 i 段在 2i–2i+2 秒經過玩家腳下
-export function segmentKind(i) {
+// ---------- 環境物件 ----------
+// target = 原姿勢下的局部靶心、scale = 模型縮放、yaw = 朝向（乘上 side）、anim = 被打中後播的動作與長度
+export const PROPS = {
+  cylinder: { target: [0, 0.83, 0.415], scale: 1.25, x: 2.6, yaw: 0, anim: ['Break', 0.76], delay: 0.08, radius: 3.6, dmg: 4 },
+  relay:    { target: [0, 1.254, 0.48], scale: 1.1, x: 2.6, yaw: 0, anim: ['Break', 0.46], radius: 5, dmg: 1, max: 3 },
+  sign:     { target: [0, 3.94, 0.09], scale: 0.85, x: 2.6, yaw: 0, anim: ['Drop', 0.8], delay: 0.59, halfX: 1.6, halfZ: 2.5, dmg: 3, landX: 1.9 },
+  kiosk:    { target: [0, 1.4, 0.691], scale: 0.8, x: 3.3, yaw: -0.45, anim: ['Open', 0.58], delay: 0.58 },
+  truck:    { target: [0, 1.302, 2.37], scale: 0.85, yaw: 0.95, anim: ['Crash', 1.1], hits: 2, z: -12 },
+};
+export const PROP_R = 0.22;                 // 靶心圓片半徑（乘上模型縮放），另加 12 px 瞄準容錯
+export const PROP_Z = -8.8;
+// 物件在某一秒的位置：{ pos, yaw, vis }。一般物件提前 2 秒滑到側方、停約 3 秒，再順路往後掠過
+export function propAt(p, t) {
+  const P = PROPS[p.kind];
+  if (p.kind === 'truck') { // 從一側橫切到另一側；車頭斜向鏡頭，看得到冷卻器上的圓靶
+    const u = (t - p.t0) / (p.t1 - p.t0);
+    return { pos: [p.side * (-11 + 22 * u), 0, P.z], yaw: p.side * P.yaw, vis: u >= 0 && u <= 1 };
+  }
+  const t0 = p.at - 2, t1 = p.at + 1.5;
+  let z = PROP_Z;
+  if (t < t0 + 1) z = -34 + (PROP_Z + 34) * ease(clamp01(t - t0));
+  else if (t > t1) z = PROP_Z + (t - t1) * SPEED;
+  return { pos: [p.side * P.x, 0, z], yaw: p.side * P.yaw, vis: t >= t0 && z < 9 };
+}
+export function propTarget(p, t) {
+  const P = PROPS[p.kind], a = propAt(p, t);
+  return addv(a.pos, rotY([P.target[0] * P.scale, P.target[1] * P.scale, P.target[2] * P.scale], a.yaw));
+}
+// 物件什麼時候可以打
+export function propWindow(p) { return p.kind === 'truck' ? [p.h0, p.h1] : [p.at - 1.6, p.at + 2.6]; }
+// 招牌落地的範圍中心
+export const signLanding = (p, t) => { const a = propAt(p, t); return [p.side * PROPS.sign.landX, 0, a.pos[2]]; };
+
+// ---------- 首領：吞街者 ----------
+// 模型根在輪胎底、面向 +Z；L/R = 畫面上的左右（世界 −X/+X）。位置都是模型局部值，要再加上根位置
+export const BOSS = {
+  enterAt: ROUTE_SEC, fightAt: ROUTE_SEC + 2, zFrom: -25, zTo: -9,
+  port: [3.19, 4.24, 2.52], portR: 0.5, muzzle: [3.19, 3.956, 2.553],
+  cannonHp: [4, 6], cannonEvery: 2.5, cannonCharge: 1, cannonFly: 1.25,
+  slamFirst: 0.5, slamEvery: 3, slamLand: 1, waveFly: 0.75, litSec: 1.5, fistR: 0.75, latches: 2,
+  hammerLand: [2.871, 0.325, 0.637],
+  // 揮拳動作開始後幾秒，拳面中心在哪（由 SlamL 取樣，R 把 x 反過來）
+  fist: [[1.0, [3.22, 1.12, 0.24]], [1.25, [3.24, 1.13, 0.26]], [1.5, [3.68, 1.46, 0.75]], [1.75, [4.05, 1.99, 1.1]], [9, [4.05, 1.99, 1.1]]],
+  core: [0, 2.475, 2.43], coreR: 0.59, coreHp: [10, 16], expose: 0.75,
+  volleyEvery: 3, volleyCharge: 0.75, volleyFly: 1.25,
+  wreck: 2, warnAt: BOSS_DEADLINE - 10, quietAt: BOSS_DEADLINE - 2,
+};
+export const bossZ = (lt) => BOSS.zFrom + (BOSS.zTo - BOSS.zFrom) * ease(clamp01((lt - BOSS.enterAt) / (BOSS.fightAt - BOSS.enterAt)));
+export const bossPart = (local, side, z) => [local[0] * side, local[1], local[2] + z];   // side：L = −1、R = +1、中央用 1
+export function fistAt(side, sinceSlam, z) {
+  const T = BOSS.fist;
+  let p = T[0][1];
+  for (let i = 0; i < T.length - 1; i++) if (sinceSlam >= T[i][0]) { const u = clamp01((sinceSlam - T[i][0]) / (T[i + 1][0] - T[i][0])); p = mix(T[i][1], T[i + 1][1], u); }
+  return bossPart(p, side, z);
+}
+
+// ---------- 第一關時間表（docs/GUN_SURGE_LEVEL.md） ----------
+// 表內一律用秒；敵人的 cue 在這裡轉成拍，只轉這一次
+const L = -1, R = 1;
+const SLOTS = [[2.35, -9], [1.75, -8], [0.8, -11], [2.1, -10]];   // 停留點依序輪用
+let slot = 0;
+// [建議命中秒數, 種類, 左右, 選項]。atk = 會開火（★）、x/z = 指定停留點、hover = 不攻擊但停在場上的飛行機、group = 可被阻止的增援
+const E = (sec, type, side, o = {}) => {
+  let x = o.x, z = o.z;
+  if (type === 'drone') { x ??= side * 2.2; z ??= o.atk || o.hover ? -10 : -13; }
+  else if (x == null) { const sl = SLOTS[slot++ % SLOTS.length]; x = side * sl[0]; z = sl[1]; }
+  return planEnemy({ cue: Math.round(sec / BEAT * 2) / 2, type, side, x, z, ...o });
+};
+// 縱列：後面的沿著相機到前排的方向往深處排，畫面上疊在一起（電磁槍一發可以穿過去）
+const col = (x, z, dz) => ({ x: x * (CAM.pos[2] - (z - dz)) / (CAM.pos[2] - z), z: z - dz });
+export const SURGE_ENEMIES = [
+  // 0–10：夜市。先用手槍打兩側紅燈
+  E(3, 'grunt', L), E(4, 'grunt', R), E(6, 'grunt', L, { atk: true }), E(9, 'drone', R),
+  // 10–20：教學彈、霰彈；16 秒右邊三台聚在一起
+  E(14, 'runner', L), E(16, 'grunt', R, { x: 2.3, z: -9.4 }), E(16, 'runner', R, { x: 1.2, z: -8.4 }), E(16.5, 'drone', R, { hover: true, x: 1.9, z: -9, y: 3.1 }), E(18, 'runner', L, { atk: true }),
+  // 20–30：招牌壓快腿、油桶炸重甲
+  E(21, 'runner', L, { x: -1.9, z: -8.8 }), E(22, 'grunt', L, { x: -2.6, z: -10.2 }), E(23, 'runner', R, { atk: true }), E(26, 'tank', R, { atk: true, x: 1.3, z: -10.4 }), E(27, 'grunt', R, { x: 2.5, z: -11 }), E(28, 'runner', L),
+  // 30–42：鐵門裡的電磁槍；35、39 秒各一組縱列
+  E(35, 'grunt', L, { x: -1.75, z: -8 }), E(35, 'runner', L, col(-1.75, -8, 1.6)), E(35, 'tank', L, { atk: true, ...col(-1.75, -8, 3.4) }), E(37, 'drone', R),
+  E(39, 'runner', R, { x: 1.8, z: -8 }), E(39, 'grunt', R, col(1.8, -8, 1.8)), E(40, 'drone', L, { atk: true }),
+  // 42–52：變電箱、雙管機槍
+  E(43, 'grunt', L, { atk: true, x: -2.0, z: -9.6 }), E(43, 'runner', L, { x: -1.0, z: -8.6 }), E(44, 'drone', L, { hover: true, x: -1.7, z: -9.2, y: 3.1 }), E(45, 'runner', R, { atk: true }), E(49, 'grunt', L), E(49.5, 'grunt', R), E(50, 'runner', L),
+  // 52–62：運輸車；兩名鐵罐兵只有車逃走才出
+  E(52, 'runner', R, { atk: true }), E(54, 'drone', L), E(57, 'grunt', L, { atk: true, group: 'T1' }), E(57, 'grunt', R, { group: 'T1' }),
+  // 62–70：隧道
+  E(66, 'runner', R, { atk: true }), E(67, 'drone', L),
+  // 70–82：跨海橋，兩組空襲
+  E(73, 'drone', L, { atk: true }), E(73, 'drone', R, { hover: true }), E(74, 'runner', R), E(77, 'drone', R, { atk: true }), E(77, 'drone', L, { hover: true }), E(78, 'grunt', L), E(80, 'runner', R, { atk: true }),
+  // 82–96：貨櫃區
+  E(83, 'tank', L, { atk: true, x: -1.3, z: -10.4 }), E(84, 'grunt', L, { x: -2.5, z: -11 }), E(85, 'runner', R), E(87, 'drone', R, { atk: true, x: 2.0, z: -9.6 }), E(88, 'grunt', R, { x: 1.6, z: -9 }), E(90, 'runner', L, { atk: true }),
+  E(94.5, 'drone', R, { hover: true, group: 'T2' }), E(95, 'runner', L, { group: 'T2' }),
+  // 96–104：最後一台重甲擋住出海口（重砲 105 秒抵達）
+  E(99, 'grunt', R, { x: 2.2, z: -9.2 }), E(99, 'runner', R, { x: 1.2, z: -8.2 }), E(100, 'runner', L), E(101, 'tank', L, { atk: true, x: -0.9, z: -11 }),
+].sort((a, b) => a.sb - b.sb);
+// 環境物件：at = 最佳射擊秒數。運輸車：t0–t1 橫切、h0–h1 可以打（要在增援生成前決定）
+export const SURGE_PROPS = [
+  { kind: 'sign', at: 21, side: L }, { kind: 'cylinder', at: 26, side: R }, { kind: 'kiosk', at: 31, side: R, gives: 'rail' },
+  { kind: 'relay', at: 43, side: L },
+  { kind: 'truck', side: R, t0: 50.6, t1: 54.4, h0: 51.4, h1: 53.8, at: 52.6, group: 'T1' },
+  { kind: 'cylinder', at: 83, side: L }, { kind: 'relay', at: 87, side: R },
+  { kind: 'truck', side: L, t0: 88.6, t1: 92, h0: 89.4, h1: 91.2, at: 90.3, group: 'T2' },
+].map((p, i) => ({ id: i + 1, ...p }));
+// 武器補給：at 秒出現、留 3 秒。only = 只給還沒拿過某個來源的人（33 秒的保底）；choice = 二選一，每人只能拿一種
+export const SURGE_DROPS = [
+  { at: 13, weapon: 'scatter' }, { at: 33, weapon: 'rail', unless: 'kiosk' }, { at: 48, weapon: 'twin' }, { at: 70, weapon: 'swarm' }, { at: 97, weapon: 'scatter' },
+  { at: 106, choice: ['rail', 'twin'], life: 4, heal: 1 },
+].map((d, i) => ({ id: i + 1, ...d }));
+// 教學彈 / 校準彈：路肩訓練燈在 at 秒發射，飛 2 秒；每位玩家第一次沒躲掉只算擦傷
+export const SURGE_TEACH = [{ at: 10, from: [-3.4, 1.7, -13] }, { at: 63, from: [3.4, 1.7, -13] }];
+export const BOSS_RETRY_AT = 106;           // 「再戰吞街者」從這一秒開始
+
+// 街景：第 i 段在 2i–2i+2 秒經過玩家腳下。arriveSeg = 擊破首領後從哪一段開始接車站
+export function segmentKind(i, arriveSeg = Infinity) {
+  if (i >= arriveSeg) return 'station';
   if (i < 0) return 'market-1';
-  if (i === 18 || i === 19) return 'tunnel';
-  if (i === 20) return 'bridge';
-  if (i >= 29) return 'station';
+  if ((i >= 12 && i <= 14) || (i >= 26 && i <= 30)) return 'crossing';
+  if (i >= 31 && i <= 34) return 'tunnel';
+  if (i >= 35 && i <= 40) return 'bridge';
+  if (i >= 41 && i <= 51) return 'cargo';
+  if (i >= 52) return 'quay';
   return ['market-1', 'market-2', 'market-3'][i % 3];
 }
-export const GATE_DIST = 160;               // 鐵門離起點的距離（m）：約 26.7 秒通過玩家
-export const GATE_OPEN_AT = 22.6;           // 幾秒開始升起（Open 0.8 秒，提前一秒以上）
-export const BARRICADE = { dist: 150, x: -2.7 };  // 路障擺在左側（玩家走不到的地方），提示往右
-export const sceneAt = (s) => (s >= 36 && s < 40 ? 'tunnel' : s >= 58 ? 'arrival' : s >= 40 && s < 42 ? 'bridge' : 'market');
+export const sceneAt = (s) => (s >= 62 && s < 70 ? 'tunnel' : s >= 70 && s < 82 ? 'bridge' : s >= 82 && s < 104 ? 'cargo' : s >= 104 ? 'quay' : (s >= 24 && s < 30) || (s >= 52 && s < 62) ? 'crossing' : 'market');
+export const SCENE_NAME = { market: '雨棚夜市', crossing: '十字路口', tunnel: '隧道', bridge: '跨海橋', cargo: '貨櫃區', quay: '碼頭', arrival: '港灣站' };
 export const HINTS = [
-  { from: 0, to: 3.5, text: '把手機往左右平移，槍手就跟著移動' },
-  { from: 8.5, to: 11, text: '子彈來了！左右移開，或把它打下來' },
-  { from: 14, to: 16, text: '槍口朝上 ↑　回正 ↓' },
-  { from: 24, to: 26, text: '鐵門後有重甲 · 重砲可以打下來' },
-  { from: 36, to: 40, text: '隧道 · 槍口朝上 ↑　回正 ↓' },
+  { from: 0, to: 3, text: '打兩側的紅燈 · 左右平移手機可以移動' },
+  { from: 8, to: 11.5, text: '彈到身前，再往旁邊移' },
+  { from: 12.5, to: 15.5, text: '射中浮動標記就能換槍' },
+  { from: 19.5, to: 22, text: '打斷招牌的吊扣！' },
+  { from: 24.5, to: 27, text: '瓦斯桶可以炸掉重甲' },
+  { from: 29.5, to: 32.5, text: '射開右邊攤位的鐵門' },
+  { from: 44, to: 46.5, text: '「那是阿姨的招牌！」' },
+  { from: 50.6, to: 53.5, text: '打運輸車的冷卻器，阻止增援' },
+  { from: 58, to: 61, text: '空檔 · 槍口朝上 ↑　回正 ↓' },
+  { from: 62, to: 64.5, text: '隧道 · 注意暗處的來彈' },
+  { from: 104, to: 108.5, text: '「連我們的燈籠都拿走了！」　左右各一把，選一種' },
 ];
+export const BOSS_LINES = { 0: '吞街者來了', 1: '先拆兩門砲', 2: '躲開紅帶，打亮起的拳頭', 3: '核心打開了！', 4: '擊破！' };
 export function beatError(s) { const f = ((s / BEAT) % 1 + 1) % 1; return Math.min(f, 1 - f) * BEAT; }
