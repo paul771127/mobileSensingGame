@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node test/check-syntax.mjs && node test/island-loop.test.mjs && node test/gun.test.mjs && node test/gun-train.test.mjs && node test/gun-rail.test.mjs && node test/gun-slide.test.mjs"
+    "test": "node test/check-syntax.mjs && node test/island-loop.test.mjs && node test/gun.test.mjs && node test/gun-train.test.mjs && node test/gun-rail.test.mjs && node test/gun-levels.test.mjs && node test/gun-slide.test.mjs"
   },
   "license": "MIT",
   "dependencies": {

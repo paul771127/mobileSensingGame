@@ -4,6 +4,9 @@ import { connect, qs } from '/common.js';
 import * as sfx from '/gun/sfx.js';
 import { createTrainView } from '/gun/train-view.js';
 import { BEAT, HINTS as RAIL_HINTS, RAIL_TYPES, CENTER_Y, PLAYER_Y, enemyAt, weakWorld, worldToScreen, sceneAt as railSceneAt, SCENE_NAME, WEAPONS, PROPS, PROP_R, BOSS, BOSS_LINES, BOSS_DEADLINE, ROUTE_SEC, propTarget, propWindow } from '/gun/rail-shared.js';
+import { levelOf, skiffCenter } from '/gun/rail-levels.js';
+import { propRadius, GROUND } from '/gun/rail-shared.js';
+const LVL = () => levelOf(state.level || 1);
 
 const $ = (id) => document.getElementById(id);
 const W = 1600, H = 900, HORIZON = 400;
@@ -139,11 +142,12 @@ function drawSurge(lt, wx, now) {
   const playing = state.phase === 'playing', pulse = 0.5 + 0.5 * Math.sin(now / 90);
   if (playing) for (const p of U.props) { // 只有新的可互動靶心有短促脈衝
     const [w0, w1] = propWindow(p);
-    if (p.state !== 'idle' || lt < w0 || lt > w1) continue;
-    const q = worldToScreen(propTarget(p, lt)), r = Math.max(14, PROP_R * PROPS[p.kind].scale * q.ppm + 8);
+    if (p.state !== 'idle' || lt < w0 || lt > w1 || p.live === false) continue;   // 熄滅的閥門不畫靶心
+    const q = worldToScreen(propTarget(p, lt)), r = Math.max(14, propRadius(p.kind) * q.ppm + 8);
     ctx.strokeStyle = `rgba(255,226,122,${0.55 + 0.45 * pulse})`; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.arc(q.x, q.y, r + 6 * pulse, 0, 7); ctx.stroke();
     if (p.kind === 'truck') text(`冷卻器 ${p.hits}/2`, q.x, q.y - r - 14, { size: 22, col: '#ffe27a' });
+    if (p.kind === 'valve' && p.hits) text('再一發！', q.x, q.y - r - 14, { size: 24, weight: 900, col: '#7df6ff' });
   }
   for (const t of U.tokens) { // 標記下方標武器名與槓數；剩不到一秒會閃
     if ((t.taken || []).length && (t.taken || []).length >= SIDES.filter((s) => state.players[s].connected).length) continue;
@@ -157,10 +161,31 @@ function drawSurge(lt, wx, now) {
     for (const t of B.targets) { ctx.strokeStyle = `rgba(255,95,109,${0.6 + 0.4 * pulse})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(t.x, t.y, t.r + 4 + 5 * pulse, 0, 7); ctx.stroke(); }
     // 中央只顯示當前目標
     const bar = (x, w, hp, max, label) => { ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(x - 2, 150, w + 4, 16); ctx.fillStyle = '#ff5364'; ctx.fillRect(x, 152, w * Math.max(0, hp) / max, 12); text(label, x + w / 2, 186, { size: 18, col: 'rgba(255,255,255,.8)' }); };
-    if (B.phase === 1) { bar(W / 2 - 250, 220, B.cannon.L.hp, B.cannon.L.max, '左砲'); bar(W / 2 + 30, 220, B.cannon.R.hp, B.cannon.R.max, '右砲'); }
-    if (B.phase === 2) text(`扣鎖 ${'◆'.repeat(B.latches)}${'◇'.repeat(BOSS.latches - B.latches)}${B.slam?.lit ? '　拳頭亮了，打！' : ''}`, W / 2, 172, { size: 30, weight: 900, col: B.slam?.lit ? '#fff27a' : '#ff9aa5' });
-    if (B.phase === 3) bar(W / 2 - 220, 440, B.coreHp, B.coreMax, B.coreOpen ? '核心' : '核心門開啟中…');
-    if (B.deadline != null && B.phase < 4 && lt >= BOSS.warnAt) text(`列車即將被拖走　${Math.max(0, Math.ceil(B.deadline - lt))}`, W / 2, 262, { size: 40, weight: 900, col: '#ff5364' });
+    if (B.model) { // 第二、三關：血條與提示由快照給
+      const n = B.bars.length; B.bars.forEach((b, i) => bar(n === 2 ? W / 2 - 250 + i * 280 : W / 2 - 220, n === 2 ? 220 : 440, b.hp, b.max, b.label));
+      if (B.note) text(B.note, W / 2, 172, { size: 30, weight: 900, col: '#fff27a' });
+      for (const m of B.marks) if (m.crush) { const a = worldToScreen([-m.half - 0.5, 0.1, 0]), b = worldToScreen([m.half + 0.5, 0.1, 0]); text('◀', a.x - 20, a.y - 60, { size: 60, weight: 900, col: '#ff5364' }); text('▶', b.x + 20, b.y - 60, { size: 60, weight: 900, col: '#ff5364' }); }
+    }
+    else if (B.phase === 1) { bar(W / 2 - 250, 220, B.cannon.L.hp, B.cannon.L.max, '左砲'); bar(W / 2 + 30, 220, B.cannon.R.hp, B.cannon.R.max, '右砲'); }
+    if (!B.model && B.phase === 2) text(`扣鎖 ${'◆'.repeat(B.latches)}${'◇'.repeat(BOSS.latches - B.latches)}${B.slam?.lit ? '　拳頭亮了，打！' : ''}`, W / 2, 172, { size: 30, weight: 900, col: B.slam?.lit ? '#fff27a' : '#ff9aa5' });
+    if (!B.model && B.phase === 3) bar(W / 2 - 220, 440, B.coreHp, B.coreMax, B.coreOpen ? '核心' : '核心門開啟中…');
+    if (B.deadline != null && B.phase < 4 && lt >= B.deadline - 10) text(`${LVL().id === 3 ? '即將緊急停機' : LVL().id === 2 ? '電力即將耗盡' : '列車即將被拖走'}　${Math.max(0, Math.ceil(B.deadline - lt))}`, W / 2, 262, { size: 40, weight: 900, col: '#ff5364' });
+  }
+  // 第二關：送電艇的三格電；第三關：冷卻電。地面帶：白箭頭指最寬的安全方向，最後 0.4 秒轉琥珀
+  if (U.skiff || U.cells != null) {
+    const n = U.skiff ? U.skiff.cells : U.cells, col = U.skiff ? '#7dff8a' : '#7df6ff';
+    const y0 = 96, x0 = 44;                                                     // 左上、保險絲下面：不擋中央的首領提示
+    text(U.skiff ? '送電艇' : '冷卻電', x0, y0 + 18, { size: 22, col: 'rgba(255,255,255,.85)', align: 'left' });
+    for (let i = 0; i < 3; i++) { ctx.fillStyle = i < n ? col : 'rgba(255,255,255,.16)'; ctx.fillRect(x0 + 80 + i * 56, y0, 44, 22); }
+    const tail = U.skiff?.ward ? ['艇盾', '#7df6ff'] : U.skiff?.jam ? ['干擾中：魚雷多一層盾', '#ff7ad9'] : U.skiff && n === 0 ? ['零電拖行中', '#ff9aa5'] : !U.skiff && n === 0 ? ['沒電：閥門要打兩次', '#ff9aa5'] : null;
+    if (tail) text(tail[0], x0 + 256, y0 + 18, { size: 22, weight: 900, col: tail[1], align: 'left' });
+    if (U.skiff && playing) { const q = worldToScreen(skiffCenter(U.skiff.x)); if (state.enemies.some((e) => e.target === 'skiff' && !e.fired) || (state.shots || []).some((x) => x.target === 'skiff' && !x.done)) text('◆ 射掉魚雷！', q.x, q.y - 70, { size: 26, weight: 900, col: '#ff7ad9' }); }
+  }
+  if (playing) for (const sh of state.shots || []) {
+    if (sh.done || sh.kind !== 'band') continue;
+    const left = sh.ab * BEAT - lt, q = worldToScreen([sh.to[0] + sh.safe * 0.9, 0.1, -0.6]), hot = left < 0.4;
+    text(sh.safe < 0 ? '◀' : '▶', q.x, q.y - 30, { size: 64, weight: 900, col: hot ? '#ffb42e' : '#ffffff' });
+    const c = worldToScreen([sh.to[0], 0.1, -1.6]); text(sh.band === 'steam' ? '蒸汽帶 · 打閥可關' : '沖壓帶', c.x, c.y - 96, { size: 22, weight: 900, col: hot ? '#ffb42e' : '#ff9aa5' });
   }
   if (bossLine && playing) { bossLine.t += 1 / 60; if (bossLine.t < 2.6) { ctx.globalAlpha = Math.min(1, (2.6 - bossLine.t) * 2); text(bossLine.text, W / 2, 226, { size: 46, weight: 900, col: '#ffe5ae' }); ctx.globalAlpha = 1; } }
   // 左下 / 右下：特殊彈量與槓數；反擊倒數跟在角色旁邊
@@ -201,18 +226,28 @@ function handleTrainEvent(ev, col) {
       case 'shot': aims[ev.side].kick = 1; sfx.play(ev.weapon === 'rail' ? 'zap' : ev.weapon === 'scatter' ? 'boom' : 'shot'); return true;
       case 'pickup': wtext(ev.w, `${WEAPONS[ev.weapon].name}！`, WEAPONS[ev.weapon].col, 40); sfx.play('reload'); return true;
       case 'swap': sfx.play('magout'); return true;
-      case 'prop': wtext(ev.w, `+${ev.pts}`, col, 32); sfx.play('head'); return true;
+      case 'prop': wtext(ev.w, ev.note ? `${ev.note} +${ev.pts}` : `+${ev.pts}`, col, 32); sfx.play('head'); return true;
       case 'prophit': sfx.play('hit'); return true;
       case 'envhit': sfx.play(ev.kind === 'relay' ? 'zap' : 'boom'); return true;
       case 'bosshit': sfx.play('hit'); return true;
       case 'clang': sfx.play('empty'); return true;
-      case 'cannon': wtext(ev.w, `砲台擊毀 +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
-      case 'latch': wtext(ev.w, `扣鎖破壞 +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
+      case 'skiffhit': wtext(ev.w, ev.teach ? '漏了一枚！下一枚會掉電' : ev.drag ? '電量歸零 · 改由列車拖行' : '送電艇 −1 格', '#ff7ad9', 34); sfx.play('hurt'); return true;
+      case 'ward': if (ev.on) fx.push({ k: 'text', x: W / 2, y: 330, t: 0, life: 1.2, text: '艇盾啟動', col: '#7df6ff', size: 34 }); else if (ev.w) { wtext(ev.w, '艇盾擋下', '#7df6ff', 34); sfx.play('head'); } return true;
+      case 'shield': wtext(ev.w, '護盾！再一發', '#ff7ad9', 28); sfx.play('empty'); return true;
+      case 'tether': sfx.play('zap'); return true;
+      case 'armor': fx.push({ k: 'text', x: W / 2, y: 300, t: 0, life: 0.9, text: '裝甲敲開！', col: '#ff9a3a', size: 34 }); sfx.play('boom'); return true;
+      case 'gust': fx.push({ k: 'text', x: W / 2, y: 330, t: 0, life: 1.6, text: '側風！送電艇漂移', col: '#ffe5ae', size: 40 }); sfx.play('wave'); return true;
+      case 'coolant': fx.push({ k: 'text', x: W / 2, y: 330, t: 0, life: 1.3, text: state.surge?.boss ? '冷卻！' : '冷卻！盾牆全開', col: '#7df6ff', size: 42 }); sfx.play('wave'); return true;
+      case 'cell': if (ev.up) fx.push({ k: 'text', x: 250, y: 150, t: 0, life: 1.2, text: '電量 +1', col: '#7dff8a', size: 30 }); return true;
+      case 'band': case 'crush': sfx.play('lock'); return true;
+      case 'unlock': case 'propin': case 'level': return true;
+      case 'cannon': wtext(ev.w, `${LVL().id === 2 ? '渦輪停轉' : LVL().id === 3 ? '綠鎖拆除' : '砲台擊毀'} +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
+      case 'latch': wtext(ev.w, `${LVL().id === 2 ? '繫扣脫落' : LVL().id === 3 ? '插銷射斷' : '扣鎖破壞'} +${ev.pts}`, '#ffe27a', 40); sfx.play('boom'); return true;
       case 'slam': sfx.play('lock'); return true;
       case 'slamland': sfx.play('boom'); return true;
       case 'volley': sfx.play('lock'); return true;
-      case 'boss': bossLine = { text: BOSS_LINES[ev.phase], t: 0 }; sfx.play('wave'); return true;
-      case 'bossdown': bossLine = { text: `吞街者擊破！每人 +${ev.pts}`, t: 0 }; sfx.play('boom'); sfx.play('wave'); return true;
+      case 'boss': bossLine = { text: (LVL().bossLines || BOSS_LINES)[ev.phase], t: 0 }; sfx.play('wave'); return true;
+      case 'bossdown': bossLine = { text: `${LVL().bossName}擊破！每人 +${ev.pts}${ev.bonus ? `（剩電 +${ev.bonus}）` : ''}`, t: 0 }; sfx.play('boom'); sfx.play('wave'); return true;
       case 'heal': fx.push({ k: 'text', x: 180, y: 130, t: 0, life: 1.4, text: '保險絲 +1', col: '#7dff8a', size: 32 }); sfx.play('reload'); return true;
       case 'refill': sfx.play('reload'); return true;
       case 'counter': sfx.play('head'); return true;
@@ -402,7 +437,7 @@ function drawButton(b) {
   rings.forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(0, 0, b.r * (1 - i / rings.length), 0, 7); ctx.fill(); });
   ctx.restore();
   const small = b.r < 60;   // 改造靶比較小，字也跟著縮
-  text(b.label, b.x, b.y + b.r + (small ? 30 : 52), { size: small ? 26 : 40, col: b.locked ? 'rgba(255,255,255,.4)' : '#fff' });
+  text(b.done ? `${b.label} ✓` : b.label, b.x, b.y + b.r + (small ? 30 : 52), { size: small ? 26 : b.r < 75 ? 32 : 40, col: b.locked ? 'rgba(255,255,255,.4)' : b.done ? '#7dff8a' : '#fff' });
   if (b.sub) text(b.sub, b.x, b.y + b.r + (small ? 52 : 86), { size: small ? 15 : 20, col: 'rgba(255,255,255,.7)' });
 }
 function drawHud() {
@@ -574,7 +609,7 @@ function frameRail(now, dt) {
     }
     if (e.target && !e.fired && !e.gone && state.phase === 'playing') { // 正在瞄準某位槍手：敵人頭上亮警告，顏色是被鎖定的人
       ctx.globalAlpha = 0.6 + 0.4 * Math.sin(now / 70);
-      text('!', p.top.x, p.top.y - 22, { size: 64, weight: 900, col: COLOR[e.target] });
+      text(e.target === 'skiff' ? '◆' : '!', p.top.x, p.top.y - 22, { size: 64, weight: 900, col: COLOR[e.target] || '#ff7ad9' });
       ctx.globalAlpha = 1;
     }
     if (tv.showZones) { ctx.strokeStyle = '#fff27a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(e.wx, e.wy, e.wrx, 0, 7); ctx.stroke(); }
@@ -585,13 +620,15 @@ function frameRail(now, dt) {
     const U = state.surge, B = U?.boss;
     const locked = state.enemies.some((e) => e.target === s && !e.fired) || (state.shots || []).some((x) => x.target === s && !x.done)
       || (U?.lamps || []).some((l) => lt < l.at && l.targets.some((t) => t.side === s))
-      || (B && (B.cannon.L.target === s || B.cannon.R.target === s || (B.slam && B.slam.target === s && !B.slam.landed) || (B.volley && B.volley.locks.some((l) => l.side === s))));
+      || (B && B.model && (B.locks.some((l) => l.side === s) || B.marks.some((m) => m.crush)))
+      || (B && !B.model && (B.cannon.L.target === s || B.cannon.R.target === s || (B.slam && B.slam.target === s && !B.slam.landed) || (B.volley && B.volley.locks.some((l) => l.side === s))));
     if (locked) { const h = worldToScreen([wx[s], CENTER_Y + 1.25, 0]); text('被鎖定 · 移開！', h.x, h.y, { size: 26, weight: 900, col: '#ff5364' }); }
   }
   drawSurge(lt, wx, now);
-  const sceneName = state.surge?.deadAt != null ? SCENE_NAME.arrival : state.surge?.boss ? '首領 · 吞街者' : SCENE_NAME[railSceneAt(lt)];
-  tv.draw(state, lt, dt, list, aims, now, { overlay: true, hints: state.surge?.deadAt != null ? [] : RAIL_HINTS, sceneName: state.surge?.retry ? `${sceneName} · 再戰（練習）` : sceneName,
-    marks: [[62, 70, 'rgba(0,0,0,.75)'], [ROUTE_SEC, BOSS_DEADLINE, 'rgba(255,83,100,.55)']] });
+  const LV = LVL(), names = LV.sceneName;
+  const sceneName = state.surge?.deadAt != null ? names.arrival : state.surge?.boss ? `首領 · ${LV.bossName}` : names[LV.sceneAt(lt)];
+  tv.draw(state, lt, dt, list, aims, now, { overlay: true, hints: state.surge?.deadAt != null ? [] : LV.hints, sceneName: state.surge?.retry ? `${sceneName} · 再戰（練習）` : sceneName,
+    marks: [...(LV.id === 1 ? [[62, 70, 'rgba(0,0,0,.75)']] : []), [LV.routeSec, LV.deadline, 'rgba(255,83,100,.55)']] });
   drawFx(dt);
   if (state.phase === 'over') {
     tv.drawResult(state, drawButton);

@@ -83,13 +83,33 @@ export const RAIL_TYPES = {
   runner: { hp: 1, pts: 150, weak: [0, 1.135, 0.55], wr: 0.28, muzzle: [0, 0.49, 0.84],    boxes: [[[0, 0.75, 0], [0.83, 0.75, 0.5]]], lead: 5, atkWait: 0, shell: false, y: 0.1 },
   tank:   { hp: 4, pts: 300, weak: [0, 1.935, 0.55], wr: 0.3,  muzzle: [-1.08, 1.47, 1.33], boxes: [[[0, 1.25, 0], [1.3, 1.25, 0.6]]], lead: 6, atkWait: 4, shell: true, y: 0.1 },
   drone:  { hp: 1, pts: 200, weak: [0, 0.03, 0.49],  wr: 0.26, muzzle: [0, -0.35, 0.84],   boxes: [[[0, 0, 0.1], [0.56, 0.34, 0.45]]], lead: 6, atkWait: 0, shell: false, y: 0 },
+  // 第二關 跨海高架：at = 固定停點 [|x|, y, z]；fly = 飛行物；shot = 發射的彈種；flight = 飛幾拍
+  kite:    { hp: 1, pts: 120, weak: [0, 0.059, 0.748], wr: 0.25, muzzle: [0, -0.23, 0.86],  boxes: [[[0, 0, 0.05], [1.0, 0.35, 0.6]]], lead: 6, atkWait: 0, at: [2.4, 2.85, -10], fly: true, model: 'skyway/enemy/kite' },
+  ray:     { hp: 2, pts: 180, weak: [0, 0.05, 0.68],   wr: 0.25, muzzle: [0, -0.422, 0.81], boxes: [[[0, 0.05, 0.05], [1.1, 0.4, 0.6]]], lead: 6, atkWait: 0, at: [1.68, 1.76, -8.8], fly: true, model: 'skyway/enemy/ray' },
+  harpoon: { hp: 2, pts: 200, weak: [0, 1.18, 0.543],  wr: 0.25, muzzle: [0, 0.71, 1.35],   boxes: [[[0, 1.0, 0.1], [0.7, 1.0, 0.8]]], lead: 6, atkWait: 0, at: [2.5, 0.16, -11.5], shot: 'torpedo', flight: 3, model: 'skyway/enemy/harpoon' },
+  // 第三關 潮汐機廠：armor = 有裝甲（盾牆只有開甲時能受傷）
+  riveter:  { hp: 2, pts: 160, weak: [0, 1.06, 0.57],  wr: 0.25, muzzle: [0, 0.55, 0.932],  boxes: [[[0, 0.85, 0.05], [0.75, 0.8, 0.55]]], lead: 6, atkWait: 0, at: [2.25, 0.12, -9.5], shot: 'rivet', model: 'foundry/enemy/riveter' },
+  sparkbug: { hp: 1, pts: 140, weak: [0, 0, 0.47],     wr: 0.25, muzzle: [0, -0.409, 0.663], boxes: [[[0, -0.1, 0.1], [0.7, 0.55, 0.5]]], lead: 6, atkWait: 0, at: [1.75, 2.62, -9], fly: true, shot: 'rivet', model: 'foundry/enemy/sparkbug' },
+  bastion:  { hp: 3, pts: 260, weak: [0, 1.447, 0.758], wr: 0.35, muzzle: [0, 0.694, 1.09],  boxes: [[[0, 1.1, 0.1], [0.95, 1.1, 0.8]]], lead: 6, atkWait: 0, at: [1.48, 0.12, -10.4], armor: true, stay: 10, shot: 'rivet', model: 'foundry/enemy/bastion' },
 };
-export const ENEMY_HEIGHT = { grunt: 2.1, runner: 1.8, tank: 2.5, drone: 0.7 };
+export const ENEMY_HEIGHT = { grunt: 2.1, runner: 1.8, tank: 2.5, drone: 0.7, kite: 0.9, ray: 1.2, harpoon: 2.0, riveter: 1.7, sparkbug: 1.2, bastion: 2.2 };
+export const isFlyer = (type) => type === 'drone' || !!RAIL_TYPES[type].fly;
+// 盾牆的開甲：提示前 0.4 秒開始播 Open，動作第 0.37–1.59 秒完全敞開，每 3 秒一次；openUntil = 被冷卻閥 / 破鉚槍 / 鍋爐撐開到幾秒
+export const BASTION = { pre: 0.4, from: 0.37, to: 1.59, every: 3, dur: 2 };
+export function bastionOpenAt(e, lt) { // 回傳 Open 動作目前的時間（秒）；0 = 關著
+  if (e.openUntil != null && lt < e.openUntil) return 1;
+  const u = lt - (e.cb * BEAT - BASTION.pre);
+  if (u < 0) return 0;
+  const c = u % BASTION.every;
+  return c < BASTION.dur ? c : 0;
+}
+export const bastionOpen = (e, lt) => { const t = bastionOpenAt(e, lt); return t >= BASTION.from && t <= BASTION.to; };
 export const ATTACK_FIRE = 2;               // Attack 開始後幾拍出膛
 export const FLIGHT = 2;                    // 子彈飛幾拍
 export const LOCK_FREEZE = 0.9;             // Attack 開始後幾拍把鎖定點定住（0.45 秒，抬槍結束時）
-export const DODGE_TOL = { plasma: 0.3, shell: 0.4, wave: 0.38 }; // 抵達時玩家中心離彈道多近算被打中（m）
-export const SHOT_RADIUS = { plasma: 0.36, shell: 0.45 }; // 攔截用的彈體半徑（m）
+export const DODGE_TOL = { plasma: 0.3, shell: 0.4, wave: 0.38, rivet: 0.3, band: 0.36, dive: 0.37 }; // 抵達時玩家中心離彈道多近算被打中（m）
+export const SHOT_RADIUS = { plasma: 0.36, shell: 0.45, torpedo: 0.38, rivet: 0.34 };
+export const GROUND = { wave: 1, band: 1, dive: 1, crush: 1 };   // 地面壓區：不能射掉，也不送完美閃避 // 攔截用的彈體半徑（m）
 export const SETTLE_GRACE = 0.1;            // 抵達後延後結算（秒）：只用來等資料，判定點仍是抵達那一刻
 export const PERFECT_WINDOW = 0.22;         // 抵達前這麼久還在危險範圍內、抵達時已經在外 = 完美閃避
 export const PERFECT_CD = 2;                // 完美閃避的個人冷卻（秒）
@@ -105,20 +125,25 @@ const rotY = (v, yaw) => { const c = Math.cos(yaw), s = Math.sin(yaw); return [v
 // 由排程的一筆資料（cue 已經是拍）算出這隻敵人的完整時間表與路線
 export function planEnemy(s) {
   const T = RAIL_TYPES[s.type], side = s.side;
-  const as = s.cue + T.atkWait, fb = as + ATTACK_FIRE, ab = fb + FLIGHT;
+  const as = s.cue + T.atkWait, fb = as + ATTACK_FIRE, ab = fb + (T.flight || FLIGHT);
   const y = s.type === 'drone' ? (s.y ?? 3.5) : T.y;
   const cross = s.type === 'drone' && !s.atk && !s.hover;
   let from, hold, exit;
   if (s.type === 'grunt') { from = [side * 6.5, y, s.z - 9]; hold = [s.x, y, s.z]; exit = [side * 7.5, y, s.z - 4]; }
   else if (s.type === 'runner') { from = [-side * 6.5, y, s.z - 13]; hold = [s.x, y, s.z]; exit = [side * 9, y, s.z + 5]; }
   else if (s.type === 'tank') { from = [s.x, y, s.z - 19]; hold = [s.x, y, s.z]; exit = [s.x, y, s.z - 14]; }
+  else if (T.at) { // 第二、三關：由同一側進場，停在固定點，撤離時往外退
+    const p = [side * T.at[0] + (s.dx || 0), T.at[1], T.at[2] + (s.dz || 0)];
+    from = [side * 9.5, p[1] + (T.fly ? 1.6 : 0), p[2] - 7]; hold = p; exit = [side * 10.5, p[1] + (T.fly ? 2.2 : 0), p[2] - 3];
+  }
   else if (!cross) { from = [-side * 10, y + 1, s.z - 4]; hold = [s.x, y, s.z]; exit = [side * 11, y + 2, s.z - 3]; }
   else { from = [side * 10, y, s.z]; hold = [0, y + 0.3, s.z]; exit = [-side * 10, y, s.z]; } // 橫飛的加分機：從標示的那一側進場，不停
   const sb = s.cue - T.lead;
   // 不攻擊的：提示拍後六拍離場。攻擊的：出膛後一拍開始撤（快腿出膛就走）
-  const lb = s.atk ? fb + (s.type === 'runner' ? 0.3 : 1) : s.cue + (cross ? 0 : 6);
+  // 第二、三關不開火的停 2 秒就走；盾牆不論開不開火都留 5 秒（至少兩次開甲機會）
+  const lb = T.stay ? s.cue + T.stay : s.atk ? fb + (s.type === 'runner' ? 0.3 : 1) : s.cue + (cross ? 0 : T.at ? 4 : 6);
   const eb = lb + (cross ? T.lead : 3);
-  return { type: s.type, side, atk: !!s.atk, group: s.group || null, bonus: !!s.bonus, sb, cb: s.cue, as: s.atk ? as : null, fb: s.atk ? fb : null, ab: s.atk ? ab : null, lb, eb, from, hold, exit, cross };
+  return { type: s.type, side, atk: !!s.atk, skiff: !!s.skiff, group: s.group || null, bonus: !!s.bonus, sb, cb: s.cue, as: s.atk ? as : null, fb: s.atk ? fb : null, ab: s.atk ? ab : null, lb, eb, from, hold, exit, cross };
 }
 // 敵人在某一拍的位置與動作：{ pos, anim: 'Move'|'Idle'|'Attack', at（動作已播放秒數）, leaving }
 export function enemyAt(e, beat) {
@@ -138,7 +163,7 @@ export function enemyAt(e, beat) {
 export const addv = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const weakWorld = (type, pos) => addv(pos, RAIL_TYPES[type].weak);
 export const muzzleWorld = (type, pos) => addv(pos, RAIL_TYPES[type].muzzle);
-export const enemyCenter = (type, pos) => [pos[0], pos[1] + (type === 'drone' ? 0 : ENEMY_HEIGHT[type] / 2), pos[2]];
+export const enemyCenter = (type, pos) => [pos[0], pos[1] + (isFlyer(type) ? 0 : ENEMY_HEIGHT[type] / 2), pos[2]];
 
 // 命中判定：射線對一隻敵人。回傳 null | { part: 'head'|'body', t }。pad = 以像素計的容錯
 export function hitEnemy(ray, type, pos, padPx = 12) {
@@ -169,6 +194,8 @@ export const WEAPONS = {
   rail:    { name: '電磁槍',   ammo: 5,  cd: 0.65,  bars: 3, col: '#b78cff', pierce: 3 },
   swarm:   { name: '追蹤飛彈', ammo: 3,  cd: 0.9,   bars: 4, col: '#7dff8a', locks: 3, fly: 0.35, lockPx: 280 },
   twin:    { name: '雙管機槍', ammo: 32, cd: 0.125, bars: 5, col: '#ff8fb3' },
+  fork:    { name: '分流槍',   ammo: 8,  cd: 0.33,  bars: 6, col: '#3df2c8', chain: 4, model: 'skyway/weapon/fork' },      // 由命中點連向 4 m 內另一個目標
+  breaker: { name: '破鉚槍',   ammo: 6,  cd: 0.48,  bars: 7, col: '#ff9a3a', open: 2, model: 'foundry/weapon/breaker' },   // 第一發打開裝甲 2 秒
 };
 export const TOKEN = { y: 2.35, z: -6.5, r: 0.58, life: 3 };
 // 標記的位置：單人中心偏側；雙人在各自半邊各一份。k / n = 第幾個 / 共幾個（二選一時左右並排）
@@ -186,7 +213,16 @@ export const PROPS = {
   sign:     { target: [0, 3.94, 0.09], scale: 0.85, x: 2.6, yaw: 0, anim: ['Drop', 0.8], delay: 0.59, halfX: 1.6, halfZ: 2.5, dmg: 3, landX: 1.9 },
   kiosk:    { target: [0, 1.4, 0.691], scale: 0.8, x: 3.3, yaw: -0.45, anim: ['Open', 0.58], delay: 0.58 },
   truck:    { target: [0, 1.302, 2.37], scale: 0.85, yaw: 0.95, anim: ['Crash', 1.1], hits: 2, z: -12 },
+  // 第二關（skyway）
+  buoy:   { target: [0, 0.739, 0.334], scale: 1, x: 2.6, y: 0.35, z: -7.7, anim: ['Release', 0.65], idle: 'Bob', hide: true, model: 'skyway/prop/buoy' },
+  jammer: { target: [0, 0.657, 0.383], scale: 1, x: 2.55, y: 0.18, z: -7.8, anim: ['Release', 0.65], idle: 'Scan', hide: true, model: 'skyway/prop/jammer' },
+  anchor: { target: [0, 0, 0.187], scale: 1, x: 2.3, y: 2.5, z: -7, anim: ['Release', 0.65], idle: 'Turn', hide: true, model: 'skyway/prop/anchor' },
+  // 第三關（foundry）
+  valve:   { target: [0, 1.078, 0.763], scale: 1, x: 2.55, y: 0.18, z: -7.8, anim: ['Release', 0.65], hide: true, model: 'foundry/prop/valve' },
+  boiler:  { target: [0, 1.061, 0.719], scale: 1, x: 2.55, y: 0.18, z: -7.8, anim: ['Release', 0.65], hide: true, delay: 0.4, radius: 3.5, dmg: 3, model: 'foundry/prop/boiler' },
+  coupler: { target: [0, 0, 0.221], scale: 1, x: 2.55, y: 2.62, z: -7.8, anim: ['Release', 0.65], hide: true, model: 'foundry/prop/coupler' },
 };
+export const TARGET_R = { buoy: 0.24, jammer: 0.24, anchor: 0.24, valve: 0.24, boiler: 0.24, coupler: 0.24 };
 export const PROP_R = 0.22;                 // 靶心圓片半徑（乘上模型縮放），另加 12 px 瞄準容錯
 export const PROP_Z = -8.8;
 // 物件在某一秒的位置：{ pos, yaw, vis }。一般物件提前 2 秒滑到側方、停約 3 秒，再順路往後掠過
@@ -196,18 +232,20 @@ export function propAt(p, t) {
     const u = (t - p.t0) / (p.t1 - p.t0);
     return { pos: [p.side * (-11 + 22 * u), 0, P.z], yaw: p.side * P.yaw, vis: u >= 0 && u <= 1 };
   }
-  const t0 = p.at - 2, t1 = p.at + 1.5;
-  let z = PROP_Z;
-  if (t < t0 + 1) z = -34 + (PROP_Z + 34) * ease(clamp01(t - t0));
-  else if (t > t1) z = PROP_Z + (t - t1) * SPEED;
-  return { pos: [p.side * P.x, 0, z], yaw: p.side * P.yaw, vis: t >= t0 && z < 9 };
+  if (p.pos) return { pos: p.pos, yaw: 0, vis: t >= p.t0 && t <= p.t1 };          // 首領戰中直接擺在定點的（繫扣、插銷、閥）
+  const t0 = p.at - 2, t1 = p.at + (P.model ? 3 : 1.5), Z = P.z ?? PROP_Z;        // 第二、三關的物件提示後保留 3 秒
+  let z = Z;
+  if (t < t0 + 1) z = -34 + (Z + 34) * ease(clamp01(t - t0));
+  else if (t > t1) z = Z + (t - t1) * SPEED;
+  return { pos: [p.side * P.x, P.y || 0, z], yaw: p.side * (P.yaw || 0), vis: t >= t0 && z < 9 };
 }
 export function propTarget(p, t) {
   const P = PROPS[p.kind], a = propAt(p, t);
   return addv(a.pos, rotY([P.target[0] * P.scale, P.target[1] * P.scale, P.target[2] * P.scale], a.yaw));
 }
 // 物件什麼時候可以打
-export function propWindow(p) { return p.kind === 'truck' ? [p.h0, p.h1] : [p.at - 1.6, p.at + 2.6]; }
+export function propWindow(p) { return p.pos ? [p.t0, p.t1] : p.kind === 'truck' ? [p.h0, p.h1] : [p.at - 1.6, p.at + (PROPS[p.kind].model ? 3 : 2.6)]; }
+export const propRadius = (kind) => TARGET_R[kind] || PROP_R * PROPS[kind].scale;
 // 招牌落地的範圍中心
 export const signLanding = (p, t) => { const a = propAt(p, t); return [p.side * PROPS.sign.landX, 0, a.pos[2]]; };
 

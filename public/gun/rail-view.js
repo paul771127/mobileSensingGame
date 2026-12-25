@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   BEAT, CAM, SPEED, SEG_LEN, PLAYER_Y, CENTER_Y, RAIL_TYPES, DODGE_TOL, ARRIVE_SEC, PROPS, BOSS, SURGE_TEACH,
-  segmentKind, sceneAt, enemyAt, weakWorld, muzzleWorld, shotAt, screenRay, hitEnemy, worldToScreen, propAt, bossPart,
+  enemyAt, weakWorld, muzzleWorld, shotAt, screenRay, hitEnemy, worldToScreen, propAt, bossPart, GROUND, WEAPONS, bastionOpenAt,
 } from '/gun/rail-shared.js';
+import { levelOf, SKIFF, skiffCenter } from '/gun/rail-levels.js';
 
 const ROOT = '/assets/gun/market3d/';
 const FILES = [
@@ -21,8 +22,11 @@ const FILES = [
   ...['arc', 'beam', 'bolt', 'detonate', 'fan', 'lane', 'perfect', 'recover', 'rocket', 'scrap', 'shock', 'spark', 'tracer', 'volley', 'wake'].map((n) => `surge/fx/${n}`),
 ];
 const STAGE = { crossing: 'surge/stage/crossing', cargo: 'surge/stage/cargo', quay: 'surge/stage/quay' };
-const segAsset = (kind) => STAGE[kind] || `scene/${kind}`;
-const SHOT_FX = { pulse: 'surge/fx/tracer', twin: 'surge/fx/bolt', rail: 'surge/fx/beam', scatter: 'surge/fx/fan' };
+const segAsset1 = (kind) => STAGE[kind] || `scene/${kind}`;
+const enemyModel = (type) => RAIL_TYPES[type].model || `enemy/${type}`;
+const SHOT_MODEL = { torpedo: 'skyway/fx/torpedo', rivet: 'foundry/fx/rivet' };
+const PROP_FX = { buoy: 'skyway/fx/discharge', jammer: 'skyway/fx/discharge', anchor: 'skyway/fx/foam', valve: 'foundry/fx/steam', boiler: 'foundry/fx/slag', coupler: 'foundry/fx/grind' };
+const SHOT_FX = { pulse: 'surge/fx/tracer', twin: 'surge/fx/bolt', rail: 'surge/fx/beam', scatter: 'surge/fx/fan', fork: 'surge/fx/tracer', breaker: 'surge/fx/bolt' };
 const FALLBACK = { 'enemy/grunt': [1.6, 2.1, 0.9, 0x3fbf9f], 'enemy/runner': [1.6, 1.7, 0.9, 0xf2c230], 'enemy/tank': [2.6, 2.5, 1.2, 0xd9534a], 'enemy/drone': [1.8, 0.6, 0.8, 0x9b6cf0], 'player/blue': [0.9, 2, 0.9, 0x3aa0ff], 'player/orange': [0.9, 2, 0.9, 0xff9f2e], 'fx/plasma': [0.4, 0.4, 0.9, 0xff5364], 'fx/shell': [0.5, 0.5, 1, 0xffb435] };
 const SIDES = ['A', 'B'];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -47,10 +51,18 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   // ---------- 載入 ----------
   const assets = {}, missing = [];
   let pending = FILES.length;
-  const loader = new GLTFLoader();
-  for (const f of FILES) {
-    loader.load(`${ROOT}${f}.glb`, (g) => { assets[f] = g; pending--; }, undefined, () => { missing.push(`${ROOT}${f}.glb`); pending--; console.warn(`[gun/rail] 缺模型，用方塊代替：${ROOT}${f}.glb`); });
+  const loader = new GLTFLoader(), asked = new Set();
+  function load(files) {
+    for (const f of files) {
+      if (asked.has(f)) continue;
+      asked.add(f); if (!FILES.includes(f)) pending++;
+      loader.load(`${ROOT}${f}.glb`, (g) => { assets[f] = g; pending--; }, undefined, () => { missing.push(`${ROOT}${f}.glb`); pending--; console.warn(`[gun/rail] 缺模型，用方塊代替：${ROOT}${f}.glb`); });
+    }
   }
+  load(FILES);
+  // 第二、三關的模型進關才載入（不一次載三關）；過關結算時先在背景載下一關
+  const preload = (n) => { const L = levelOf(n); if (L.files) load([...L.files, ...L.enemyFiles]); };
+  let LV = levelOf(1), backdrop = null;
   // 產生一份模型：{ obj, mixer, actions }
   function make(name, { ownMaterials = false } = {}) {
     const g = assets[name];
@@ -76,7 +88,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     for (const [i, s] of segActive) if (i < lo || i > hi) { scene.remove(s.obj); (segPool[s.kind] ||= []).push(s.obj); segActive.delete(i); }
     for (let i = lo; i <= hi; i++) {
       let s = segActive.get(i);
-      const kind = segmentKind(i, arriveSeg);
+      const kind = LV.segmentKind(i, arriveSeg), segAsset = LV.segAsset || segAsset1;
       if (s && s.kind !== kind) { scene.remove(s.obj); (segPool[s.kind] ||= []).push(s.obj); segActive.delete(i); s = null; } // 擊破首領後，前方的碼頭換成車站
       if (!s) {
         let obj = segPool[kind]?.pop();
@@ -85,6 +97,12 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
         }
         s = { obj, kind }; segActive.set(i, s); scene.add(obj);
       }
+      if (!s.obj.userData.mixed) {                                               // 風機、齒輪、裝飾沖壓機：循環播放（不參與判定）
+        s.obj.userData.mixed = true;
+        const clips = assets[segAsset(kind)]?.animations || [];
+        if (clips.length) { const mx = s.obj.userData.mixer = new THREE.AnimationMixer(s.obj); for (const c of clips) mx.clipAction(c).play(); }
+      }
+      if (s.obj.userData.mixer && !calm) s.obj.userData.mixer.setTime(lastState.lt || 0);
       s.obj.position.z = -i * SEG_LEN + dist;
     }
   }
@@ -94,6 +112,14 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     rain = make('scene/rain').obj; scene.add(rain);
     rain.traverse((m) => { if (m.isMesh) { m.material = m.material.clone(); m.material.transparent = true; m.material.opacity = 0.35; m.material.depthWrite = false; } });
     cranes = make('surge/stage/cranes').obj; cranes.visible = false; scene.add(cranes);
+  }
+
+  // 換關：街景段落全部換掉，遠景換成這一關的
+  function setLevel(n) {
+    if (LV.id === n) return;
+    LV = levelOf(n); preload(n);
+    for (const [i, sg] of segActive) { scene.remove(sg.obj); (segPool[sg.kind] ||= []).push(sg.obj); segActive.delete(i); }
+    if (backdrop) { scene.remove(backdrop.obj); backdrop = null; }
   }
 
   // ---------- 槍手 ----------
@@ -117,7 +143,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     if (p.wm) { p.wm.mixer.stopAllAction(); p.mount.remove(p.wm.obj); }         // 切槍：停掉舊動作，不讓不同模型的同名動畫互相綁定
     const first = p.weapon == null;
     p.weapon = name;
-    p.wm = make(`surge/weapon/${name}`, { ownMaterials: true });
+    p.wm = make(WEAPONS[name].model || `surge/weapon/${name}`, { ownMaterials: true });
     once(p.wm.actions.Fire); once(p.wm.actions.Equip);
     p.mount.add(p.wm.obj);
     p.tips = ['Tip', 'BarrelL', 'BarrelR'].map((n) => p.wm.obj.getObjectByName(n));
@@ -170,11 +196,15 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       seen.add(e.id);
       let m = enemies.get(e.id);
       if (!m) {
-        m = { ...make(`enemy/${e.type}`), type: e.type, dying: 0, w: { Idle: 0, Move: 1, Attack: 0 }, pos: [0, 0, 0] };
+        m = { ...make(enemyModel(e.type)), type: e.type, dying: 0, w: { Idle: 0, Move: 1, Attack: 0 }, pos: [0, 0, 0] };
         for (const n of NAMES) if (m.actions[n]) { m.actions[n].play(); m.actions[n].setEffectiveWeight(n === 'Move' ? 1 : 0); }
         if (m.actions.Attack) m.actions.Attack.paused = true;
         once(m.actions.Hit); once(m.actions.Defeat);
         enemies.set(e.id, m); scene.add(m.obj);
+      }
+      if (m.actions.Open) {                                                    // 盾牆：開甲跟著伺服器的時間，被冷卻 / 破鉚撐開時停在全開
+        const ot = bastionOpenAt({ ...e, openUntil: e.openUntil }, lastState.lt);
+        pose(m, 'Open', ot, ot > 0 ? 1 : 0);
       }
       const st = enemyAt(e, beat);
       m.pos = st.pos; m.obj.position.set(...st.pos);
@@ -202,12 +232,14 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       const sl = slow.get(s.id);                 // 完美閃避：只有這顆擦身而過的殘彈放慢（0.35 倍、0.32 秒），其他東西照常
       if (sl) b = s.ab + Math.min(beat - s.ab, 0.32 / BEAT) * 0.35 + Math.max(0, beat - s.ab - 0.32 / BEAT);
       const u = (b - s.fb) / (s.ab - s.fb);
-      if (u < 0 || u > (s.kind === 'wave' ? 1.05 : 1.7)) continue;
+      if (s.kind === 'band' || s.kind === 'dive') continue;                      // 地面帶另外畫（updateBands）
+      if (u < 0 || u > (s.kind === 'wave' ? 1.05 : s.target === 'skiff' ? 1 : 1.7)) continue;
+      if (s.done && s.target === 'skiff') continue;
       seen.add(s.id);
       let m = shots.get(s.id);
       if (!m) {
         if (s.kind === 'wave') { m = make('surge/fx/shock'); m.obj.rotation.x = -Math.PI / 2; m.obj.scale.setScalar(0.55); for (const a of Object.values(m.actions)) a.play(); } // 地波：貼地的衝擊圈
-        else { m = make(`fx/${s.kind}`); m.actions.Spin?.play(); m.obj.position.copy(V(s.from)); m.obj.lookAt(V(s.to)); }
+        else { m = make(SHOT_MODEL[s.kind] || `fx/${s.kind}`); (m.actions.Spin || m.actions.Fly)?.play(); if (s.kind === 'torpedo') m.obj.scale.setScalar(1.5); m.obj.position.copy(V(s.from)); m.obj.lookAt(V(s.to)); }
         shots.set(s.id, m); scene.add(m.obj);
       }
       m.obj.position.copy(V(shotAt(s, b)));
@@ -218,11 +250,12 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   }
   function updateLocks(state, wx, dt) {
     const want = new Map();
-    for (const e of state.enemies) if (e.target && !e.fired && !e.gone) want.set(`e${e.id}`, { x: e.lockX ?? wx[e.target], frozen: e.lockX != null, from: muzzleWorld(e.type, enemies.get(e.id)?.pos || e.hold), kind: RAIL_TYPES[e.type].shell ? 'shell' : 'plasma' });
-    for (const s of state.shots || []) if (!s.done && s.kind !== 'wave') want.set(`s${s.id}`, { x: s.to[0], frozen: true, from: null, kind: s.kind });
-    const U = state.surge, B = U?.boss;
+    const U = state.surge, B = U?.boss, skc = U?.skiff ? skiffCenter(U.skiff.x) : null;
+    for (const e of state.enemies) if (e.target && !e.fired && !e.gone) want.set(`e${e.id}`, { x: e.target === 'skiff' ? skc[0] : e.lockX ?? wx[e.target], pos: e.target === 'skiff' ? skc : null, frozen: e.lockX != null, from: muzzleWorld(e.type, enemies.get(e.id)?.pos || e.hold), kind: RAIL_TYPES[e.type].shot || (RAIL_TYPES[e.type].shell ? 'shell' : 'plasma') });
+    for (const s of state.shots || []) if (!s.done && !GROUND[s.kind]) want.set(`s${s.id}`, { x: s.to[0], pos: s.target === 'skiff' ? s.to : null, frozen: true, from: null, kind: s.kind });
+    for (const [i, l] of (B?.locks || []).entries()) want.set(`b${i}${l.side}`, { x: l.skiff ? skc[0] : l.x ?? wx[l.side], pos: l.skiff ? skc : null, frozen: l.x != null, from: l.from, kind: 'plasma' });
     for (const l of U?.lamps || []) for (const t of l.targets) if (lastState.lt < l.at) want.set(`l${l.i}${t.side}`, { x: t.lockX ?? wx[t.side], frozen: t.lockX != null, from: l.from, kind: 'plasma' }); // 訓練燈
-    if (B && B.phase === 1) for (const sd of ['L', 'R']) { const c = B.cannon[sd]; if (c.target) want.set(`c${sd}`, { x: c.lockX ?? wx[c.target], frozen: c.lockX != null, from: bossPart(BOSS.muzzle, sd === 'L' ? -1 : 1, B.z), kind: 'plasma' }); }
+    if (B && B.cannon && B.phase === 1) for (const sd of ['L', 'R']) { const c = B.cannon[sd]; if (c.target) want.set(`c${sd}`, { x: c.lockX ?? wx[c.target], frozen: c.lockX != null, from: bossPart(BOSS.muzzle, sd === 'L' ? -1 : 1, B.z), kind: 'plasma' }); }
     if (B && B.volley) for (const l of B.volley.locks) want.set(`v${l.side}`, { x: l.x, frozen: true, from: bossPart(BOSS.core, 1, B.z), kind: 'plasma' });
     for (const [key, w] of want) {
       let m = locks.get(key);
@@ -233,10 +266,10 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
         m.line.frustumCulled = false;
         locks.set(key, m); scene.add(m.obj, m.line);
       }
-      m.obj.position.set(w.x, CENTER_Y, 0.02);
-      m.obj.scale.setScalar((DODGE_TOL[w.kind] + 0.25) / 0.55 * (w.frozen ? 1 : 1.25));   // 還在追人的時候大一點，定住之後縮到實際範圍
+      if (w.pos) m.obj.position.set(w.pos[0], w.pos[1], w.pos[2] + 0.5); else m.obj.position.set(w.x, CENTER_Y, 0.02);
+      m.obj.scale.setScalar(((DODGE_TOL[w.kind] || 0.4) + 0.25) / 0.55 * (w.frozen ? 1 : 1.25));   // 還在追人的時候大一點，定住之後縮到實際範圍
       m.line.visible = !!w.from;
-      if (w.from) { const a = m.line.geometry.attributes.position; a.setXYZ(0, ...w.from); a.setXYZ(1, w.x, CENTER_Y, 0); a.needsUpdate = true; }
+      if (w.from) { const a = m.line.geometry.attributes.position; a.setXYZ(0, ...w.from); if (w.pos) a.setXYZ(1, ...w.pos); else a.setXYZ(1, w.x, CENTER_Y, 0); a.needsUpdate = true; }
       m.mixer.update(dt);
     }
     for (const [key, m] of locks) if (!want.has(key)) { scene.remove(m.obj, m.line); locks.delete(key); }
@@ -296,7 +329,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
         if (ev.k === 'kill') {
           const m = enemies.get(ev.eid);
           if (m) { m.dying = 0.75; if (m.actions.Defeat) { for (const n of NAMES) m.actions[n]?.setEffectiveWeight(0); m.actions.Defeat.reset().setEffectiveWeight(1).play(); } }
-          spawnFx('fx/burst', V(ev.w), { scale: ev.etype === 'tank' ? 3.2 : ev.etype === 'drone' ? 1.8 : 2.3 });
+          spawnFx('fx/burst', V(ev.w), { scale: ev.etype === 'tank' || ev.etype === 'bastion' ? 3.2 : RAIL_TYPES[ev.etype]?.fly || ev.etype === 'drone' ? 1.8 : 2.3 });
         }
         if (ev.k === 'intercept') { spawnFx('fx/burst', V(ev.w), { scale: 1.5 }); const s = shots.get(ev.shot); if (s) { scene.remove(s.obj); shots.delete(ev.shot); } }
         break;
@@ -317,13 +350,22 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
         for (const sd of ev.side ? [ev.side] : SIDES) if (players[sd]?.box.visible) spawnFx('surge/fx/recover', new THREE.Vector3(players[sd].x || 0, CENTER_Y, 0.3), { scale: 0.9 });
         break;
       case 'pickup': {
-        spawnFx(`surge/weapon/${ev.weapon}-token`, V(ev.w), { clip: 'Collect' });
+        spawnFx(`${WEAPONS[ev.weapon].model || `surge/weapon/${ev.weapon}`}-token`, V(ev.w), { clip: 'Collect' });
         spawnFx('surge/fx/spark', V(ev.w), { scale: 1.4 });
         const tk = [...tokens.entries()].find(([, m]) => m.tid === ev.tid && m.solo); if (tk) { scene.remove(tk[1].obj); tokens.delete(tk[0]); }
         break;
       }
       case 'prophit': spawnFx('surge/fx/spark', V(ev.w), { scale: 1.2 }); break;
-      case 'prop': spawnFx('surge/fx/spark', V(ev.w), { scale: 1.6 }); break;
+      case 'prop': spawnFx('surge/fx/spark', V(ev.w), { scale: 1.6 }); if (PROP_FX[ev.kind]) spawnFx(PROP_FX[ev.kind], V(ev.w), { scale: ev.kind === 'boiler' ? 3 : 1.8 }); if (ev.kind === 'boiler' && !calm) shake = 0.6; break;
+      // 第二、三關
+      case 'skiffhit': spawnFx('skyway/fx/foam', V(ev.w), { scale: 1.8 }); spawnFx('fx/impact', V(ev.w), { scale: 1.6 }); if (skiff) { once(skiff.actions.Hit)?.reset().setEffectiveWeight(1).play(); } if (!calm && !ev.teach) shake = 0.35; break;
+      case 'ward': if (!ev.on && ev.w) spawnFx('skyway/fx/discharge', V(ev.w), { scale: 2 }); break;
+      case 'shield': spawnFx('skyway/fx/discharge', V(ev.w), { scale: 1 }); break;
+      case 'tether': { const a = V(ev.from), b = V(ev.to); spawnFx('skyway/fx/tether', a, { lookAt: b, stretch: a.distanceTo(b), scale: 2 }); spawnFx('surge/fx/spark', b, { scale: 1.2 }); break; } // tether 是 +Z 朝目標
+      case 'armor': spawnFx('foundry/fx/grind', V(ev.hw), { scale: 1.4 }); break;
+      case 'gust': spawnFx('skyway/fx/gust', new THREE.Vector3(0, 1.6, -4), { scale: 5, mirror: ev.dir < 0 }); break;
+      case 'coolant': for (const m of enemies.values()) if (m.actions.Open) spawnFx('foundry/fx/steam', new THREE.Vector3(m.pos[0], m.pos[1] + 1.2, m.pos[2] + 0.8), { scale: 2 }); spawnFx('foundry/fx/steam', new THREE.Vector3(0, 1.2, -5), { scale: 3 }); break;
+      case 'cell': if (lastState.ref?.surge?.skiff && ev.up) spawnFx('skyway/fx/discharge', V(skiffCenter(lastState.ref.surge.skiff.x)), { scale: 1.5 }); break;
       case 'arc': for (const to of ev.to) { const a = V(ev.from), b = V(to); spawnFx('surge/fx/arc', a, { lookAt: b, stretch: a.distanceTo(b) }); spawnFx('surge/fx/spark', b, { scale: 1.2 }); } break; // arc 是 +Z 朝目標
       case 'envhit':
         if (ev.kind === 'cylinder') { spawnFx('surge/fx/detonate', V(ev.w), { scale: 1.7 }); if (!calm) shake = 0.7; }
@@ -333,6 +375,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       case 'bosshit': spawnFx('fx/impact', V(ev.hw), { scale: 1.3 }); break;
       case 'clang': spawnFx('surge/fx/spark', V(ev.hw), { scale: 0.6 }); break;
       case 'cannon': spawnFx('surge/fx/detonate', V(ev.w), { scale: 1.3 }); if (!calm) shake = 0.6; break;
+      case 'level': setLevel(ev.level); break;
       case 'latch': spawnFx('surge/fx/detonate', V(ev.w), { scale: 0.9 }); spawnFx('surge/fx/spark', V(ev.w), { scale: 2 }); break;
       case 'slamland': spawnFx('surge/fx/shock', new THREE.Vector3(ev.w[0], 0.06, ev.w[2]), { rotX: -Math.PI / 2, scale: 1.6 }); if (!calm) shake = 0.5; break;
       case 'volley': if (lastState.ref?.surge?.boss) spawnFx('surge/fx/volley', V(bossPart(BOSS.core, 1, lastState.ref.surge.boss.z)).add(new THREE.Vector3(0, 0, 0.7)), { scale: 1.5 }); break;
@@ -368,6 +411,8 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     for (const m of props.values()) scene.remove(m.obj); props.clear();
     for (const m of [...rockets, ...decoys, ...lanes.values()]) scene.remove(m.obj); rockets.length = 0; decoys.length = 0; lanes.clear();
     if (boss) { scene.remove(boss.obj); boss = null; }
+    if (skiff) { scene.remove(skiff.obj, skiff.ward.obj); skiff = null; }
+    for (const m of bands.values()) scene.remove(m.obj); bands.clear();
     slow.clear(); lastVolleyAt = null;
     tracers.length = 0; shake = 0;
     for (const s of SIDES) if (players[s]) { players[s].x = null; players[s].v = 0; players[s].lean = 0; }
@@ -375,7 +420,8 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
 
   // ---------- 拾取標記、環境物件、首領（全部由快照的狀態與起始時間決定姿勢：重連直接還原，不重播） ----------
   const tokens = new Map(), props = new Map(), rockets = [], decoys = [], lanes = new Map();
-  let boss = null, lastVolleyAt = null;
+  let boss = null, lastVolleyAt = null, skiff = null;
+  const bands = new Map();
   // 把一段動畫釘在指定時間（暫停著由我們設定 time）
   function pose(m, name, t, w = 1) {
     const a = m.actions[name]; if (!a) return;
@@ -388,7 +434,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       const key = `${t.id}`;
       seen.add(key);
       let m = tokens.get(key);
-      if (!m) { m = { ...make(`surge/weapon/${t.weapon}-token`), tid: t.id, solo: !!t.side }; m.actions.Float?.play(); tokens.set(key, m); scene.add(m.obj); }
+      if (!m) { m = { ...make(`${WEAPONS[t.weapon].model || `surge/weapon/${t.weapon}`}-token`), tid: t.id, solo: !!t.side }; m.actions.Float?.play(); tokens.set(key, m); scene.add(m.obj); }
       m.obj.position.set(...t.pos);
       const pop = clamp((lastState.lt - t.from) / 0.2, 0, 1), fade = clamp((t.until - lastState.lt) / 0.3, 0, 1);
       m.obj.scale.setScalar(0.95 * pop * (0.4 + 0.6 * fade));
@@ -405,17 +451,71 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
       if (!a.vis) continue;
       seen.add(p.id);
       let m = props.get(p.id);
-      if (!m) { m = make(`surge/prop/${p.kind}`); m.obj.scale.setScalar(P.scale); props.set(p.id, m); scene.add(m.obj); }
+      if (P.hide && p.state === 'hit' && lt - p.hitAt > P.anim[1]) { seen.delete(p.id); continue; } // 播完 Release 就收掉
+      if (!m) { m = make(P.model || `surge/prop/${p.kind}`); m.obj.scale.setScalar(P.scale); props.set(p.id, m); scene.add(m.obj); }
       m.obj.position.set(...a.pos); m.obj.rotation.y = a.yaw;
+      if (P.model) {                                                             // 第二、三關：待機循環 → 命中播 Release
+        const idle = p.state !== 'hit';
+        if (P.idle) pose(m, P.idle, lt % (m.actions[P.idle]?.getClip().duration || 1), idle ? 1 : 0);
+        if (p.kind === 'valve') pose(m, 'Turn', p.hits ? Math.min(0.63, lt % 0.64) : 0, idle ? 1 : 0); // 手動閥：轉到一半
+        pose(m, 'Release', idle ? 0 : lt - p.hitAt, idle ? 0 : 1);
+        const k = p.live === false ? 0.82 : 1; m.obj.scale.setScalar(P.scale * k);
+        m.mixer.update(0); continue;
+      }
       if (p.kind === 'sign' && p.side > 0) m.obj.scale.x = -P.scale;             // 右側的招牌鏡射，往路中央倒
       pose(m, P.anim[0], p.state === 'hit' ? lt - p.hitAt : 0);                  // 單次、停在尾幀：保留破壞後的姿勢
       m.mixer.update(0);
     }
     for (const [id, m] of props) if (!seen.has(id)) { scene.remove(m.obj); props.delete(id); }
   }
+  // 送電艇：位置、剩電的三盞燈、艇盾，全部讀快照
+  function updateSkiff(U, lt, dt) {
+    const K = U?.skiff;
+    if (!K) { if (skiff) { scene.remove(skiff.obj, skiff.ward.obj); skiff = null; } return; }
+    if (!skiff) {
+      skiff = make('skyway/prop/skiff'); skiff.cells = [1, 2, 3].map((i) => skiff.obj.getObjectByName(`Cell${i}`)); skiff.actions.Cruise?.play();
+      skiff.ward = make('skyway/fx/ward'); skiff.ward.actions.Pulse?.play(); skiff.x = K.x;
+      scene.add(skiff.obj, skiff.ward.obj);
+    }
+    skiff.x += (K.x - skiff.x) * Math.min(1, dt * 10);
+    const drag = K.cells === 0 ? 0.25 : 0;                                      // 零電：熄燈、改由列車拖行（沉一點）
+    skiff.obj.position.set(skiff.x, SKIFF.y - drag + (calm ? 0 : Math.sin(lt * 2.2) * 0.04), SKIFF.z);
+    skiff.obj.rotation.z = (K.x - skiff.x) * -0.25;
+    skiff.cells.forEach((c, i) => { if (c) c.visible = i < K.cells; });
+    skiff.ward.obj.visible = !!K.ward; skiff.ward.obj.position.set(skiff.x, SKIFF.y + 0.25, SKIFF.z + 1.3); skiff.ward.obj.scale.setScalar(1.25);
+    skiff.mixer.update(dt); skiff.ward.mixer.update(dt);
+  }
+  // 地面警示帶：沖壓 / 蒸汽帶（第三關）、俯衝與鉗口標記（首領）
+  function updateBands(state, B, lt, dt) {
+    const want = new Map();
+    for (const s of state.shots || []) if (!s.done && (s.kind === 'band' || s.kind === 'dive') && lt < s.ab * BEAT) want.set(`s${s.id}`, { x: s.to[0], half: s.kind === 'band' ? 0.36 : 0.37, fx: s.band ? 'foundry/fx/piston' : 'surge/fx/lane', hot: s.ab * BEAT - lt < 0.4 });
+    for (const [i, m] of (B?.marks || []).entries()) if (!m.crush || lt < m.until) want.set(`m${i}${m.at}`, { x: m.x, half: m.half, fx: 'surge/fx/lane', hot: m.until - lt < 0.4 });
+    for (const [key, w] of want) {
+      let m = bands.get(key);
+      if (!m) { m = make(assets[w.fx] ? w.fx : 'surge/fx/lane'); m.actions.Warn?.play(); bands.set(key, m); scene.add(m.obj); }
+      m.obj.position.set(w.x, 0.05, -4.2); m.obj.scale.set(w.half * 2 / (w.fx.includes('piston') ? 0.9 : 1), 1, 9.6);
+      m.mixer.update(dt * (w.hot ? 2.5 : 1));
+    }
+    for (const [key, m] of bands) if (!want.has(key)) { scene.remove(m.obj); bands.delete(key); }
+  }
+  // 第二、三關的首領：模型、位置、每段動畫的起點與要藏的零件都在快照裡，這裡只照著擺
+  function updateBossGeneric(B, lt) {
+    if (boss && boss.model !== B.model) { scene.remove(boss.obj); boss = null; }
+    if (!boss) { boss = make(B.model); boss.model = B.model; scene.add(boss.obj); }
+    boss.obj.position.set(...B.pos);
+    const on = new Map(B.anims.map((a) => [a.n, a]));
+    for (const n of Object.keys(boss.actions)) {
+      const a = on.get(n);
+      if (!a) { pose(boss, n, 0, 0); continue; }
+      pose(boss, n, a.loop ? lt % boss.actions[n].getClip().duration : lt - a.at, 1);
+    }
+    boss.obj.traverse((o) => { if (o.name && (o.name.startsWith('Turbine') || o.name.startsWith('Lock'))) o.visible = !B.hide.includes(o.name); });
+    boss.mixer.update(0);
+  }
   function updateBoss(U, lt, dt) {
     const B = U?.boss;
     if (!B) { if (boss) { scene.remove(boss.obj); boss = null; } return; }
+    if (B.model) return updateBossGeneric(B, lt);
     if (!boss) { boss = make('surge/boss/devourer'); boss.bat = { L: boss.obj.getObjectByName('BatteryL'), R: boss.obj.getObjectByName('BatteryR') }; scene.add(boss.obj); }
     boss.obj.position.set(0, 0, B.z);
     const dead = B.phase >= 4;
@@ -462,6 +562,8 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   let built = false, curSky = 'market';
   const sky = SKY.market.clone();
   function frame(state, lt, dt, { wx, aims }) {
+    if (state.level && state.level !== LV.id) setLevel(state.level);
+    if (state.phase === 'over' && state.result === 'clear' && state.level < 3) preload(state.level + 1);
     if (pending > 0) return false;
     if (!built) { buildStatics(); built = true; }
     lastState.ref = state; lastState.lt = lt;
@@ -471,19 +573,22 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     if (deadAt != null) { const u = clamp(lt - deadAt, 0, ARRIVE_SEC); run = deadAt + u - u * u / (2 * ARRIVE_SEC); arriveSeg = Math.floor(deadAt * SPEED / SEG_LEN) + 1; }
     const beat = lt / BEAT, dist = (calm && deadAt == null ? Math.round(run * 2) / 2 : run) * SPEED;   // 減少動態：街景半秒才跳一格
     updateSegments(dist, arriveSeg);
-    curSky = deadAt != null && lt - deadAt > 1.5 ? 'arrival' : sceneAt(lt);
-    sky.lerp(SKY[curSky], Math.min(1, dt * 4));
-    scene.background.copy(sky); scene.fog.color.copy(sky);
+    const one = LV.id === 1;
+    curSky = deadAt != null && lt - deadAt > 1.5 ? 'arrival' : one ? LV.sceneAt(lt) : 'level';
+    if (one) { sky.lerp(SKY[curSky], Math.min(1, dt * 4)); scene.background.copy(sky); scene.fog.color.copy(sky); scene.fog.near = 45; scene.fog.far = 118; }
+    else { sky.setHex(LV.sky); scene.background.copy(sky); scene.fog.color.setHex(LV.fog[0]); scene.fog.near = LV.fog[1]; scene.fog.far = LV.fog[2]; }
+    if (!one && !backdrop && LV.backdrop) { backdrop = make(LV.backdrop[0]); backdrop.obj.position.set(...LV.backdrop[1]); for (const a of Object.values(backdrop.actions)) a.play(); scene.add(backdrop.obj); }
+    if (backdrop) { backdrop.mixer.update(calm ? 0 : dt); const bf = LV.backdropFrom; backdrop.obj.visible = bf == null || (lt >= bf && deadAt == null); if (bf != null) backdrop.obj.position.z = LV.backdrop[1][2] - Math.max(0, bf + 4 - lt) * SPEED; }
     // 隧道：熄掉環境主光，只留輪廓；66 秒場內短暫亮起
     const dim = curSky === 'tunnel' ? (lt >= 66 && lt < 66.7 ? 1.1 : 0.22) : curSky === 'arrival' ? 1.25 : 1;
     hemi.intensity += (1.5 * dim - hemi.intensity) * Math.min(1, dt * 4); sun.intensity += (1.7 * dim - sun.intensity) * Math.min(1, dt * 4);
-    skyline.visible = curSky !== 'tunnel';
-    rain.visible = curSky === 'market' || curSky === 'crossing' || curSky === 'bridge';
+    skyline.visible = one && curSky !== 'tunnel';
+    rain.visible = one && (curSky === 'market' || curSky === 'crossing' || curSky === 'bridge');
     rain.position.set(0, calm ? 0 : -((lt * 9) % 1.5), 1.5 + (calm ? 0 : (lt * 4) % 1));
     // 吊車：跟著街景靠近到 z=−17 就留在首領兩側；擊破後再被街景帶走
     const cz = Math.min(-17, -17 - (BOSS.enterAt - 2 - lt) * SPEED) + (deadAt != null ? (run - deadAt) * SPEED : 0);
-    cranes.visible = cz > -120 && cz < 20; cranes.position.set(0, 0, cz);
-    updateProps(U, lt); updateTokens(U, dt); updateBoss(U, lt, dt); updateFlyers(dt);
+    cranes.visible = one && cz > -120 && cz < 20; cranes.position.set(0, 0, cz);
+    updateProps(U, lt); updateTokens(U, dt); updateBoss(U, lt, dt); updateFlyers(dt); updateSkiff(U, lt, dt); updateBands(state, U?.boss, lt, dt);
 
     updateEnemies(state, beat, dt);
     updateShots(state, beat, dt);
