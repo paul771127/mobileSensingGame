@@ -53,6 +53,7 @@ function onMessage(msg) {
     const tNow = performance.now();
     for (const s of SIDES) { const n = net[s], sp = state.players[s].pos; if (sp != null && tNow - n.at > 150) { n.p = sp; n.v = 0; } }
   } else if (msg.type === 'aim') {
+    perfAim(msg.side);
     setAim(msg.side, msg.x, msg.y);
   } else if (msg.type === 'pos') {
     const n = net[msg.side], tNow = performance.now(), d = tNow - n.at;
@@ -478,7 +479,22 @@ function drawHud() {
 
 // ---------- 主迴圈 ----------
 let last = performance.now();
+// ---------- 效能診斷（按 O 或網址加 ?perf=1）：分辨卡頓是畫面掉格，還是手機 / 網路送來的準星資料斷斷續續 ----------
+const perf = { on: !!qs('perf'), el: null, n: 0, worst: 0, last: 0, t0: 0, aim: { A: { n: 0, gap: 0, last: 0 }, B: { n: 0, gap: 0, last: 0 } } };
+function perfAim(side) { const a = perf.aim[side]; if (!a) return; const t = performance.now(); if (a.last) a.gap = Math.max(a.gap, t - a.last); a.last = t; a.n++; }
+function perfFrame(now) {
+  if (!perf.on) { if (perf.el) perf.el.style.display = 'none'; return; }
+  if (!perf.el) { perf.el = document.createElement('pre'); perf.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;margin:0;padding:8px 12px;background:rgba(0,0,0,.78);color:#9dffb0;font:14px/1.5 monospace;border-radius:8px;pointer-events:none'; document.body.appendChild(perf.el); }
+  perf.el.style.display = '';
+  if (perf.last) perf.worst = Math.max(perf.worst, now - perf.last);
+  perf.last = now; perf.n++;
+  if (now - perf.t0 < 1000) return;
+  const sec = (now - perf.t0) / 1000, row = (sd) => { const a = perf.aim[sd]; const r = `${sd} 準星 ${(a.n / sec).toFixed(0)} 筆/秒　最長間隔 ${a.gap.toFixed(0)} ms`; a.n = 0; a.gap = 0; return r; };
+  perf.el.textContent = `畫面 ${(perf.n / sec).toFixed(0)} fps　最慢一格 ${perf.worst.toFixed(0)} ms\n${row('A')}\n${row('B')}\n（正常：60 fps、準星約 30 筆/秒、間隔 < 60 ms）`;
+  perf.n = 0; perf.worst = 0; perf.t0 = now;
+}
 function frame(now) {
+  perfFrame(now);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (isRail() && rv) { frameRail(now, dt); requestAnimationFrame(frame); return; }
@@ -750,6 +766,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'a' || k === 'arrowleft') keyHeld.l = true;
   else if (k === 'd' || k === 'arrowright') keyHeld.r = true;
   else if (k === 'g') showDev = !showDev;
+  else if (k === 'o') perf.on = !perf.on;
   else if (k === 'v') { tv.calm = !tv.calm; if (rv) rv.calm = tv.calm; try { localStorage.setItem('gunCalm', tv.calm ? '1' : '0'); } catch { /* ignore */ } }
   else if (k === 'h') tv.showZones = !tv.showZones;
   else if (k === 't') ws.send({ type: 'start', mode: 'range' });
