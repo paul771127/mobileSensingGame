@@ -197,6 +197,23 @@ function connect() {
 }
 connect()
 setInterval(() => send(), 50)
+// 畫面大小固定（使用者指定）：連點兩下、雙指縮放都不能把手把放大，否則按鈕位置會跑掉。
+// CSS 的 touch-action 與 viewport 設定之外，這裡再擋一層給不理會那些設定的瀏覽器（iPhone Safari）。
+{
+  let lastTap = 0
+  // 很快的第二下：取消瀏覽器的放大，按鈕的點擊照樣補送（選卡、暫停等用 click 的按鈕不會漏掉）
+  document.addEventListener('touchend', (e) => {
+    const now = e.timeStamp, quick = now - lastTap < 400
+    lastTap = now
+    if (!quick || !e.cancelable) return
+    e.preventDefault()
+    const b = e.target.closest?.('button')
+    if (b && !b.disabled) b.click()
+  }, { passive: false })
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault() }, { passive: false })
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false })
+  addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault() }, { passive: false })
+}
 for (const id of ['pause', 'pausePick', 'resume']) {
   el(id).onclick = () => {
     if (view?.canPause) write({ type: 'pad_pause', token: view.token })
