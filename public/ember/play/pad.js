@@ -1,5 +1,6 @@
 import {crest,paintRing} from './ultimate-ui.js'
-import { HOLD_NAME, cleanHold, nextHold, gravity, toHold, settleHold, stageBox, toStage, shaker, vertical } from './pad-hold.js'
+import { HOLD_NAME, cleanHold, nextHold, gravity, toHold, settleHold, stageBox, toStage, shaker, vertical, gesturer, sameGesture } from './pad-hold.js'
+import { MOVES } from './legacy/skills.js'
 const el = (id) => document.getElementById(id)
 const key = location.hash.slice(1)
 let ws,
@@ -68,17 +69,23 @@ let grav = null,
   shaking = false,
   chantKey = false
 const chanting = () => (shaking = shaking && shake(0, performance.now())) || (chantKey && !view?.rescue)
-function send(a = false, d = false) {
+function send(a = false, d = false, s = false) {
   const c = chanting()
   el('chant').classList.toggle('on', c)
-  if (!document.hidden && !el('battle').hidden) write({ type: 'pad_input', x: c ? 0 : x, z: c ? 0 : z, a, d, hold, c })
+  if (!document.hidden && !el('battle').hidden) write({ type: 'pad_input', x: c ? 0 : x, z: c ? 0 : z, a, d, s, hold, c })
 }
+// 傳承技能：做出這一招的手勢（或按「傳承」鈕）就出招。詠唱搖晃中不算
+const flick = gesturer()
 window.addEventListener('devicemotion', (e) => {
   const g = e.accelerationIncludingGravity
   if (document.hidden || !g || !Number.isFinite(g.x)) return
   const v = vertical(grav, [g.x, g.y, g.z])
   grav = v.grav
   shaking = shake(v.a, performance.now())
+  const sk = view?.skill
+  if (!sk?.active || shaking || view.rescue) return
+  const move = flick([g.x - grav[0], g.y - grav[1], g.z - grav[2]], grav, e.rotationRate?.alpha || 0, grip, performance.now())
+  if (sameGesture(move, sk.move)) send(false, false, true)
 })
 function neutral() {
   hold = false
@@ -98,6 +105,7 @@ function showGauge(m) {
   el('ultBar').firstElementChild.style.width = progress * 100 + '%'
   el('ultBar').firstElementChild.style.background = m.rescue || m.down ? '#69ffb0' : ''
   paintRing(el('ult').querySelector('svg'),m)
+  showSkill(m.skillCd)
   if (m.rescue || m.down) {
     const remaining = Math.ceil((1-progress)*10)
     label.textContent = progress ? (m.down ? '隊友救援中' : '持續上下搖晃')+' · 剩 '+remaining+' 秒'
@@ -106,9 +114,17 @@ function showGauge(m) {
   }
   label.textContent = m.ult + (m.chant ? ' 詠唱 '+Math.round(m.chant*100)+'%' : m.ultReady ? ' 就緒 · 上下搖晃手機詠唱' : (m.ultBroken?' 中斷 ':' 冷卻 ')+m.ultCd+' 秒')
 }
+function showSkill(cd) {
+  const sk = view?.skill, b = el('skill')
+  b.hidden = !sk
+  if (!sk) return
+  b.disabled = !sk.active || cd > 0
+  b.textContent = sk.name + (sk.active ? (cd > 0 ? ' ' + cd + ' 秒' : ' · ' + MOVES[sk.move]) : ' · 被動')
+}
 function show(m) {
   neutral()
   view = m
+  showSkill(m.skillCd)
   const picking = m.phase === 'levelup'
   el('paused').hidden = !m.paused
   el('pause').hidden = !m.canPause
@@ -196,6 +212,7 @@ el('attack').onlostpointercapture = () => {
   send()
 }
 el('dodge').onpointerdown = () => send(false, true)
+el('skill').onpointerdown = () => send(false, false, true)
 el('chant').onpointerdown = (e) => {
   chantKey = true
   send()

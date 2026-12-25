@@ -5,6 +5,7 @@ import * as road from './journey.js'
 
 import {PROP,populate,collect,updateField,hitProp,fieldSnapshot} from './wild.js'
 import { learned, refined, nextPath, newBuild, attachChoices, applyChoice, techText } from './paths.js'
+import * as legacy from './legacy/rules.js'
 import { cleanPerks, CLEAR_POINTS, FLAWLESS_BONUS, STAGE_POINTS, BOSS_POINTS, DEFEAT_POINTS, MAX_DIFF, diffScale } from './meta.js'
 
 const { PI, sin, cos, atan2, hypot, min, max, abs, floor, round } = Math
@@ -667,6 +668,7 @@ export class EmberSim {
     // 逐關獎勵：fought 這一場有沒有打傷敵人；tally 這趟旅途累計結算了幾次、幾點；gain 這一場剛結算的點數；afterPick 選完強化後要做什麼
     this.fought = false; this.tally = { seq: 0, total: 0 }; this.gain = 0; this.afterPick = 'advance'
     this.difficulty = 0; this.nextDifficulty = 0
+    legacy.bind({ JOB, resolve, MAIN, PLAYER_R }); legacy.clear(this)
   }
   get realm() { return REALMS[this.realmIndex] }
   get tier() { return this.realmIndex } // 境數越後，敵人越強
@@ -687,7 +689,7 @@ export class EmberSim {
       state: 'idle', atkT: -1, dodgeT: -1, hurtT: 0, inv: 0, dodgeCd: 0, gait: 0, step: 0,
       haste: 0, homing: false, combo: 0, dragonUsed: false, revive: 0,
       bells:[0,0,0], chime: 0, calm: 0, tideCd: 0, berryUsed: false, bloomUsed: false, guarded: false,
-      input: { mx: 0, mz: 0, a: 0, d: 0, ah: false }, seenA: 0, seenD: 0, bufA: 0, bufD: 0,
+      input: { mx: 0, mz: 0, a: 0, d: 0, s: 0, ah: false }, seenA: 0, seenD: 0, seenS: 0, bufS: 0, lg: null, bufA: 0, bufD: 0,
       bag:road.bag(), burstStep:0, relicHits:0, dealt: 0, kills: 0,
       xp: 0, level: 1, pend: 0, up: newUps(), build: newBuild(), pick: null, navSeen: 0,
       perks: cleanPerks(perks), nextPerks: null, wardUsed: false,
@@ -716,6 +718,7 @@ export class EmberSim {
         }
         if (keep.tally) p.tally = { seq: keep.tally.seq | 0, total: keep.tally.total | 0 }
       } else { this.roll(p); p.build=newBuild(this.styleRand); p.maxHp = p.hp = PLAYER_HP + 10 * p.perks.vigor }
+      legacy.equip(this, p) // 傳承技能：依抽到的種族與職業裝上
       this.place(p)
       if(keep && keep.roomStep===this.roomStep)p.dodgeCd=keep.dodgeCd||0
     }
@@ -769,6 +772,7 @@ export class EmberSim {
     if (Number.isFinite(inp.mz)) i.mz = clamp(inp.mz, -1, 1)
     if (Number.isFinite(inp.a)) i.a = inp.a
     if (Number.isFinite(inp.d)) i.d = inp.d
+    if (Number.isFinite(inp.s)) i.s = inp.s // 傳承技能：累計按下次數
     i.c = !!inp.c // 詠唱大招（按住或搖晃中）
     i.ah = !!inp.ah
     i.tilt=!!inp.tilt
@@ -783,6 +787,7 @@ export class EmberSim {
     const [x, z] = START_SPOTS[p.slot % START_SPOTS.length]
     Object.assign(p, { x, z, yaw: PI, vx: 0, vz: 0, kx: 0, kz: 0, state: p.hp > 0 ? 'idle' : 'down', atkT: -1, dodgeT: -1, hurtT: 0, inv: 1, dodgeCd: 0, gait: 0, revive: 0, rescueId: null, rescueTicks: 0, rescueHeld: false, bufA: 0, bufD: 0 })
     p.seenA = p.input.a; p.seenD = p.input.d
+    legacy.rest(this, p)
   }
 
   // ----- 旅途流程 -----
@@ -799,6 +804,7 @@ export class EmberSim {
     this.difficulty = min(this.nextDifficulty, max(0, ...[...this.players.values()].map((p) => p.perks.diff)))
     for (const p of this.players.values()) {
       this.roll(p)
+      legacy.equip(this, p)
       const hp = PLAYER_HP + 10 * p.perks.vigor // 護身符
       Object.assign(p, { bag:road.bag(), burstStep:0, relicHits:0, dealt: 0, kills: 0, xp: 0, level: 1, pend: 0, up: newUps(), build: newBuild(this.styleRand), pick: null, maxHp: hp, hp, ultReady: 0, ultBroken:false, rally: 0, chant: 0, power:0, lastPath:null, wardUsed: false, tally: { seq: 0, total: 0 } })
     }
@@ -832,6 +838,7 @@ export class EmberSim {
     this.roomStep=(this.roomStep||0)+1
     this.slowUntil=0
     this.mission={fire:12,x:0,z:0,next:10,won:false}
+    legacy.clear(this)
     this.fought = false; this.gain = 0
     for (const p of this.players.values()) {
       if (p.hp <= 0) p.hp = round(p.maxHp * 0.5)
@@ -926,8 +933,9 @@ export class EmberSim {
       if (this.pt >= 2.8) this.afterClear()
       return
     }
+    legacy.flush(this) // 傳承技能的延遲效果
     const enemyDt=this.time<this.slowUntil?dt*.5:dt
-    for (const e of this.enemies) if (e.hp > 0) this.updateEnemy(e, enemyDt) // 這一格已被打倒的不再行動（否則首領會在倒下後才召喚援軍）
+    for (const e of this.enemies) if (e.hp > 0) this.updateEnemy(e, enemyDt * legacy.pace(this, e)) // 這一格已被打倒的不再行動（否則首領會在倒下後才召喚援軍）
     this.separate()
     updateField(this,dt,resolve,segmentBlocked)
     this.updateZones(dt)
@@ -1135,7 +1143,7 @@ export class EmberSim {
     if (!inp.c) p.rescueHeld = false
     if (p.state === 'rescue' && (!inp.c || mx || mz || (p.bufD > 0 && p.dodgeCd <= 0))) this.stopRescue(p)
     // 閃身：可取消攻擊；有方向鍵往該方向，否則向後快退
-    if (p.bufD > 0 && p.dodgeCd <= 0 && (p.state === 'idle' || p.state === 'attack' || p.state === 'chant')) {
+    if (p.bufD > 0 && p.dodgeCd <= 0 && (p.state === 'idle' || p.state === 'attack' || p.state === 'chant' || p.state === 'legacy')) {
       p.bufD = 0; p.state = 'dodge'; p.dodgeT = DODGE.start; p.dodgeCd = DODGE.cd * road.cooldown(p); // 閃身冷卻只會變長不會縮短（使用者指定）
       p.chant = 0
       p.atkT = -1; p.perfect = false
@@ -1155,6 +1163,7 @@ export class EmberSim {
       this.movePlayer(p, p.ddx * (u1 - u0) * DODGE.dist*road.reach(p), p.ddz * (u1 - u0) * DODGE.dist*road.reach(p))
       if (p.dodgeT >= DODGE.free) {
         p.state = 'idle'
+        legacy.onDodge(this, p, p.dashOrigin)
         if(road.has(p,"ghost"))this.pulse(p,2,24)
         if (p.job === 0 && learned(p.build).includes(2)) {
           const deep = refined(p.build,2)
@@ -1186,10 +1195,11 @@ export class EmberSim {
       if (!inp.c || !canUlt) { p.state = 'idle'; p.chant = 0; this.emit({ k: 'chant', id: p.id, what: 'stop' }) }
       else if ((p.chant += dt) >= ULTS[p.race].chant) { p.state = 'idle'; p.chant = 0; this.ultimate(p) }
     }
+    legacy.update(this, p, dt) // 傳承技能：主動招的輸入、被動招的條件
     // 出手
     // 輪刃使：輪刃還沒回到手上不能再擲
     const away = p.job === 11 && this.shots.some((s) => s.kind === 'glaive' && s.owner === p.id)
-    if (p.bufA > 0 && !away && (p.state === 'idle' || (p.state === 'attack' && p.atkT / J.scale >= CHAIN_AT))) {
+    if (p.bufA > 0 && !away && !(p.noAtk > this.time) && (p.state === 'idle' || (p.state === 'attack' && p.atkT / J.scale >= CHAIN_AT))) {
       if (p.state === 'attack') this.endSwing(p)
       p.currentPath=nextPath(p)
       p.bufA = 0; p.state = 'attack'; p.atkT = 0; p.hitSet = new Set(); p.landed = false; p.resolved = false; p.guarded = false
@@ -1214,7 +1224,7 @@ export class EmberSim {
     // 走動
     if (p.state === 'idle') {
       p.slow = inPool(p.x, p.z) // 潮池拖慢腳步（閃身不受影響）
-      const speed = J.speed * road.speed(p) * (p.haste > 0 ? 1.35 : 1) * (1 + 0.07 * p.up.spd) * (p.slow ? POOL_SLOW : 1)
+      const speed = J.speed * legacy.stride(this, p) * road.speed(p) * (p.haste > 0 ? 1.35 : 1) * (1 + 0.07 * p.up.spd) * (p.slow ? POOL_SLOW : 1)
       const k = 1 - Math.exp(-18 * dt)
       p.vx += (mx * speed - p.vx) * k; p.vz += (mz * speed - p.vz) * k
       if (mx || mz) p.yaw += clamp(wrap(atan2(mx, mz) - p.yaw), -14 * dt, 14 * dt)
@@ -1578,6 +1588,7 @@ export class EmberSim {
     this.comboResult(p, p.landed)
   }
   comboResult(p, landed) {
+    legacy.onCombo(this, p, landed)
     if (!landed) { p.combo = 0; return }
     p.combo++
     if (p.build.gifts.includes('haste') && p.combo % 2 === 0) p.haste = 2
@@ -1602,6 +1613,7 @@ export class EmberSim {
       if(e.markUntil>this.time)dmg*=1.25
       if(p.valor>this.time){dmg*=1.45;p.valor=0}
       if(p.rally>this.time)dmg*=1.3 // 人族大招：全隊增傷
+      dmg *= legacy.outgoing(this, p, e)
       if (p.build.gifts.includes('hunt') && e.hp < .3 * e.maxHp) dmg *= 1.4
       if (p.build.gifts.includes('rush') && e.hp === e.maxHp) dmg *= 1.5
       if (p.build.gifts.includes('gamble')) dmg *= 1.3
@@ -1636,7 +1648,7 @@ export class EmberSim {
     if (e.hp <= 0) {
       // 煉金師調藥：親手擊倒的敵人有機率掉補血品
       if (p && p.job === 10 && droppable(e) && this.fieldRand() < JOB[10].potion) this.drops.push({ id: this.nextId++, type: 'heart', x: e.x, z: e.z })
-      if (p) { p.kills++; if(road.has(p,'ember')&&p.state!=='down')barrier(p,9); if (p.up.leech && p.state !== 'down') barrier(p,3 * p.up.leech) }
+      if (p) { legacy.onKill(this, p, e); p.kills++; if(road.has(p,'ember')&&p.state!=='down')barrier(p,9); if (p.up.leech && p.state !== 'down') barrier(p,3 * p.up.leech) }
       // 經驗各自計算：依每位旅人對牠造成的傷害比例分配
       const total = Object.values(e.dmgBy).reduce((a, b) => a + b, 0)
       if (total > 0) for (const [pid, d] of Object.entries(e.dmgBy)) {
@@ -1648,6 +1660,7 @@ export class EmberSim {
       // 首領倒下：牠的晶核與分身一起消失
       if (e.def.boss) for (const m of this.enemies) if (m.hp > 0 && (m.type==='core' || m.def.shade)) { m.hp = 0; this.emit({ k: 'die', id: m.id, type: m.type, x: r3(m.x), z: r3(m.z) }) }
     }
+    legacy.onHit(this, p, e, quiet) // 放在最後：傳承技能追加的傷害不會和這一下的擊倒結算交疊
     return true
   }
   // 潮鰓族：一陣子沒受傷後的下一次命中，為自己與 3 公尺內體力比例最低的另一位旅人獲得護盾。
@@ -1678,6 +1691,7 @@ export class EmberSim {
       if (!p.perfect) {
         p.perfect = true
         if (p.build.mastery === 'riposte') this.pulse(p,3,42)
+        legacy.onPerfect(this, p, fromX, fromZ)
         if (p.build.gifts.includes('mend')) barrier(p,round(.1*p.maxHp))
         if (p.race === 1) p.homing = true // 森精靈：下一擊追蹤目標
         if (p.race === 4) p.ultReady = (p.ultReady || 0) - (1 + 0.25 * p.up.race) // 雪兔族：大招冷卻縮短，每次閃身只算一次
@@ -1692,6 +1706,9 @@ export class EmberSim {
       p.state = 'idle'; p.chant = 0; p.ultBroken = true; p.ultReady = max(p.ultReady || 0, this.time + CHANT_BREAK)
       this.emit({ k: 'chant', id: p.id, what: 'break', x: r3(p.x), z: r3(p.z) })
     }
+    const kept = legacy.incoming(this, p, fromX, fromZ, ground) // 傳承技能的減傷、架勢與代價
+    if (!kept) { p.inv = max(p.inv, 0.4); return 'none' }
+    dmg *= kept
     if(enemy)dmg*=this.partyFactor
     dmg*=road.incoming(p,this.route)
     dmg *= (1 + 0.25 * this.tier) * diffScale(this.difficulty).dmg // 後面的境、較高的難度，敵人打得更痛
@@ -1708,6 +1725,7 @@ export class EmberSim {
         if (path===1 && deep) barrier(p,8)
         aegisNow = !p.guarded // 擋下攻擊：這一下結算完再上盾（每次出手一次）
         p.guarded = true
+        legacy.onGuard(this, p)
         this.emit({ k: 'buff', id: p.id, what: 'guard', x: r3(p.x), z: r3(p.z) })
       }
     }
@@ -1737,6 +1755,7 @@ export class EmberSim {
       this.emit({ k: 'down', id: p.id, x: r3(p.x), z: r3(p.z) })
     } else if (dmg > 0 && !guard) { p.state = 'hurt'; p.hurtT = heavy ? 0.4 : 0.25; p.atkT = -1; p.dodgeT = -1 }
     if (aegisNow && p.state !== 'down') this.aegis(p, JOB[9].aegisGuard) // 盾衛擋下攻擊：自己與身旁旅人上盾
+    legacy.onHurt(this, p, dmg, fromX, fromZ)
     return 'hit'
   }
 
@@ -2536,7 +2555,7 @@ export class EmberSim {
         hp: p.hp, maxHp: p.maxHp, shield: round(p.shield), state: p.state,
         swing: p.atkT < 0 ? -1 : r3(p.atkT / JOB[p.job].scale), dodge: r3(p.dodgeT), gait: r3(p.gait), step: r3(p.step),
         cd: r3(min(1,p.dodgeCd / DODGE.cd)), haste: p.haste > 0, homing: p.homing, combo: p.combo, inv: p.inv > 0, revive: r3(p.revive),
-        ultCd:r3(max(0,(p.ultReady||0)-this.time)),ultBroken:!!p.ultBroken && p.ultReady>this.time,ultMax:p.ultBroken && p.ultReady>this.time?CHANT_BREAK:p.race>=0?r3(this.ultCd(p)):0,rescue:p.state==='rescue'||!!this.rescueTarget(p),chant:p.state==='rescue'?r3(p.rescueTicks/RESCUE_TICKS):p.state==='chant'?r3(p.chant/ULTS[p.race].chant):0,rally:p.rally>this.time,pickId:this.pickId(p),dashCd:r3(max(0,(p.dashReady||0)-this.time)),valor:p.valor>this.time,bag:p.bag,vote:p.vote,dealt: p.dealt, kills: p.kills,
+        lg:legacy.snap(this,p),ultCd:r3(max(0,(p.ultReady||0)-this.time)),ultBroken:!!p.ultBroken && p.ultReady>this.time,ultMax:p.ultBroken && p.ultReady>this.time?CHANT_BREAK:p.race>=0?r3(this.ultCd(p)):0,rescue:p.state==='rescue'||!!this.rescueTarget(p),chant:p.state==='rescue'?r3(p.rescueTicks/RESCUE_TICKS):p.state==='chant'?r3(p.chant/ULTS[p.race].chant):0,rally:p.rally>this.time,pickId:this.pickId(p),dashCd:r3(max(0,(p.dashReady||0)-this.time)),valor:p.valor>this.time,bag:p.bag,vote:p.vote,dealt: p.dealt, kills: p.kills,
         perks: p.perks, slow: !!p.slow, ward: !!p.perks.ward && !p.wardUsed,
         // 新種族與新職業的狀態：舉盾中、鐘聲計數、潮息／藏果／春芽是否可用
         guard: p.job === 9 && p.state === 'attack' && p.atkT / JOB[9].scale >= JOB[9].guardFrom && p.atkT / JOB[9].scale <= JOB[9].guardTo, guarded: !!p.guarded && p.state === 'attack',

@@ -54,5 +54,28 @@ export function vertical(prev, g, keep = 0.96) {
     n = Math.hypot(...grav) || 1
   return { grav, a: g.reduce((s, v, i) => s + (v - grav[i]) * grav[i], 0) / n }
 }
+// 傳承技能的出招手勢。六種主動手勢分成三類，同一類的兩個方向都算（短促的來回動作，
+// 加速與煞車的峰值正負相反，分不準先後；各家手機的加速度正負號也不一致）：
+// 0、1 轉腕（繞螢幕法線的角速度）、2、3 前推／回收（握法的前後）、4、5 左甩／右甩（握法的左右）。
+// lin：扣掉重力後的加速度（機身座標，x 朝右緣、y 朝上緣、z 朝螢幕外，m/s²）；grav：重力估計；
+// spin：繞螢幕法線的角速度（度/秒，逆時針為正）。回傳手勢編號，沒有就是 -1；觸發後 quiet 毫秒內不再觸發。
+export const sameGesture = (a, b) => a >= 0 && b >= 0 && a >> 1 === b >> 1
+export function gesturer({ twist = 260, jerk = 9, quiet = 650 } = {}) {
+  let until = -Infinity
+  return (lin, grav, spin, hold, t) => {
+    if (t < until) return -1
+    // 去掉沿重力方向的分量：上下搖晃是詠唱，不算出招
+    const n = Math.hypot(...grav) || 1,
+      along = lin.reduce((s, v, i) => s + (v * grav[i]) / n, 0),
+      flat = lin.map((v, i) => v - (along * grav[i]) / n)
+    const [right, down] = toHold([flat[0], -flat[1]], hold)
+    let move = -1
+    if (Math.abs(spin) >= twist) move = spin < 0 ? 0 : 1
+    else if (Math.max(Math.abs(right), Math.abs(down)) >= jerk)
+      move = Math.abs(down) >= Math.abs(right) ? (down < 0 ? 2 : 3) : right < 0 ? 4 : 5
+    if (move >= 0) until = t + quiet
+    return move
+  }
+}
 // 螢幕上的拖曳位移轉成內容座標。
 export const toStage = (dx, dy, rel) => turn(dx, dy, rel)

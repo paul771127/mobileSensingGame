@@ -64,6 +64,7 @@ export function padRelay(send) {
         z: axis(m.z),
         a: m.a === true,
         d: m.d === true,
+        s: m.s === true,
         hold: m.hold === true,
         c: m.c === true,
       })

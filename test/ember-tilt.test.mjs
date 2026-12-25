@@ -145,4 +145,14 @@ console.log('✓ 一至四人攻防倍率、動態血量、體感校正與連續
   v = H.vertical([0, 6, 7.7], [0, 6 * 2, 7.7 * 2]); assert.ok(v.a > 7, '往上甩')
   v = H.vertical([0, 6, 7.7], [8, 6, 7.7]); assert.ok(Math.abs(v.a) < 1, '左右晃不算上下')
   console.log('✓ 手機詠唱：上下搖晃偵測、停下即止、傾斜與左右晃不誤觸')
+  // 傳承技能的出招手勢：轉腕、前後、左右三類；上下搖晃與傾斜不算；觸發後短時間內不重複
+  const flat = [0, 0, 9.8], G = () => H.gesturer()
+  assert.equal(G()([0, 0, 0], flat, -300, 0, 0), 0, '順時針轉腕'); assert.equal(G()([0, 0, 0], flat, 300, 0, 0), 1, '逆時針轉腕')
+  assert.equal(G()([0, 12, 0], flat, 0, 0, 0), 2, '直拿：機頂方向是前'); assert.equal(G()([0, -12, 0], flat, 0, 0, 0), 3)
+  assert.equal(G()([-12, 0, 0], flat, 0, 0, 0), 4); assert.equal(G()([12, 0, 0], flat, 0, 0, 0), 5)
+  assert.equal(G()([0, 12, 0], flat, 0, 90, 0) >> 1, 2, '橫拿：機身的上下變成左右'); assert.equal(G()([12, 0, 0], flat, 0, 90, 0) >> 1, 1, '橫拿：機身的左右變成前後')
+  assert.equal(G()([0, 0, 14], flat, 0, 0, 0), -1, '上下搖晃是詠唱，不算出招'); assert.equal(G()([3, 3, 0], flat, 80, 0, 0), -1, '傾斜移動不算')
+  const g = G(); assert.equal(g([0, 12, 0], flat, 0, 0, 1000), 2); assert.equal(g([0, -12, 0], flat, 0, 0, 1200), -1, '煞車的反向峰值不重複觸發'); assert.equal(g([0, 12, 0], flat, 0, 0, 1700), 2)
+  assert.ok(H.sameGesture(2, 3) && H.sameGesture(4, 5) && H.sameGesture(0, 1) && !H.sameGesture(1, 2) && !H.sameGesture(-1, -1))
+  console.log('✓ 傳承手勢：三類六種、握法換算、不和詠唱與傾斜混淆')
 }

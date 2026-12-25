@@ -42,4 +42,4 @@
 
 [傳承技能原型與資料格式](docs/ember-altar.md) 收錄十二職 120 招及五級成長。試抽頁位於 `/ember/altar.html`，與正式遊戲存檔分開。
 
-120 招已備妥動作、五級特效、SVG 及音效。展示頁為 `/ember/play/legacy.html`。實戰播放入口已掛上 `play.js`，請依 [祭壇演出交接](docs/ember-altar.md#演出資產交接) 從模擬發送一次 `legacy` 事件。技能裝備、觸發與戰鬥判定仍待串接。
+120 招已備妥動作、五級特效、SVG 及音效。展示頁為 `/ember/play/legacy.html`。120 招已接進實戰（單人、同機、連線）：規則在 `legacy/rules.js`，由 `sim.js` 在出招、命中、受傷等時機呼叫；抽選、升級與配裝在 `legacy/altar.js`，存在存檔的 `altar`，畫面是主選單的「燼之祭壇」（`altar-ui.js`）。技能資料 `legacy/skills.js` 由 `node scripts/legacy-skills.mjs` 從 `altar.json` 產生，不要手改。輸入欄位是 `s`（累計按下次數），前後端與手把一起更新；每次發動只送一次 `legacy` 事件。接線、和說明文字的出入與缺的美術見 [實戰接線](docs/ember-altar.md#實戰接線)，測試為 `node test/ember-altar.test.mjs`。

@@ -1,6 +1,7 @@
 import { relics, terms } from './journey.js'
 import { buildNames } from './paths.js'
 import { ULTS } from './sim.js'
+import { SKILLS } from './legacy/skills.js'
 const el = (id) => document.getElementById(id)
 function card(o, idx) {
   const c = o.choice
@@ -110,6 +111,7 @@ export function pairPad(press, choose, retry, pause) {
           else press[index].a++
         }
         if (m.d) press[index].d++
+        if (m.s) press[index].s++
       }
     }
   }
@@ -144,15 +146,16 @@ export function pairPad(press, choose, retry, pause) {
         const phase = p ? state.phase : 'menu',
           pick = phase === 'levelup' ? p.pick : null
         const ultReady = !!p && p.race >= 0 && !p.ultCd
-        const key = [id, phase, state?.journeyId, state?.pauseVersion, pick && p.pickId, p?.race].join('/')
+        const key = [id, phase, state?.journeyId, state?.pauseVersion, pick && p.pickId, p?.race, p?.lg?.id].join('/')
         // Update only the gauge. A full view resets held buttons and motion input.
         const battle = p && p.race >= 0 && ['intro','fight','clear'].includes(phase)
         const gauge = battle ? {
           race:p.race, color:ULTS[p.race].color, ult:ULTS[p.race].name, ultReady,
           rescue:p.rescue, down:p.state==='down', revive:Math.floor(p.revive*100)/100,
-          chant:Math.floor(p.chant*100)/100, ultCd:Math.ceil(p.ultCd), ultMax:p.ultMax, ultBroken:p.ultBroken
+          chant:Math.floor(p.chant*100)/100, ultCd:Math.ceil(p.ultCd), ultMax:p.ultMax, ultBroken:p.ultBroken,
+          skillCd:p.lg ? Math.ceil(p.lg.cd) : 0
         } : null
-        const tick = gauge && [gauge.rescue,gauge.down,gauge.revive,gauge.chant,gauge.ultCd,gauge.ultMax,gauge.ultBroken].join('/')
+        const tick = gauge && [gauge.rescue,gauge.down,gauge.revive,gauge.chant,gauge.ultCd,gauge.ultMax,gauge.ultBroken,gauge.skillCd].join('/')
         if (s.signature === key) {
           if (gauge && s.tick !== tick) {
             s.tick = tick
@@ -167,6 +170,7 @@ export function pairPad(press, choose, retry, pause) {
         view.paused = view.canPause && state.paused
         view.version = state?.pauseVersion
         if (battle) Object.assign(view,gauge)
+        if (battle && p.lg) { const k = SKILLS[p.lg.id]; view.skill = { id: k.id, name: k.name, move: k.move, active: k.active } }
         if (pick && !view.paused) {
           Object.assign(view, {
             pickId: p.pickId,

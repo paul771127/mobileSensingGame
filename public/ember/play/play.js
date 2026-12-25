@@ -1,4 +1,6 @@
 import {legacyArt} from './legacy/bridge.js'
+import {SKILLS, MOVES} from './legacy/skills.js'
+import {altarUi, skillIcon} from './altar-ui.js'
 import {ultimateArt,castPose} from './ultimate-art.js'
 import {crest,paintRing} from './ultimate-ui.js'
 import {rankArt} from './rank-art.js'
@@ -197,12 +199,12 @@ function saveProfile() { try { localStorage.setItem('ember-profile', JSON.string
 
 // ---------- 輸入 ----------
 const held = new Set()
-const press = [{ a: 0, d: 0 }, { a: 0, d: 0 }, { a: 0, d: 0 }, { a: 0, d: 0 }] // 各本機座位的累計按下次數
+const press = [{ a: 0, d: 0, s: 0 }, { a: 0, d: 0, s: 0 }, { a: 0, d: 0, s: 0 }, { a: 0, d: 0, s: 0 }] // 各本機座位的累計按下次數
 const KEYMAP = {
-  solo: [{ up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], atk: ['KeyJ', 'KeyZ', 'Mouse0'], dodge: ['KeyK', 'KeyX', 'Space', 'ShiftLeft', 'ShiftRight'], ult: ['KeyL', 'KeyC'] }],
+  solo: [{ up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], atk: ['KeyJ', 'KeyZ', 'Mouse0'], dodge: ['KeyK', 'KeyX', 'Space', 'ShiftLeft', 'ShiftRight'], ult: ['KeyL', 'KeyC'], skill: ['KeyI', 'KeyV'] }],
   duo: [
-    { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], atk: ['KeyJ', 'KeyF'], dodge: ['KeyK', 'KeyG', 'Space'], ult: ['KeyL', 'KeyH'] },
-    { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], atk: ['Period', 'Numpad1', 'Numpad0'], dodge: ['Slash', 'Numpad2', 'NumpadDecimal'], ult: ['Comma', 'Numpad3'] },
+    { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], atk: ['KeyJ', 'KeyF'], dodge: ['KeyK', 'KeyG', 'Space'], ult: ['KeyL', 'KeyH'], skill: ['KeyI', 'KeyT'] },
+    { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], atk: ['Period', 'Numpad1', 'Numpad0'], dodge: ['Slash', 'Numpad2', 'NumpadDecimal'], ult: ['Comma', 'Numpad3'], skill: ['KeyM', 'Numpad4'] },
   ],
 }
 let mode = null // solo | duo | net
@@ -210,7 +212,7 @@ const keymap = () => (mode === 'duo' ? KEYMAP.duo : KEYMAP.solo)
 function keyDown(code) {
   if (held.has(code)) return
   held.add(code)
-  keymap().forEach((k, i) => { if (k.atk.includes(code)) press[i].a++; if (k.dodge.includes(code)) press[i].d++ })
+  keymap().forEach((k, i) => { if (k.atk.includes(code)) press[i].a++; if (k.dodge.includes(code)) press[i].d++; if (k.skill.includes(code)) press[i].s++ })
 }
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.closest?.('#sound') && ['Space', 'Enter'].includes(e.code)) return
@@ -246,6 +248,7 @@ if (matchMedia('(pointer:coarse)').matches) $('touch').classList.add('on')
   $('tAtk').addEventListener('pointerdown', () => { press[0].a++; touch.atk = true })
   $('tAtk').addEventListener('pointerup', () => { touch.atk = false })
   $('tDodge').addEventListener('pointerdown', () => { press[0].d++ })
+  $('tSkill').addEventListener('pointerdown', () => { press[0].s++ })
   $('tUlt').addEventListener('pointerdown', (e) => { $('tUlt').setPointerCapture(e.pointerId); touch.ult = true })
   $('tUlt').addEventListener('lostpointercapture', () => { touch.ult = false })
 }
@@ -258,17 +261,17 @@ function readPads() {
     let mx = g.axes[0] || 0, mz = g.axes[1] || 0
     if (hypot(mx, mz) < 0.35) mx = mz = 0
     if (b(14)) mx = -1; if (b(15)) mx = 1; if (b(12)) mz = -1; if (b(13)) mz = 1
-    const atk = b(0) || b(2), dodge = b(1) || b(5) || b(7), ult = b(3) || b(4) // Y 或 LB 按住詠唱
+    const atk = b(0) || b(2), dodge = b(1) || b(5) || b(7), ult = b(3) || b(4), skill = b(6) // Y 或 LB 按住詠唱；LT 傳承技能
     const prev = padPrev.get(g.index) || {}
-    out.push({ index: g.index, mx, mz, atk, ult, atkDown: atk && !prev.atk, dodgeDown: dodge && !prev.dodge })
+    out.push({ index: g.index, mx, mz, atk, ult, atkDown: atk && !prev.atk, dodgeDown: dodge && !prev.dodge, skillDown: skill && !prev.skill })
     if (b(9) && !prev.start) togglePause()
-    padPrev.set(g.index, { atk, dodge, start: b(9) })
+    padPrev.set(g.index, { atk, dodge, skill, start: b(9) })
   }
   return out
 }
 // 回傳各本機座位這一格的輸入（pads 為這一格讀到的手把，每格只讀一次以免漏掉按下瞬間）
 // 結算畫面要先停留一下才接受按鍵或手機的攻擊鍵：連按攻擊時全隊倒下，不能一閃就開新旅途（落敗與通關都停 3 秒）
-const endReady=()=>!!state&&$('end').classList.contains('on')&&!$('shop').classList.contains('on')&&['defeat','victory'].includes(state.phase)&&state.pt>=3
+const endReady=()=>!!state&&$('end').classList.contains('on')&&!$('shop').classList.contains('on')&&!$('altar').classList.contains('on')&&['defeat','victory'].includes(state.phase)&&state.pt>=3
 const phone=pairPad(press,pick,()=>{if(endReady())$('again').click()},requestPause)
 function localInputs(seats, pads) {
   const maps = keymap(), out = []
@@ -287,12 +290,13 @@ function localInputs(seats, pads) {
       if (pad.mx || pad.mz) { mx = pad.mx; mz = pad.mz }
       if (pad.atkDown) press[i].a++
       if (pad.dodgeDown) press[i].d++
+      if (pad.skillDown) press[i].s++
       ah = ah || pad.atk; c = c || pad.ult
     }
     const remote=phone.input(i)
     const tilt=!!remote&&!mx&&!mz
     if(tilt){mx=remote.x||0;mz=remote.z||0}
-    out.push({ mx, mz, a: press[i].a, d: press[i].d, ah:ah||!!remote?.hold, c:c||!!remote?.chant, tilt,zero:remote?.zero })
+    out.push({ mx, mz, a: press[i].a, d: press[i].d, s: press[i].s, ah:ah||!!remote?.hold, c:c||!!remote?.chant, tilt,zero:remote?.zero })
   }
   return out
 }
@@ -384,7 +388,7 @@ function leaveToMenu(text = '') {
   drawField(scene,fieldViews,[],0,0)
   arcs.length=0;floats.length=0
   for (const v of decals.values()) { disposeFx(v.g) } decals.clear()
-  show('menu', true); show('lobby', false); show('end', false); show('levelup', false); show('shop', false); drawPoints(); drawDiff(); pickKey = ''
+  show('menu', true); show('lobby', false); show('end', false); show('levelup', false); show('shop', false); show('altar', false); drawPoints(); drawDiff(); pickKey = ''
   $('menuMsg').textContent = text
   $('cards').innerHTML = ''; $('stage').innerHTML = ''; $('boss').style.display = 'none'; $('banner').classList.remove('on'); $('net').textContent = ''
   history.replaceState(null, '', location.pathname)
@@ -447,6 +451,10 @@ $('shopItems').addEventListener('click', (e) => {
   drawShop(r.ok ? (job ? `解鎖「${JOBS[job]}」` : `買下「${SHOP[b.dataset.buy].name}」`) : r.why)
 })
 $('openShop').onclick = $('endShop').onclick = () => { drawShop(); show('shop', true) }
+// 燼之祭壇：抽選、升級與配裝；變動後存檔並同步到模擬或伺服器（下一趟旅途生效）
+const altar = altarUi(() => profile, () => { saveProfile(); syncPerks(); drawPoints() }, rewardSound)
+$('openAltar').onclick = $('endAltar').onclick = () => { altar.draw(); show('altar', true) }
+$('altarBack').onclick = () => { show('altar', false); drawDefeatCard() }
 $('shopBack').onclick = () => { show('shop', false); drawDefeatCard() } // 重畫餘額與下一個目標；重畫不會再領點數
 drawPoints(); drawDiff()
 $('levelup').addEventListener('click', (e) => {
@@ -582,7 +590,7 @@ function onState() {
     phaseSeen = state.phase
     show('levelup', state.phase === 'levelup'); pickKey = ''
     $('pickTitle').textContent = state.pickFor === 'retry' ? '重試前選擇強化' : '選擇強化'
-    if (state.phase !== 'defeat' && state.phase !== 'victory') show('shop', false) // 隊友按了重試或開新旅途：收起商店
+    if (state.phase !== 'defeat' && state.phase !== 'victory') { show('shop', false); show('altar', false) } // 隊友按了重試或開新旅途：收起商店
     if (state.phase === 'levelup') $('banner').classList.remove('on')
     show('lobby', state.phase === 'lobby')
     const over = state.phase === 'defeat' || state.phase === 'victory'
@@ -667,22 +675,22 @@ function updateHud(now) {
   if (!state || state.phase === 'lobby') return
   // 會變動的結構（人數、組合、關卡）才重建，其餘只改寬度
   updatePicks()
-  const key = state.players.map((p) => `${p.id}:${p.race}:${p.job}:${p.name}:${buildNames(p).join()}:${p.bag.items.join()}:${p.bag.gold}`).join('|') + `#${state.realmIndex}#${state.stage}#${mode}`
+  const key = state.players.map((p) => `${p.id}:${p.race}:${p.job}:${p.name}:${buildNames(p).join()}:${p.bag.items.join()}:${p.bag.gold}:${p.lg?.id}`).join('|') + `#${state.realmIndex}#${state.stage}#${mode}`
   if (key !== hudKey) {
     hudKey = key
     $('cards').innerHTML = state.players.map((p) => {const [race,job,tech,trait]=icons(p);return `<div class="card" id="card-${p.id}" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
       <h3><span>${crest(p.race,ULTS[p.race]?.color)}${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
       ${buildNames(p).length ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
       <div class="gearLine">◆ ${p.bag.gold}　${p.bag.items.map(id=>relics[id][0]).join(' · ')}</div>
-      <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}<br>衝刺・${DASH_TRAITS[p.race]?.slice(0,2).join('　') || ''}<br>大招・${ULTS[p.race] ? ULTS[p.race].name+'　'+ULTS[p.race].desc+'（詠唱 '+ULTS[p.race].chant+' 秒，冷卻 '+ULTS[p.race].cd+' 秒）' : ''}</p>
-      <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div><div class="cd ult"><i></i></div>
+      <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}<br>衝刺・${DASH_TRAITS[p.race]?.slice(0,2).join('　') || ''}<br>大招・${ULTS[p.race] ? ULTS[p.race].name+'　'+ULTS[p.race].desc+'（詠唱 '+ULTS[p.race].chant+' 秒，冷卻 '+ULTS[p.race].cd+' 秒）' : ''}${p.lg ? '<br>'+skillIcon(p.lg.id)+'傳承・'+SKILLS[p.lg.id].name+' Lv.'+p.lg.lv+'（'+(SKILLS[p.lg.id].active?MOVES[SKILLS[p.lg.id].move]+'，冷卻 '+SKILLS[p.lg.id].cd+' 秒':'被動')+'）　'+esc(SKILLS[p.lg.id].text[p.lg.lv-1]) : ''}</p>
+      <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div><div class="cd ult"><i></i></div>${p.lg ? '<div class="cd lg"><i></i></div>' : ''}
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : i === 3 ? 'elite' : ''}"></i>`).join('')
     document.title = `燼之旅　｜　${state.realm}`
     $('stage').innerHTML = `<b>${state.realm}</b>${stageLabel(state, state.stages)}　${esc(state.stageName)}${state.difficulty ? `　難度 ${state.difficulty}` : ''}<span id="pips">${pips}</span><small id="wave"></small>`
     $('help').innerHTML = mode === 'duo'
-      ? '一號 <kbd>WASD</kbd> 移動 <kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身 <kbd>L</kbd> 按住詠唱<br>二號 方向鍵 移動 <kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身 <kbd>,</kbd> 按住詠唱<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活'
-      : `<kbd>WASD</kbd>／方向鍵 移動　<kbd>J</kbd> 攻擊　<kbd>K</kbd>／<kbd>空白</kbd> 閃身　<kbd>L</kbd> 按住詠唱大招${mode === 'net' ? '<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活' : ''}`
+      ? '一號 <kbd>WASD</kbd> 移動 <kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身 <kbd>L</kbd> 按住詠唱 <kbd>I</kbd> 傳承<br>二號 方向鍵 移動 <kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身 <kbd>,</kbd> 按住詠唱 <kbd>M</kbd> 傳承<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活'
+      : `<kbd>WASD</kbd>／方向鍵 移動　<kbd>J</kbd> 攻擊　<kbd>K</kbd>／<kbd>空白</kbd> 閃身　<kbd>L</kbd> 按住詠唱大招　<kbd>I</kbd> 傳承技能${mode === 'net' ? '<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活' : ''}`
   }
   const w = $('wave')
   if (w) w.textContent = state.phase === 'fight' && !state.boss ? state.objective+' '+(state.route==='siege'?'':`第 ${state.wave + 1}／${state.waves} 波　剩餘 ${state.enemies.length}`) : ''
@@ -696,7 +704,8 @@ function updateHud(now) {
     bar.children[0].style.width = (100 * p.hp) / p.maxHp + '%'
     bar.children[1].style.width = min(100, (100 * p.shield) / p.maxHp) + '%'
     c.querySelector('.cd i').style.width = 100 * (1 - p.cd) + '%'
-    { const u = c.querySelector('.ult i'); u.style.width = 100 * (p.chant || (p.ultMax ? 1 - min(1, p.ultCd / p.ultMax) : 0)) + '%'; u.classList.toggle('chant', !!p.chant) } // 大招：平常是冷卻進度，詠唱時是詠唱進度
+    { const u = c.querySelector('.ult i'); u.style.width = 100 * (p.chant || (p.ultMax ? 1 - min(1, p.ultCd / p.ultMax) : 0)) + '%'; u.classList.toggle('chant', !!p.chant) }
+    { const g = c.querySelector('.lg i'); if (g && p.lg) g.style.width = 100 * (1 - min(1, p.lg.cd / p.lg.max)) + '%' } // 傳承技能的冷卻 // 大招：平常是冷卻進度，詠唱時是詠唱進度
     // 等級與經驗各人獨立
     c.querySelector('.xp b').textContent = `Lv.${p.level}`
     c.querySelector('.xp i').style.width = min(100, (100 * p.xp) / p.need) + '%'

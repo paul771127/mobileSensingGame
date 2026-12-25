@@ -30,7 +30,7 @@ try {
     await stranger.wait(()=>stranger.msgs.some(m=>m.type==='expired'),'拒絕重複配對')
     phone.send({type:'pad_input',x:9,z:-.7,a:true,hold:true,d:false,c:1})
     const input=await display.wait(()=>display.msgs.find(m=>m.type==='pad_input'),'傳送體感輸入')
-    assert.deepEqual(input,{type:'pad_input',x:1,z:-.7,a:true,d:false,hold:true,c:false}) // 詠唱旗標只收布林值
+    assert.deepEqual(input,{type:'pad_input',x:1,z:-.7,a:true,d:false,s:false,hold:true,c:false}) // 詠唱旗標只收布林值
     const view={type:"pad_view",token:42,cards:[{name:"破陣"}]}
     display.send(view)
     assert.deepEqual(await phone.wait(()=>phone.msgs.find(m=>m.type==="pad_view"),"個人選卡"),view)

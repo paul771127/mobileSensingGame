@@ -2,6 +2,9 @@
 // 不依賴 DOM，瀏覽器、伺服器與 Node 測試共用。這裡只管資料與規則，存放位置由呼叫端決定（瀏覽器存在 localStorage）。
 // 永久資料與單趟旅途的等級、強化分開：等級與強化每趟歸零，這裡的東西跨旅途保留。
 
+import { cleanKit } from './legacy/rules.js'
+import { emptyAltar, cleanAltar, kitOf } from './legacy/altar.js'
+
 // 商店物品。cost 為各級價格，買到第 n 級付 cost[n-1]。效果由 sim.js 讀取 perks 後套用。
 export const SHOP = {
   vigor: { name: '護身符', cost: [40, 70, 100], desc: '每級：啟程時體力上限 +10' },
@@ -32,7 +35,7 @@ export const STAGE_POINTS = 4
 export const BOSS_POINTS = 10
 export const DEFEAT_POINTS = 8
 
-export const emptyProfile = () => ({ v: 1, points: 0, earned: 0, clears: 0, perks: cleanItems(null), jobs: [...START_JOBS], diff: 0, claimed: [], stages: {} })
+export const emptyProfile = () => ({ v: 1, points: 0, earned: 0, clears: 0, perks: cleanItems(null), jobs: [...START_JOBS], diff: 0, claimed: [], stages: {}, altar: emptyAltar() })
 
 function cleanItems(raw) {
   const out = {}
@@ -47,10 +50,10 @@ const cleanDiff = (raw) => { const n = Math.floor(Number(raw)); return Number.is
 // 一位旅人帶進旅途的永久資料：物品等級、已解鎖的職業 jobs、已開放的最高難度 diff。
 // 來路不明的值（存檔、連線訊息）在這裡整理成合法值：只留已知物品，等級夾在上限內，起始職業一定在
 export function cleanPerks(raw) {
-  return { ...cleanItems(raw), jobs: cleanJobs(raw && raw.jobs), diff: cleanDiff(raw && raw.diff) }
+  return { ...cleanItems(raw), jobs: cleanJobs(raw && raw.jobs), diff: cleanDiff(raw && raw.diff), kit: cleanKit(raw && raw.kit) }
 }
 // 從存檔取出要帶進旅途的那一份
-export const carry = (profile) => cleanPerks({ ...profile.perks, jobs: profile.jobs, diff: profile.diff })
+export const carry = (profile) => cleanPerks({ ...profile.perks, jobs: profile.jobs, diff: profile.diff, kit: kitOf(profile.altar || emptyAltar()) })
 // 讀回存檔時用：壞掉或缺欄位的資料一律補成可用的樣子
 export function cleanProfile(raw) {
   const p = emptyProfile()
@@ -58,6 +61,7 @@ export function cleanProfile(raw) {
   const num = (x) => (Number.isFinite(Number(x)) ? Math.max(0, Math.floor(Number(x))) : 0)
   p.points = num(raw.points); p.earned = num(raw.earned); p.clears = num(raw.clears)
   p.perks = cleanItems(raw.perks); p.jobs = cleanJobs(raw.jobs); p.diff = cleanDiff(raw.diff)
+  p.altar = cleanAltar(raw.altar) // 燼之祭壇：收藏、保底、燼砂與配裝
   p.claimed = Array.isArray(raw.claimed) ? raw.claimed.filter((x) => typeof x === 'string').slice(-60) : []
   // 逐關獎勵的領取紀錄：旅途 ID → 已領到第幾次結算、累計幾點。舊存檔沒有這一欄，從零開始
   if (raw.stages && typeof raw.stages === 'object') for (const [id, t] of Object.entries(raw.stages).slice(-STAGE_KEEP)) {
