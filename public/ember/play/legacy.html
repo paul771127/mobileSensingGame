@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>傳承演武場 · 燼之旅</title>
+  <link rel="icon" href="data:," />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/build/three.module.min.js",
+        "three/addons/": "/vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 70% -10%, #45312a, transparent 60%), #10191b;
+      color: #f9e9c7;
+      font: 16px/1.6 system-ui;
+    }
+    main {
+      width: min(1160px, 96%);
+      margin: 18px auto 36px;
+    }
+    header,
+    nav,
+    footer,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 0.62em;
+      flex-wrap: wrap;
+    }
+    header,
+    footer {
+      justify-content: space-between;
+    }
+    h1,
+    h2 {
+      font-family: serif;
+      letter-spacing: 0.08em;
+      margin: 0;
+    }
+    h1 {
+      font-size: 1.8em;
+    }
+    h2 {
+      font-size: 1.7em;
+    }
+    small,
+    a {
+      color: #f8c589;
+      font-size: 0.88em;
+    }
+    a {
+      text-decoration: none;
+    }
+    button,
+    select {
+      background: #213032;
+      color: #ece5d5;
+      font: inherit;
+      cursor: pointer;
+      border: 1px solid #465453;
+      border-radius: 0.65em;
+      padding: 0.42em 0.84em;
+    }
+    button:hover,
+    button:focus-visible,
+    select:hover {
+      border-color: #ffcf89;
+    }
+    button[aria-pressed='true'] {
+      background: #ffcf89;
+      color: #35221b;
+      border-color: #ffcf89;
+    }
+    nav {
+      margin: 16px 0;
+      gap: 6px;
+    }
+    nav button {
+      flex: auto;
+      padding: 0.46em 0.5em;
+    }
+    section {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 315px;
+      gap: 14px;
+    }
+    article,
+    aside {
+      border: 1px solid #455350;
+      background: #162325;
+      border-radius: 18px;
+      overflow: hidden;
+    }
+    #arena {
+      position: relative;
+      background: radial-gradient(ellipse, #364844, #1b2f32 53%, #0e191e 87%);
+      isolation: isolate;
+    }
+    canvas {
+      width: 100%;
+      height: clamp(340px, 48vh, 530px);
+      display: block;
+      touch-action: pan-y;
+      cursor: grab;
+    }
+    #overlay {
+      position: absolute;
+      inset: 15px 19px auto;
+      pointer-events: none;
+      text-shadow: 0 2px 6px #000;
+    }
+    #overlay img {
+      width: 54px;
+    }
+    #levels {
+      display: flex;
+      gap: 4px;
+    }
+    #levels button {
+      padding: 0.25em 0.56em;
+      font-size: 0.91em;
+    }
+    aside {
+      padding: 15px;
+    }
+    #skills {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      margin: 15px 0;
+    }
+    #skills button {
+      padding: 9px 1px;
+      display: grid;
+      justify-items: center;
+      gap: 4px;
+      font-size: 0.92em;
+    }
+    #skills img {
+      width: 49px;
+    }
+    footer,
+    .notes {
+      padding: 11px 17px;
+    }
+    input {
+      accent-color: #ffd08a;
+      cursor: pointer;
+      margin: 0;
+      width: 100%;
+    }
+    #timeline {
+      display: block;
+      margin-top: -4px;
+      position: relative;
+    }
+    .notes {
+      border-top: 1px solid #415254;
+    }
+    p {
+      margin: 4px 0;
+      color: #ecf1eb;
+    }
+    em {
+      font-style: normal;
+      color: #ffac86;
+    }
+    #phase {
+      color: #a5f5cd;
+      font-variant-numeric: tabular-nums;
+    }
+    #help {
+      color: #aec3bc;
+      font-size: 0.85em;
+    }
+    @media (max-width: 850px) {
+      section {
+        grid-template-columns: 1fr;
+      }
+      body {
+        font-size: 14px;
+      }
+      nav {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+      }
+      nav button {
+        padding: 0.45em 0.14em;
+      }
+      #skills {
+        grid-template-columns: repeat(5, 1fr);
+      }
+      #skills button {
+        font-size: 0.78em;
+      }
+      #skills img {
+        width: 40px;
+      }
+      aside {
+        padding: 9px;
+      }
+      canvas {
+        height: 350px;
+      }
+      footer {
+        gap: 7px;
+        padding: 10px;
+      }
+      footer button {
+        padding: 0.4em 0.55em;
+      }
+      h1 {
+        font-size: 1.5em;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <small>燼之旅　／　燼之祭壇</small>
+        <h1>傳承演武場</h1>
+      </div>
+      <div class="row">
+        <a href="../altar.html">← 返回祭壇</a
+        ><select id="race" aria-label="種族"></select>
+      </div>
+    </header>
+    <nav id="jobs"></nav>
+    <section>
+      <article>
+        <div id="arena">
+          <canvas id="scene" aria-label="技能施放演示"></canvas>
+          <div id="overlay" class="row">
+            <img id="crest" alt="" />
+            <div>
+              <small id="tag"></small>
+              <h2 id="skill"></h2>
+            </div>
+          </div>
+        </div>
+        <input id="timeline" type="range" min="0" max="1000" value="0" aria-label="演出時間" />
+        <footer>
+          <div class="row">
+            <button id="pause">暫停</button><button id="replay">重播</button
+            ><button id="speed">慢放</button><button id="sound">開啟音效</button>
+          </div>
+          <div id="levels"></div>
+        </footer>
+        <div class="notes">
+          <div id="phase"></div>
+          <p id="desc"></p>
+          <small id="hint"></small>
+        </div>
+      </article>
+      <aside>
+        <div class="row"><strong id="job"></strong><small id="number"></small></div>
+        <div id="skills"></div>
+        <div id="help">
+          拖曳畫面轉動視角，拉動時間軸逐格看動作。切換等級可比對同一瞬間。此處只展示演出，戰鬥判定由遊戲端處理。
+        </div>
+      </aside>
+    </section>
+  </main>
+  <script type="module" src="legacy/studio.js"></script>
+</html>

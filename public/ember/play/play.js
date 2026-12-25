@@ -1,3 +1,4 @@
+import {legacyArt} from './legacy/bridge.js'
 import {ultimateArt,castPose} from './ultimate-art.js'
 import {crest,paintRing} from './ultimate-ui.js'
 import {rankArt} from './rank-art.js'
@@ -10,7 +11,7 @@ import { labels } from './wild.js'
 const fieldViews=new Map()
 import { PATHS, buildNames, refined } from './paths.js'
 import {retrySummary, progressCard} from './rekindle.js'
-import {installSound, soundtrack, rewardSound} from './audio/mixer.js'
+import {installSound, soundtrack, rewardSound, legacySound} from './audio/mixer.js'
 import {emblem,icons,JOB_ICONS} from './maple-ui.js'
 import {makeTrail,updateTrail,warning,projectile,arcEffect,disposeFx,gesture,statusFx,updateStatus} from './maple-fx.js'
 import {court} from './maple-court.js'
@@ -38,6 +39,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // ---------- 場景：沿用畫廊的燈光、各境場景與斜上方鏡頭 ----------
 const scene = new T.Scene()
 const ultArt = ultimateArt(scene)
+const legacy = legacyArt(scene,legacySound)
 const camera = new T.PerspectiveCamera(34, 1, 0.1, 85)
 const renderer = new T.WebGLRenderer({ antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65))
@@ -367,6 +369,7 @@ function connect(room) {
   ws.onclose = () => { if (mode === 'net') leaveToMenu('連線中斷') }
 }
 function leaveToMenu(text = '') {
+  legacy.clear()
   ultArt.clear()
   soundtrack(null)
   if (ws) { const w = ws; ws = null; w.onclose = null; try { w.close() } catch { /* 已關閉 */ } }
@@ -503,6 +506,7 @@ function onState() {
   soundtrack(state)
   const credited = creditStage()
   for (const e of state.events) {
+    legacy.event(e)
     ultArt.event(e)
     if(e.k==='wild'){
       if(e.text)floatText(e.x,1.55,e.z,e.text,'#ffdf79',1.08)
@@ -767,6 +771,7 @@ function drawHero(v, p, dt, t, age) {
   hero.sway(t,p.gait * (1-v.down))
   gesture(v,p,state,t,dt,dodge,swing)
   stylePose(hero,p,swing)
+  legacy.pose(hero,p,t)
   castPose(hero,p,t,ultArt.releases.get(p.id))
   hero.root.position.y *= PLAYER_SCALE
   updateStatus(v.status,p,t)
@@ -782,6 +787,7 @@ function drawHero(v, p, dt, t, age) {
   v.ring.material.opacity = down ? .52 + .18*sin(5*t) : .85
 }
 function drawWorld(dt, t) {
+  legacy.draw(dt)
   ultArt.draw(state.players,dt)
   setCourt(state.realmIndex, state.stage)
   env.update?.(t)

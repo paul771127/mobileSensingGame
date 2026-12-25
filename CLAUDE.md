@@ -41,3 +41,5 @@
 ## 燼之祭壇
 
 [傳承技能原型與資料格式](docs/ember-altar.md) 收錄十二職 120 招及五級成長。試抽頁位於 `/ember/altar.html`，與正式遊戲存檔分開。
+
+120 招已備妥動作、五級特效、SVG 及音效。展示頁為 `/ember/play/legacy.html`。實戰播放入口已掛上 `play.js`，請依 [祭壇演出交接](docs/ember-altar.md#演出資產交接) 從模擬發送一次 `legacy` 事件。技能裝備、觸發與戰鬥判定仍待串接。

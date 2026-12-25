@@ -1,3 +1,4 @@
+import {cue, prepare} from '../legacy/sound.js'
 import { cues } from './cues.js'
 import { createDirector, trackFor } from './director.js'
 
@@ -223,12 +224,18 @@ function ultimateSound(s) {
   }
   for (const slot of slots) voice(slot, .78 / Math.sqrt(slots.size))
 }
+export function legacySound(s,lv,delay) {
+  if (ctx && !levels.muted && !document.hidden) return cue(ctx,fx,s,lv,delay)
+}
 export function soundtrack(s) {
   if (paused !== !!s?.paused) {
     paused = !!s?.paused
     if (ctx && !document.hidden) (paused ? ctx.suspend() : ctx.resume()).catch(() => {})
   }
   if (paused) return
+  if(ctx && !levels.muted && s?.phase==='intro') {
+    for(const p of s.players) if(p.job>=0) prepare(ctx,p.job)
+  }
   ultimateSound(s)
   burning(s?.phase === 'fight' && !!s.zones?.some((z) => z.kind === 'fire'))
   if (s && s.stage === s.stages - 2 && !levels.muted && !failed) load(trackFor(s.realmIndex, true))
