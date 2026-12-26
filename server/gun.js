@@ -7,7 +7,7 @@
 // 兩種模式：endless = 原版無限守線；train = 「末班車」節拍關卡（資料與判定在 public/gun/train-shared.js，與顯示端共用）。
 import { BEAT, LEVEL_SEC, COUNT_IN, ON_BEAT_WINDOW, ON_BEAT_BONUS, TRAIN_TYPES, LEVEL_1, projectTrain, hitTestTrain, weakPoint, beatError } from '../public/gun/train-shared.js';
 
-import { railInitPlayer, railStart, railUpdate, railTrigger, railHold, railSlide, railAct, railSnapshot, railDown, MODS, modCost } from './gun-rail.js';
+import { railInitPlayer, railStart, railUpdate, railTrigger, railHold, railSlide, railAct, railSnapshot, railDown, railHurt, railReload, MODS, modCost } from './gun-rail.js';
 import { expressPlan, expressLevelId, expressPick, expressReroll } from './gun-rail-express.js';
 import { Album } from './gun-album.js';
 import { levelOf, LEVEL_COUNT } from '../public/gun/rail-levels.js';
@@ -78,7 +78,7 @@ export class GunGame {
     this.mode = 'endless';      // endless | rail（末班車 3D 第三人稱）| train（末班車 2D 備援）| range（2D 靜止靶場）
     this.use3d = true;          // 顯示端不能跑 3D 時設成 false，大廳的末班車靶改進 2D 版
     for (const s of SIDES) { railInitPlayer(this.players[s]); Object.assign(this.players[s], { parts: Math.max(0, Math.floor(opts.parts || 0)), mods: freshMods(), elev: null }); } // 機甲改造：跟著房間位置走，不是帳號進度
-    this.album = opts.album === false ? null : new Album(() => this.rand());   // 乘客簿（存檔由顯示端落盤，這裡記帳）
+    this.album = opts.album === false ? null : new Album(opts.drawRand || Math.random);   // 抽卡用自己的亂數，和關卡種子無關   // 乘客簿（存檔由顯示端落盤，這裡記帳）
     this.bayOp = null; this.bayAsk = null; this.bayTx = [];                    // 整備車庫：誰在操作、誰想接手、最近的升級交易（重送只算一次）
     this.albumOpen = false; this.growPlan = null;                              // 「我的車票」開著；成長班次的預告（三區 + 首領）
     this.eventSeq = 0;
@@ -309,11 +309,13 @@ export class GunGame {
     if (!p || !p.connected) return false;
     if (stage === 'up') { p.reloading = true; p.hold = false; return true; } // 抬槍：連射也停
     if (stage === 'cancel') { p.reloading = false; return true; }
+    const gesture = p.reloading;                                                // 先抬槍（up）再放回 = 手勢；直接 done = 手動補彈
     p.reloading = false;
     if (stage === 'up') p.hold = false;
     const full = magOf(this, p);
     if (p.ammo >= full) return false;
     p.ammo = full;
+    if (this.mode === 'rail') railReload(this, side, gesture);                  // 節拍裝填：只認手勢換彈
     this.emit({ k: 'reload', side });
     return true;
   }
@@ -536,7 +538,9 @@ export class GunGame {
   }
   // 全隊共用血量扣一格；ev 是附在 hurt 事件上的資料
   takeHit(ev) {
+    const before = this.hp;
     this.hp = Math.max(0, this.hp - 1);
+    if (this.mode === 'rail') railHurt(this, before);                          // 支援卡：危急信號、無傷印章
     for (const s of SIDES) this.players[s].combo = 0;
     this.emit({ k: 'hurt', ...ev });
     if (this.hp <= 0 && this.isLevel && this.practice) { this.blown = true; return; }

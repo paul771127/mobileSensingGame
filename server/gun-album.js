@@ -5,11 +5,19 @@
 //   - 抽卡 / 兌換 / 升級：唯一交易 ID + 預期修訂號，一次提交；重送回傳原結果，不重抽
 // 外觀沒有任何能力加成；支援卡只在「夜班快線・成長」生效。
 
+import fs from 'node:fs';
 export const SAVE_V = 1;
-export const SUITS = ['ember', 'ray', 'kiln', 'bloom', 'orbit', 'dawn'];
+export const SUITS = ['ember', 'ray', 'kiln', 'bloom', 'orbit', 'dawn'];           // 六套外觀（衣櫃、乘客分站用）
+// 支援卡：六系列各五張，共 30 張（資料檔的順序只供顯示）。每個系列的第一張是原本那六張，ID 與外觀同名但兩者互不相干
+export const SUPPORT = JSON.parse(fs.readFileSync(new URL('../public/assets/gun/market3d/album/bond/support.json', import.meta.url), 'utf8'));
+export const SUPPORT_IDS = SUPPORT.map((c) => c.id);
+export const FAMILIES = [...new Set(SUPPORT.map((c) => c.family))];
+export const familyOf = (id) => SUPPORT.find((c) => c.id === id)?.family;
+export const familyIds = (fam) => SUPPORT.filter((c) => c.family === fam).map((c) => c.id);
+const isCard = (id) => typeof id === 'string' && SUPPORT_IDS.includes(id);
 export const PARTS = ['rider', 'weapon', 'board'];
 export const IDS = Array.from({ length: 27 }, (_, i) => String(i + 1).padStart(2, '0'));
-export const COST = { redeem: 80, up: [0, 40, 80], dup: 20, convert: 20, ticketPass: 1, ticketDust: 10 };
+export const COST = { draw: 1, aim: 2, redeem: 80, up: [0, 40, 80], dup: 20, convert: 20, ticketPass: 1, ticketDust: 10 };
 export const CARD_MAX = 3;
 export const SLOT2_AT = 10;
 export const BOSS_TICKET = { 1: '02', 2: '07', 3: '12', 4: '17', 5: '27' };
@@ -22,7 +30,7 @@ const newSid = () => Math.random().toString(36).slice(2, 10) + Date.now().toStri
 const noOutfit = () => ({ rider: null, weapon: null, board: null });
 export function freshSave() {
   return { v: SAVE_V, sid: newSid(), rev: 0, tickets: [], unread: [], pins: [], outfit: { A: noOutfit(), B: noOutfit() }, pass: 0, dust: 0,
-    cards: Object.fromEntries(SUITS.map((c) => [c, 0])), pity: 0, slots: [null, null], bestGrow: 0, tx: [], paid: [] };
+    cards: Object.fromEntries(SUPPORT_IDS.map((c) => [c, 0])), pity: 0, slots: [null, null], bestGrow: 0, tx: [], paid: [] };
 }
 
 // 每套三件各自的開放條件：五站各看該站五位乘客（2 位開板、3 位開七槍、5 位開角色）；晨曦看第 27 張與全簿
@@ -38,15 +46,16 @@ export function wardrobe(tickets) {
 }
 export const slotCount = (tickets) => (tickets.length >= SLOT2_AT ? 2 : 1);
 export const stationOpen = (tickets) => tickets.includes('02');
-export const owned = (save) => SUITS.filter((c) => save.cards[c] > 0);
-export const missing = (save) => SUITS.filter((c) => !(save.cards[c] > 0));
-// 開抽前給玩家看的實際池與機率
-export function drawPool(save) {
+export const owned = (save) => SUPPORT_IDS.filter((c) => save.cards[c] > 0);
+export const missing = (save, fam) => (fam ? familyIds(fam) : SUPPORT_IDS).filter((c) => !(save.cards[c] > 0));
+// 開抽前給玩家看的實際池與機率。fam = 定向抽（2 券）：只從該系列還沒有的卡裡等機率取一張，不動全池的連重計數
+export function drawPool(save, fam) {
   const miss = missing(save);
   if (!miss.length) return { full: true, pool: [], pity: 0, left: 0 };
+  if (fam) { const m = missing(save, fam); return { full: false, family: fam, famFull: !m.length, cost: COST.aim, guaranteed: true, pool: m.map((c) => ({ card: c, p: 1 / m.length, have: false })), pity: save.pity, left: Math.max(0, 2 - save.pity) }; }
   const guaranteed = save.pity >= 2;
-  const pool = guaranteed ? miss : SUITS;
-  return { full: false, guaranteed, pool: pool.map((c) => ({ card: c, p: 1 / pool.length, have: save.cards[c] > 0 })), pity: save.pity, left: Math.max(0, 2 - save.pity) };
+  const pool = guaranteed ? miss : SUPPORT_IDS;
+  return { full: false, cost: COST.draw, guaranteed, pool: pool.map((c) => ({ card: c, p: 1 / pool.length, have: save.cards[c] > 0 })), pity: save.pity, left: Math.max(0, 2 - save.pity) };
 }
 
 // 進房檢查：格式不對的欄位改回安全值；整份讀不懂（不是物件、版本比這一版新）回 bad，讓顯示端保留原件
@@ -64,7 +73,8 @@ export function sanitize(raw) {
   s.pins = idList(raw.pins, 3).filter((x) => !s.tickets.includes(x));
   s.pass = isInt(raw.pass) ? Math.min(raw.pass, 9999) : (mark(), 0);
   s.dust = isInt(raw.dust) ? Math.min(raw.dust, 99999) : (mark(), 0);
-  for (const c of SUITS) { const lv = raw.cards?.[c]; s.cards[c] = isInt(lv) && lv <= CARD_MAX ? lv : (lv == null ? 0 : (mark(), 0)); }
+  // 舊存檔只有原本六張：其餘 24 張補 0，原有等級、保底、券砂都不動
+  for (const c of SUPPORT_IDS) { const lv = raw.cards?.[c]; s.cards[c] = isInt(lv) && lv <= CARD_MAX ? lv : (lv == null ? 0 : (mark(), 0)); }
   s.pity = isInt(raw.pity) && raw.pity <= 2 ? raw.pity : (mark(), 0);
   if (!missing(s).length) s.pity = 0;
   const W = wardrobe(s.tickets);
@@ -74,7 +84,7 @@ export function sanitize(raw) {
     if (SUITS.includes(id) && W[id][part]) s.outfit[side][part] = id; else mark();   // 還沒開放的外觀卸回原裝
   }
   const n = slotCount(s.tickets), sl = Array.isArray(raw.slots) ? raw.slots.slice(0, 2) : (mark(), []);
-  sl.forEach((c, i) => { if (c == null) return; if (i < n && SUITS.includes(c) && s.cards[c] > 0 && !s.slots.includes(c)) s.slots[i] = c; else mark(); });
+  sl.forEach((c, i) => { if (c == null) return; if (i < n && isCard(c) && s.cards[c] > 0 && !s.slots.includes(c)) s.slots[i] = c; else mark(); });
   s.bestGrow = isInt(raw.bestGrow) ? raw.bestGrow : (mark(), 0);
   s.tx = Array.isArray(raw.tx) ? raw.tx.filter((t) => t && typeof t.id === 'string' && t.id.length <= 40 && t.res && typeof t.res === 'object').slice(-12) : [];
   s.paid = Array.isArray(raw.paid) ? raw.paid.filter((k) => typeof k === 'string' && k.length <= 40).slice(-60) : [];
@@ -144,8 +154,18 @@ export class Album {
       case 'draw': {
         const miss = missing(s);
         if (!miss.length) return { ok: false, why: 'full' };
+        if (m.family != null) {                                                 // 定向：2 券，從該系列缺的卡裡等機率取一張；一定是新卡，不動全池的連重計數
+          if (!FAMILIES.includes(m.family)) return { ok: false, why: 'card' };
+          const fm = missing(s, m.family);
+          if (!fm.length) return { ok: false, why: 'famfull' };                 // 系列已滿：不扣券
+          if (s.pass < COST.aim) return { ok: false, why: 'pass' };
+          const card = fm[Math.min(fm.length - 1, Math.floor(this.rand() * fm.length))];
+          s.pass -= COST.aim; s.cards[card] = 1;
+          const complete = !missing(s).length; if (complete) s.pity = 0;
+          return keep({ op: 'draw', card, isNew: true, dust: 0, guaranteed: false, family: m.family, cost: COST.aim, complete });
+        }
         if (s.pass < 1) return { ok: false, why: 'pass' };
-        const pool = s.pity >= 2 ? miss : SUITS, card = pool[Math.min(pool.length - 1, Math.floor(this.rand() * pool.length))];
+        const pool = s.pity >= 2 ? miss : SUPPORT_IDS, card = pool[Math.min(pool.length - 1, Math.floor(this.rand() * pool.length))];
         s.pass--;
         if (s.cards[card] > 0) { s.dust += COST.dup; s.pity++; return keep({ op: 'draw', card, isNew: false, dust: COST.dup, guaranteed: false }); }
         const guaranteed = s.pity >= 2;
@@ -159,15 +179,15 @@ export class Album {
         return keep({ op: 'convert', dust: COST.convert });
       }
       case 'redeem': {                                                          // 80 砂指定換缺卡；不動保底
-        if (!SUITS.includes(m.card) || s.cards[m.card] > 0) return { ok: false, why: 'card' };
+        if (!isCard(m.card) || s.cards[m.card] > 0) return { ok: false, why: 'card' };
         if (s.dust < COST.redeem) return { ok: false, why: 'dust' };
         s.dust -= COST.redeem; s.cards[m.card] = 1;
         if (!missing(s).length) s.pity = 0;
         return keep({ op: 'redeem', card: m.card, isNew: true });
       }
       case 'upgrade': {
-        const lv = s.cards[m.card];
-        if (!SUITS.includes(m.card) || !(lv > 0) || lv >= CARD_MAX) return { ok: false, why: 'card' };
+        const lv = isCard(m.card) ? s.cards[m.card] : 0;
+        if (!isCard(m.card) || !(lv > 0) || lv >= CARD_MAX) return { ok: false, why: 'card' };
         if (s.dust < COST.up[lv]) return { ok: false, why: 'dust' };
         s.dust -= COST.up[lv]; s.cards[m.card] = lv + 1;
         return keep({ op: 'upgrade', card: m.card, lv: lv + 1 });
@@ -175,7 +195,7 @@ export class Album {
       case 'slot': {                                                            // 支援槽：全隊共用，第二槽要 10 位乘客，不能同卡疊裝
         const i = m.i === 1 ? 1 : 0, c = m.card ?? null;
         if (i >= slotCount(s.tickets)) return { ok: false, why: 'slot' };
-        if (c != null && (!SUITS.includes(c) || !(s.cards[c] > 0))) return { ok: false, why: 'card' };
+        if (c != null && (!isCard(c) || !(s.cards[c] > 0))) return { ok: false, why: 'card' };
         if (s.slots[i] === c) return { ok: true, res: { op: 'slot' }, same: true };
         if (c != null && s.slots[1 - i] === c) s.slots[1 - i] = null;
         s.slots[i] = c;

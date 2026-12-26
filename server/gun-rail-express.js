@@ -9,6 +9,7 @@ import { payZone } from './gun-album.js';
 
 const SIDES = ['A', 'B'];
 import { magOf, RECOVER_EVERY } from '../public/gun/mods-shared.js';
+import { SUP, supInit, supZone, supSnap } from './gun-support.js';
 const Z = EXPRESS.zoneSec;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const rng = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -51,7 +52,7 @@ export function expressStage(L) {
     extra(g) {
       const R = g.rail, E = R.ex, d = E.draft, stage = cur(g);
       return { ...S(stage).extra?.(g), stage, bossLv: boss, ex: { zones, boss, zone: E.zone, log: E.log, seed: E.seed, mods: Object.fromEntries(SIDES.map((s) => [s, g.players[s].ex ? { own: g.players[s].ex.own, impact: g.players[s].ex.impact, pierce: g.players[s].ex.pierce, focus: g.players[s].ex.focus } : null])) },
-        grow: R.grow && { cards: R.grow.cards, ember: R.grow.ember, kiln: R.grow.kiln, rerolls: R.grow.rerolls, hold: GROW.orbit[R.grow.cards.orbit || 0] },
+        grow: R.grow && { cards: R.grow.cards, ember: R.grow.ember, kiln: R.grow.kiln, rerolls: R.grow.rerolls, hold: GROW.orbit[R.grow.cards.orbit || 0], sup: supSnap(g) },
         draft: d && { id: d.id, n: d.n, left: r3(Math.max(0, d.until - g.time)), duo: d.duo, opts: d.opts, pick: d.pick, auto: d.auto, done: d.doneAt != null, reroll: canReroll(g) } };
     },
   };
@@ -62,6 +63,7 @@ export function expressInit(g, R, plan) {
   // 成長模式：出發時鎖定的永久支援（卡 → 等級）。重抽用自己的亂數序列，不動標準種子抽改裝的順序
   const cards = plan.grow && Object.fromEntries(plan.grow.filter((x) => x && GROW[x.card] && x.lv >= 1 && x.lv <= 3).map((x) => [x.card, x.lv]));
   R.grow = cards ? { cards, ember: { A: 0, B: 0 }, kiln: { A: 0, B: 0 }, rayUsed: false, rerolls: GROW.bloom[cards.bloom || 0], rnd: rng((plan.seed ^ 0x51ED270B) >>> 0) } : null;
+  if (R.grow) supInit(R.grow);
 }
 
 // ---------- 區與區之間 ----------
@@ -132,6 +134,7 @@ export function expressAdvance(g) {
   const at = (E.zone + 1) * Z;
   g.lt = at; E.zone++;
   clearZone(g, at);
+  supZone(g, E.zone);                                                           // 支援卡：這一區的委託結算、每區計數歸零
   payZone(g, R, E.zone);                                                        // 每完整通過一區：先記帳，退回大廳也不會重發
   growTransit(g);
   emit(g, { k: 'zone', zone: E.zone, lv: E.zone < EXPRESS.zones ? R.L.express.zones[E.zone] : null, boss: E.zone >= EXPRESS.zones ? R.L.express.boss : null });
@@ -187,7 +190,7 @@ export function expressFocus(g, side, kind) {
 
 // ---------- 成長模式：永久支援 ----------
 // 各卡 I / II / III 級的數值（索引 = 等級）
-export const GROW = { ember: [0, 4, 3, 2], ray: [0, 1, 2, 3], kiln: [0, 2, 4, 6], bloom: [0, 1, 1, 2], orbit: [0, 0.5, 1, 1.5], dawn: [0, 5, 10, 15] };
+export const GROW = { ember: [0, 4, 3, 2], ray: [0, 1, 2, 3], kiln: [0, 2, 4, 6], bloom: [0, 1, 1, 2], orbit: [0, 0.5, 1, 1.5], dawn: [0, 5, 10, 15], ...SUP };   // 後 24 張的效果在 gun-support.js
 // 晨光補給：I = 第二次轉場補 1；II = 第一次「有缺血」的轉場補 1；III = 兩次轉場各補 1。上限就是血量上限，滿血不留
 function growTransit(g) {
   const R = g.rail, G = R.grow, lv = G?.cards.ray, z = R.ex.zone;

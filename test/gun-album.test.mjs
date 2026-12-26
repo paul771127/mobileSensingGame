@@ -83,17 +83,17 @@ const ALB = 'public/assets/gun/market3d/album/';
   const draw = (A) => A.op({ op: 'draw', tx: tx(), rev: A.save.rev });
   // 沒過夜市：支援站沒開
   const Z = new Album(); Z.unlock('01'); assert.equal(Z.op({ op: 'draw', tx: tx(), rev: Z.save.rev }).why, 'closed');
-  // 最壞情況：亂數永遠抽到「已擁有」的那幾張 → 第 16 抽集滿
-  let A = station(() => 0); A.save.pass = 40;
-  let n = 0, firstNew = null; while (missing(A.save).length) { const r = draw(A); assert.ok(r.ok); n++; if (n === 1) firstNew = r.res.isNew; if (n > 20) break; }
-  assert.equal(firstNew, true, '第一抽必是新卡'); assert.equal(n, 16, '最慢第 16 抽集齊'); assert.equal(A.save.pass, 24); assert.equal(A.save.dust, 10 + 10 * COST.dup, '十次重複各轉 20 砂');
+  // 最壞情況：亂數永遠抽到「已擁有」的那幾張 → 第 88 抽集滿（1 + 29 × 3）
+  let A = station(() => 0); A.save.pass = 100;
+  let n = 0, firstNew = null; while (missing(A.save).length) { const r = draw(A); assert.ok(r.ok); n++; if (n === 1) firstNew = r.res.isNew; if (n > 120) break; }
+  assert.equal(firstNew, true, '第一抽必是新卡'); assert.equal(n, 88, '最慢第 88 抽集齊'); assert.equal(A.save.pass, 12); assert.equal(A.save.dust, 10 + 58 * COST.dup, '58 次重複各轉 20 砂');
   assert.equal(draw(A).why, 'full', '滿池關閉抽取'); assert.equal(drawPool(A.save).full, true); assert.equal(A.save.pity, 0);
-  const cv = A.op({ op: 'convert', tx: tx(), rev: A.save.rev }); assert.ok(cv.ok); assert.equal(A.save.pass, 23); assert.equal(A.save.dust, 10 + 200 + 20, '集滿後券直接換 20 砂');
-  // 第 16 抽前集滿：運氣好六抽就滿
-  let k = 0; A = station(() => (k++ % 6) / 6 + 0.01); A.save.pass = 6; for (let i = 0; i < 6; i++) assert.equal(draw(A).res.isNew, true); assert.equal(missing(A.save).length, 0); assert.equal(A.save.pity, 0);
+  const cv = A.op({ op: 'convert', tx: tx(), rev: A.save.rev }); assert.ok(cv.ok); assert.equal(A.save.pass, 11); assert.equal(A.save.dust, 10 + 1160 + 20, '集滿後券直接換 20 砂');
+  // 運氣好 30 抽就滿
+  let k = 0; A = station(() => (k++ % 30) / 30 + 0.01); A.save.pass = 30; for (let i = 0; i < 30; i++) assert.equal(draw(A).res.isNew, true); assert.equal(missing(A.save).length, 0); assert.equal(A.save.pity, 0);
   // 池與機率的說明
-  A = station(() => 0); A.save.pass = 9; assert.deepEqual(drawPool(A.save).pool.map((x) => +x.p.toFixed(4)), Array(6).fill(0.1667)); draw(A); draw(A); draw(A);
-  const P = drawPool(A.save); assert.ok(P.guaranteed && P.pool.length === 5 && P.pool.every((x) => !x.have && x.p === 0.2), '連兩次重複：下一抽只從缺卡抽');
+  A = station(() => 0); A.save.pass = 9; assert.deepEqual(drawPool(A.save).pool.map((x) => +x.p.toFixed(4)), Array(30).fill(0.0333)); draw(A); draw(A); draw(A);
+  const P = drawPool(A.save); assert.ok(P.guaranteed && P.pool.length === 29 && P.pool.every((x) => !x.have && x.p === 1 / 29), '連兩次重複：下一抽只從缺卡抽');
   // 無券連點、重送、修訂號
   A = station(() => 0.5); assert.equal(A.save.pass, 1); const t1 = tx(), rev = A.save.rev;
   const r1 = A.op({ op: 'draw', tx: t1, rev }); assert.ok(r1.ok && r1.res.isNew);
@@ -114,7 +114,7 @@ const ALB = 'public/assets/gun/market3d/album/';
   // 釘選與已讀
   assert.ok(A.op({ op: 'pin', id: '20' }).res.on); assert.equal(A.op({ op: 'pin', id: '02' }).ok, false); A.unlock('20'); assert.deepEqual(A.save.pins, [], '入冊後自動取下');
   assert.ok(A.save.unread.length > 0); A.op({ op: 'read', id: '20' }); assert.ok(!A.save.unread.includes('20')); A.op({ op: 'read', all: true }); assert.deepEqual(A.save.unread, []);
-  ok('支援站：1/6 等機率、連兩重複保底、最慢 16 抽、滿池關閉、指定兌換、升級封頂、無券連點、重送不重抽');
+  ok('支援站：1/30 等機率、連兩重複保底、最慢 88 抽、滿池關閉、指定兌換、升級封頂、無券連點、重送不重抽');
 }
 
 // ---------- E. 解鎖判定：每張的正例與差一項 ----------
