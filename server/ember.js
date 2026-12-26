@@ -43,7 +43,7 @@ export function createEmberHub({ newCode, send, info }) {
       if (code && !room) { send(ws, JSON.stringify({ type: 'ember_error', code: 'no_room', text: '找不到這個房號' })); return true; }
       if (!room) {
         const c = newCode((x) => rooms.has(x));
-        room = { code: c, sim: new EmberSim({ story: true }), clients: new Set(), seats: new Map(), last: Date.now() };
+        room = { code: c, sim: new EmberSim({ story: true, ready: true }), clients: new Set(), seats: new Map(), last: Date.now() };
         rooms.set(c, room);
       }
       if (room.sim.players.size >= MAX_PLAYERS) { send(ws, JSON.stringify({ type: 'ember_error', code: 'full', text: `房間已滿（最多 ${MAX_PLAYERS} 人）` })); return true; }
@@ -94,7 +94,7 @@ export function createEmberHub({ newCode, send, info }) {
         if (doSend) broadcast(room, { type: 'ember_state', state: room.sim.snapshot() });
       } catch (e) {
         console.error(`ember room ${code} error`, e);
-        room.sim = new EmberSim({ story: true });
+        room.sim = new EmberSim({ story: true, ready: true });
         for (const ws of room.clients) room.sim.addPlayer(ws.ember.id, ws.ember.name);
       }
     }

@@ -51,3 +51,7 @@
 ## 連線順暢度與部署
 
 部署說明見 docs/deploy.md：網頁全部用相對路徑（可掛在 /game/ 這類子路徑下），WebSocket 連「網站根目錄/ws」，新增連結或資源時不要寫以 / 開頭的絕對路徑。連線模式伺服器照時刻表每秒廣播 30 次（`server/ember.js`），客戶端用 `net-smooth.js` 內插別人與敵人、預測自己的走動（快照的 `ms` 是目前走動速度，不能自由走動時為 0）；只影響畫在哪，判定仍以伺服器為準。測試為 `node test/ember-smooth.test.mjs`。
+
+## 操作方式（使用者指定）
+
+電腦版強制用手機手把：鍵盤、滑鼠與實體手把都不能操作旅人（`play.js` 的 `localInputs`、`keyDown`），鍵盤只留 P 暫停與劇情的 Enter／Esc；開始前每位旅人都要有配對好的手機（`needPads`），手機斷線會自動暫停，暫停畫面有「配對手機手把」。配對碼存在分頁的 sessionStorage，重新整理後伺服器保留配對 120 秒可接回（`server/ember-pad.js` 的 `GRACE_MS`）。手機版（觸控裝置，`MOBILE`）用這支手機自己的傾斜操作，畫面上方有「校正」，虛擬搖桿只當沒有感測器時的備援。每一關開始前倒數 3 秒（`sim.js` 的 `READY_SECONDS`），這趟旅途每位旅人都按過一次「校正」才開打（`opts.ready`，測試預設關閉；輸入欄位 `zero` 是累計次數，快照的 `ready` 是 `{left, wait}`）。這些都不要改回去。

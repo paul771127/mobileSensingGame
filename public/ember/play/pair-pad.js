@@ -49,13 +49,14 @@ export function pairPad(press, choose, retry, pause) {
     s.hold = s.chant = false
     draw()
   }
-  function open() {
-    const index = +selector.value,
-      s = seats[index]
+  const saved = (i) => { try { return sessionStorage.getItem('ember-pad-' + i) } catch { return null } }
+  const save = (i, key) => { try { key ? sessionStorage.setItem('ember-pad-' + i, key) : sessionStorage.removeItem('ember-pad-' + i) } catch {} }
+  function open(index = +selector.value) {
+    const s = seats[index]
     if (s.ws) return draw()
     const socket = (s.ws = new WebSocket(new URL('../../ws', import.meta.url).href.replace(/^http/, 'ws')))
     draw()
-    socket.onopen = () => socket.send(JSON.stringify({ type: 'pad_open' }))
+    socket.onopen = () => socket.send(JSON.stringify({ type: 'pad_open', key: saved(index) || undefined })) // 帶上次的 key：重新整理後接回同一支手機
     socket.onclose = () => {
       if (s.ws === socket) {
         s.ws = null
@@ -76,6 +77,7 @@ export function pairPad(press, choose, retry, pause) {
         }
         if (s.ws !== socket) return
         url.hash = m.key
+        save(index, m.key)
         s.url = url.href
         draw()
       }
@@ -114,14 +116,19 @@ export function pairPad(press, choose, retry, pause) {
       }
     }
   }
-  selector.onchange = open
-  button.onclick = () => {
-    modal.showModal()
+  selector.onchange = () => open()
+  const showDialog = (text = '', seat) => {
+    if (seat != null) selector.value = seat
+    el('padAsk').textContent = text
+    if (!modal.open) modal.showModal()
     open()
   }
+  button.onclick = () => showDialog()
+  seats.forEach((_, i) => { if (saved(i)) open(i) }) // 重新整理：把上次配對的手機接回來
   el('padClose').onclick = () => modal.close()
   el('padStop').onclick = () => {
     const s = seats[+selector.value]
+    save(+selector.value, null)
     s.ws?.close()
     s.ws = null
     s.url = null
@@ -129,6 +136,9 @@ export function pairPad(press, choose, retry, pause) {
     modal.close()
   }
   return {
+    show: showDialog,
+    online: (i) => seats[i].online,
+    zero: (i) => seats[i].zero, // 按過幾次校正（不看連線狀態：按下那一刻就算）
     count() {
       return seats.reduce((n, s, i) => (s.online ? i + 1 : n), 0)
     },
@@ -145,7 +155,8 @@ export function pairPad(press, choose, retry, pause) {
         const phase = p ? state.phase : 'menu',
           pick = phase === 'levelup' ? p.pick : null
         const ultReady = !!p && p.race >= 0 && !p.ultCd
-        const key = [id, phase, state?.journeyId, state?.pauseVersion, pick && p.pickId, p?.race, p?.lg?.id].join('/')
+        const ask = !!p && !!state.ready && state.ready.wait.includes(id) // 進關卡的確認：還沒按過校正
+        const key = [id, phase, state?.journeyId, state?.pauseVersion, pick && p.pickId, p?.race, p?.lg?.id, ask, state?.stage, state?.realmIndex].join('/')
         // Update only the gauge. A full view resets held buttons and motion input.
         const battle = p && p.race >= 0 && ['intro','fight','clear'].includes(phase)
         const gauge = battle ? {
@@ -169,6 +180,7 @@ export function pairPad(press, choose, retry, pause) {
         view.paused = view.canPause && state.paused
         view.version = state?.pauseVersion
         if (battle) Object.assign(view,gauge)
+        view.ask = ask; view.ready = !!state?.ready
         if (battle && p.lg) { const k = SKILLS[p.lg.id]; view.skill = { id: k.id, name: k.name, move: k.move, active: k.active } }
         if (pick && !view.paused) {
           Object.assign(view, {

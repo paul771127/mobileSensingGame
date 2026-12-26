@@ -5,6 +5,7 @@ import {legacyArt} from './legacy/bridge.js'
 import {SKILLS, MOVES} from './legacy/skills.js'
 import {altarUi, skillIcon} from './altar-ui.js'
 import {theater, shotOf} from './story/theater.js'
+import {gravity, toHold, cleanHold} from './pad-hold.js'
 import {smoother, predictor} from './net-smooth.js'
 import {resolve as simResolve, useWorld as simWorld, PLAYER_R} from './sim.js'
 import * as tale from './story/rules.js'
@@ -219,7 +220,7 @@ const keymap = () => (mode === 'duo' ? KEYMAP.duo : KEYMAP.solo)
 function keyDown(code) {
   if (held.has(code)) return
   held.add(code)
-  keymap().forEach((k, i) => { if (k.atk.includes(code)) press[i].a++; if (k.dodge.includes(code)) press[i].d++; if (k.skill.includes(code)) press[i].s++ })
+  // 鍵盤與滑鼠不再出招（使用者指定：電腦版強制用手機手把）；這裡只記按住的鍵給介面用
 }
 addEventListener('keydown', (e) => {
   if (document.querySelector(".ritual[open]")) return
@@ -240,7 +241,33 @@ addEventListener('mouseup', (e) => { if (e.button === 0) held.delete('Mouse0') }
 addEventListener('contextmenu', (e) => e.preventDefault())
 // 觸控：虛擬搖桿與兩顆按鈕，對應一號座位
 const touch = { x: 0, z: 0, atk: false, ult: false }
-if (matchMedia('(pointer:coarse)').matches) $('touch').classList.add('on')
+// 手機版＝觸控裝置：用這支手機自己的傾斜操作。電腦版一律要配對手機手把，鍵盤與實體手把不能操作旅人（使用者指定）
+const MOBILE = matchMedia('(pointer:coarse)').matches
+if (MOBILE) $('touch').classList.add('on')
+// 手機版的傾斜：握法跟著畫面方向（直拿、橫拿），按「校正」以當下握姿為原點
+const tilt = { on: false, origin: null, latest: null, x: 0, z: 0, zero: 0 }
+const gripNow = () => cleanHold(((screen.orientation?.angle ?? window.orientation ?? 0) + 360) % 360)
+addEventListener('deviceorientation', (e) => {
+  if (!MOBILE || document.hidden || !Number.isFinite(e.beta) || !Number.isFinite(e.gamma)) return
+  tilt.latest = gravity(e.beta, e.gamma)
+  if (!tilt.on) return
+  const now = toHold(tilt.latest, gripNow())
+  if (!tilt.origin) tilt.origin = now
+  const clampAxis = (v) => max(-1, min(1, v))
+  tilt.x = clampAxis((now[0] - tilt.origin[0]) / 0.29); tilt.z = clampAxis((now[1] - tilt.origin[1]) / 0.29)
+  if (hypot(tilt.x, tilt.z) < 0.12) tilt.x = tilt.z = 0
+})
+for (const ev of ['orientationchange', 'resize']) addEventListener(ev, () => { tilt.origin = null; tilt.x = tilt.z = 0 }) // 轉了畫面：以新的握姿重新歸零
+$('tZero').addEventListener('click', async () => {
+  try {
+    if (!tilt.on && window.DeviceOrientationEvent?.requestPermission && (await DeviceOrientationEvent.requestPermission()) !== 'granted') throw Error()
+    if (!tilt.on) await window.DeviceMotionEvent?.requestPermission?.().catch(() => {})
+    tilt.on = isSecureContext && !!window.DeviceOrientationEvent
+  } catch { tilt.on = false }
+  tilt.origin = null; tilt.x = tilt.z = 0
+  tilt.zero++ // 送進模擬：進關卡的手把確認
+  $('tZero').textContent = tilt.on ? '校正' : '校正（無感測器，用搖桿）'
+})
 {
   const stick = $('stick'), knob = stick.firstElementChild
   const move = (e) => {
@@ -284,7 +311,7 @@ const phone=pairPad(press,pick,()=>{if(endReady())$('again').click()},requestPau
 function localInputs(seats, pads) {
   const maps = keymap(), out = []
   for (let i = 0; i < seats; i++) {
-    const k = maps[i]
+    const k = null // 鍵盤不再操作旅人（使用者指定：電腦版強制用手機手把；手機版用傾斜與觸控）
     let mx = 0, mz = 0, ah = false, c = false
     if (k) {
       const on = (list) => list.some((c) => held.has(c))
@@ -292,8 +319,10 @@ function localInputs(seats, pads) {
     }
     if (i === 0 && touch.ult) c = true
     if (i === 0 && (touch.x || touch.z || touch.atk)) { mx = mx || touch.x; mz = mz || touch.z; ah = ah || touch.atk }
+    const own = i === 0 && MOBILE && tilt.on && !mx && !mz && (tilt.x || tilt.z) // 手機版：這支手機自己的傾斜
+    if (own) { mx = tilt.x; mz = tilt.z }
     // 單人與連線：第一支手把併入一號；同機合作：手把依序當第三、四位
-    const pad = mode === 'duo' ? pads[i - 2] : i === 0 ? pads[0] : null
+    const pad = null // 實體手把同樣停用
     if (pad) {
       if (pad.mx || pad.mz) { mx = pad.mx; mz = pad.mz }
       if (pad.atkDown) press[i].a++
@@ -302,9 +331,9 @@ function localInputs(seats, pads) {
       ah = ah || pad.atk; c = c || pad.ult
     }
     const remote=phone.input(i)
-    const tilt=!!remote&&!mx&&!mz
-    if(tilt){mx=remote.x||0;mz=remote.z||0}
-    out.push({ mx, mz, a: press[i].a, d: press[i].d, s: press[i].s, ah:ah||!!remote?.hold, c:c||!!remote?.chant, tilt,zero:remote?.zero })
+    const lean=!!remote&&!mx&&!mz
+    if(lean){mx=remote.x||0;mz=remote.z||0}
+    out.push({ mx, mz, a: press[i].a, d: press[i].d, s: press[i].s, ah:ah||!!remote?.hold, c:c||!!remote?.chant, tilt:lean||!!own, zero:(phone.zero(i)||0)+(i===0?tilt.zero:0) })
   }
   return out
 }
@@ -323,6 +352,10 @@ function togglePause() {
   if (playing()) requestPause(!state.paused, state.pauseVersion)
 }
 $('pause').onclick = $('resume').onclick = togglePause
+// 暫停時重新配對手把（重新整理或手機斷線後用）
+$('pausePair').onclick = () => phone.show('', padSeats().find((i) => !phone.online(i)) ?? 0)
+const padSeats = () => (MOBILE ? [] : mode === 'duo' ? [...Array(sim?.players.size || 2).keys()] : [0])
+let padsWere = ''
 // 暫停中回主選單：這趟旅途不保留，所以要按兩下確認（已入帳的逐關點數不受影響）
 const MENU_ASK = '回主選單', MENU_SURE = '再按一次確認（這趟旅途不保留）'
 $('toMenu').onclick = () => {
@@ -341,6 +374,7 @@ function pauseUI() {
     touch.atk = false
     $('sound').open = false
     $('toMenu').textContent = MENU_ASK
+    $('pausePair').hidden = MOBILE
     $('resume').focus()
   } else if (!paused && pausedAt !== null) {
     const elapsed = performance.now() - pausedAt
@@ -349,9 +383,17 @@ function pauseUI() {
     pausedAt = null
   }
 }
+// 電腦版：開始前每位旅人都要有配對好的手機
+function needPads(n, text) {
+  if (MOBILE) return false
+  for (let i = 0; i < n; i++) if (!phone.online(i)) { phone.show(text + '（' + '一二三四'[i] + '號還沒配對）', i); return true }
+  return false
+}
 function startLocal(kind) {
+  if (kind === 'solo' && needPads(1, '電腦版要用手機當手把，請先掃碼配對')) return
+  if (kind === 'duo' && needPads(max(2, phone.count()), '同機合作每位旅人各用一支手機，請依序配對')) return
   mode = kind
-  sim = new EmberSim({ manualPicks: true, story: true })
+  sim = new EmberSim({ manualPicks: true, story: true, ready: true })
   // 同機合作的每個座位都用這台裝置的存檔物品
   sim.addPlayer('k0', $('name').value || '旅人一', null, carry(profile))
   if (kind === 'duo') for(let i=1;i<max(2,phone.count());i++)sim.addPlayer('k'+i,'旅人'+'一二三四'[i],null,carry(profile))
@@ -385,6 +427,7 @@ function drawWith(fn) {
   try { fn() } finally { state = real }
 }
 function connect(room) {
+  if (needPads(1, '電腦版要用手機當手把，請先掃碼配對')) return
   mode = 'net'
   netSmooth.reset(); netMe.reset(); netRtt = null
   let cid = null
@@ -714,13 +757,34 @@ function updatePicks() {
   if(first?.kind==='road')$('pickTime').textContent=state.pickLeft==null?'可慢慢選擇，旅金和裝備只保留至本趟結束':Math.ceil(state.pickLeft)+' 秒後'+(trade?'自動放棄交易':'按游標投票')
   if (key === pickKey) return
   pickKey = key
-  const keys = (p) => mode === 'duo' ? (p.slot === 0 ? 'A／D 選擇，J 確定' : p.slot === 1 ? '←／→ 選擇，. 確定' : '手把左右選擇，A 確定') : 'A／D 或 ←／→ 選擇，J 確定，也可直接點選'
+  const keys = (p) => mode === 'duo' ? (p.slot === 0 ? 'A／D 選擇，J 確定' : p.slot === 1 ? '←／→ 選擇，. 確定' : '手把左右選擇，A 確定') : '直接點選，或在手機手把上選'
   $('picks').innerHTML = mine.map((p) => `<div class="pickrow" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
     <h3>${esc(p.name)}　<em>${RACES[p.race]}・${JOBS[p.job]}　Lv.${p.level}</em>${p.pend > 1 ? `　還有 ${p.pend} 次` : ''}<small>${keys(p)}</small></h3>
     ${pathLine(p)}
     <div class="opts">${p.pick.opts.map((o,i)=>pickCard(p,o,i)).join('')}</div></div>`).join('')
     + (mine.length ? '' : '<p class="note">等待同伴完成選擇。</p>')
     + (waiting.length ? `<p class="note">等待 ${waiting.map((p) => esc(p.name)).join('、')} 做出選擇…</p>` : '')
+}
+// 手把狀態：電腦版的手機斷線就自動暫停，暫停畫面顯示哪一支沒連上
+function padWatch() {
+  const seats = playing() ? padSeats() : [], off = seats.filter((i) => !phone.online(i))
+  const sig = seats.map((i) => (phone.online(i) ? 1 : 0)).join('')
+  if (playing() && off.length && sig !== padsWere && !state.paused) requestPause(true, state.pauseVersion)
+  padsWere = sig
+  $('pausePads').textContent = off.length ? off.map((i) => '一二三四'[i] + '號手把未連線').join('、') + '——請重新配對' : seats.length ? '手把都已連線' : ''
+}
+// 進關卡的倒數與手把確認
+function readyHud() {
+  const r = state && !state.paused && state.phase === 'intro' ? state.ready : null
+  $('ready').classList.toggle('on', !!r)
+  const mine = !!r && r.wait.includes(mode === 'net' ? myId : 'k0')
+  $('tZero').classList.toggle('ask', mine)
+  if (!r) return
+  const who = state.players.filter((p) => r.wait.includes(p.id)).map((p) => esc(p.name))
+  const html = `<b>${r.left > 0 ? Math.ceil(r.left) : '…'}</b>` + (who.length
+    ? `<span class="wait">請按一下「校正」確認手把：${who.join('、')}</span><span>握好手機再按，確認後才開始</span>`
+    : '<span class="ok">手把已確認</span><span>握姿變了可以再按一次「校正」</span>')
+  if ($('ready').innerHTML !== html) $('ready').innerHTML = html
 }
 function updateHud(now) {
   if ($('banner').classList.contains('on') && now > bannerUntil) $('banner').classList.remove('on')
@@ -740,9 +804,9 @@ function updateHud(now) {
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : i === 3 ? 'elite' : ''}"></i>`).join('')
     document.title = `燼之旅　｜　${state.realm}`
     $('stage').innerHTML = `<b>${state.realm}</b>${stageLabel(state, state.stages)}　${esc(state.stageName)}${state.difficulty ? `　難度 ${state.difficulty}` : ''}${state.partyFactor>1?`　敵人血量與攻擊 ×${state.partyFactor}`:""}<span id="pips">${pips}</span><small id="wave"></small>`
-    $('help').innerHTML = mode === 'duo'
-      ? '一號 <kbd>WASD</kbd> 移動 <kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身 <kbd>L</kbd> 按住詠唱 <kbd>I</kbd> 傳承<br>二號 方向鍵 移動 <kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身 <kbd>,</kbd> 按住詠唱 <kbd>M</kbd> 傳承<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活'
-      : `<kbd>WASD</kbd>／方向鍵 移動　<kbd>J</kbd> 攻擊　<kbd>K</kbd>／<kbd>空白</kbd> 閃身　<kbd>L</kbd> 按住詠唱大招　<kbd>I</kbd> 傳承技能${mode === 'net' ? '<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活' : ''}`
+    $('help').innerHTML = MOBILE
+      ? '傾斜手機移動（先按上方「校正」）　右下按鈕攻擊、閃身、詠唱、傳承'
+      : '用手機手把操作：傾斜移動，按鈕攻擊與閃身　<kbd>P</kbd> 暫停（可重新配對手把）' + (mode !== 'solo' ? '<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活' : '')
   }
   const w = $('wave')
   if (w) w.textContent = state.phase === 'fight' && !state.boss ? state.objective+' '+(state.route==='siege'?'':`第 ${state.wave + 1}／${state.waves} 波　剩餘 ${state.enemies.length}`) : ''
@@ -1122,7 +1186,7 @@ function step(now) {
   last = now
   const pads = readPads()
   if (mode === 'solo' || mode === 'duo') {
-    const want = mode === 'duo' ? min(MAX_PLAYERS, max(phone.count(),2 + pads.length)) : 1
+    const want = mode === 'duo' ? min(MAX_PLAYERS, max(phone.count(), 2)) : 1
     // 同機合作：每多接一支手把就多一位旅人
     for (let i = sim.players.size; i < want; i++) sim.addPlayer('k' + i, `旅人${'一二三四'[i]}`, null, carry(profile))
     localInputs(sim.players.size, pads).forEach((inp, i) => sim.setInput('k' + i, inp))
@@ -1136,6 +1200,7 @@ function step(now) {
     if (now - pingAt > 2000) { pingAt = now; ws.send(JSON.stringify({ type: 'ember_ping', t: now })) }
   }
   phone.sync(state,mode,myId)
+  padWatch(); readyHud()
   if (state?.paused) return
   if (playStory(dt, now)) return // 過場中：畫劇情，不畫戰場
   netView(dt, now)

@@ -46,6 +46,27 @@ try {
     await display.wait(()=>display.msgs.some(m=>m.type==='offline'),'手把斷線')
     display.ws.close(); stranger.ws.close()
     console.log('✓ 手機配對、拒絕第二手把、輸入與斷線')
+    // 顯示端重新整理：帶著原本的配對碼回來就接上同一支手機，手機不必重掃
+    {
+      const d1 = client(), pad = client()
+      await Promise.all([d1.open, pad.open])
+      d1.send({ type: 'pad_open' })
+      const { key } = await d1.wait(() => d1.msgs.find((m) => m.type === 'pad_key'), '配對碼')
+      pad.send({ type: 'pad_join', key }); await d1.wait(() => d1.msgs.some((m) => m.type === 'online'), '上線')
+      d1.ws.close(); await new Promise((r) => setTimeout(r, 150))
+      assert.ok(!pad.msgs.some((m) => m.type === 'expired'), '顯示端離線時手機不會立刻被踢掉')
+      const thief = client(); await thief.open; thief.send({ type: 'pad_join', key })
+      await thief.wait(() => thief.msgs.some((m) => m.type === 'expired'), '別的手機不能趁機佔位'); thief.ws.close()
+      const d2 = client(); await d2.open
+      d2.send({ type: 'pad_open', key })
+      assert.equal((await d2.wait(() => d2.msgs.find((m) => m.type === 'pad_key'), '接回配對')).key, key)
+      await d2.wait(() => d2.msgs.some((m) => m.type === 'online'), '手機仍在線')
+      pad.send({ type: 'pad_zero' }); await d2.wait(() => d2.msgs.some((m) => m.type === 'pad_zero'), '接回後輸入照常')
+      const d3 = client(); await d3.open; d3.send({ type: 'pad_open', key })
+      assert.notEqual((await d3.wait(() => d3.msgs.find((m) => m.type === 'pad_key'), '另開分頁')).key, key, '配對使用中時，別的分頁拿不到同一組')
+      d2.ws.close(); d3.ws.close(); pad.ws.close()
+      console.log('✓ 重新整理後接回原本的手機配對')
+    }
   }
   // 路由：遊玩入口、畫廊與既有遊戲都還在
   for (const p of ['/ember/play', '/ember/play/play.js', '/ember/play/sim.js', '/ember/kit.js', '/ember', '/ember/art.js', '/island', '/display', '/']) assert.equal((await get(p)).status, 200, p);
@@ -117,7 +138,13 @@ try {
   assert.ok(Math.abs(mine(b, joinedB.you).x - bx) < 0.2, '乙沒有被甲的輸入帶走');
   assert.ok(b.events.some((e) => e.k === 'swing' && e.id === joinedB.you), '乙的出手事件有廣播');
   a.send({ type: 'ember_input', mx: 0, mz: 0, a: 0, d: 0 });
+  // 進關卡的手把確認：倒數結束後還要兩人都按過校正才開打
+  await a.wait(() => a.state.ready && a.state.ready.left === 0, '倒數結束'); assert.equal(a.state.phase, 'intro'); assert.equal(a.state.ready.wait.length, 2);
+  a.send({ type: 'ember_input', mx: 0, mz: 0, a: 0, d: 0, zero: 1 });
+  await b.wait(() => b.state.ready && b.state.ready.wait.length === 1 && b.state.ready.wait[0] === joinedB.you, '甲確認後只等乙');
+  b.send({ type: 'ember_input', mx: 0, mz: 0, a: 1, d: 0, zero: 1 });
   await a.wait(() => a.state.phase === 'fight' && a.state.enemies.length === 3, '雙人第一波有三隻赤角靈');
+  console.log('✓ 進關卡倒數，全員按過校正才開打');
   await b.wait(() => b.state.phase === 'fight' && b.state.field?.length, '乙收到場景機關');
   const props = state => state.field.filter(o => ['jar','crate','barrel'].includes(o.type)).map(({id,type,x,z})=>[id,type,x,z]);
   assert.equal(props(a.state).length,4);

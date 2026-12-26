@@ -1,5 +1,6 @@
 // A pad controls one browser, never a player ID supplied by the phone.
 import { randomBytes } from 'node:crypto'
+export const GRACE_MS = 120000 // 顯示端離線後配對保留多久
 export function padRelay(send) {
   const displays = new Map()
   const notify = (ws, data) => send(ws, JSON.stringify(data))
@@ -8,11 +9,17 @@ export function padRelay(send) {
     if (!pair) return
     ws.padPair = null
     if (pair.display === ws) {
-      displays.delete(pair.key)
-      if (pair.pad) {
-        pair.pad.padPair = null
-        notify(pair.pad, { type: 'expired' })
-      }
+      // 顯示端離線（多半是重新整理）：配對保留一小段時間，同一個分頁帶著原本的 key 回來就接上，手機不必重掃
+      pair.display = null
+      pair.timer = setTimeout(() => {
+        if (pair.display) return
+        displays.delete(pair.key)
+        if (pair.pad) {
+          pair.pad.padPair = null
+          notify(pair.pad, { type: 'expired' })
+        }
+      }, GRACE_MS)
+      pair.timer.unref?.()
     } else {
       pair.pad = null
       notify(pair.display, { type: 'offline' })
@@ -20,6 +27,15 @@ export function padRelay(send) {
   }
   function handle(ws, m) {
     if (m?.type === 'pad_open' && !ws.padPair) {
+      const old = typeof m.key === 'string' ? displays.get(m.key) : null
+      if (old && !old.display) { // 重新整理後接回原本的配對
+        clearTimeout(old.timer)
+        old.display = ws
+        ws.padPair = old
+        notify(ws, { type: 'pad_key', key: old.key })
+        if (old.pad) notify(ws, { type: 'online' })
+        return true
+      }
       const key = randomBytes(18).toString('hex')
       ws.padPair = { key, display: ws, pad: null }
       displays.set(key, ws.padPair)

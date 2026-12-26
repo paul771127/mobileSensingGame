@@ -83,6 +83,9 @@ kbd{font:inherit;font-weight:bold;background:#ffffff26;border-radius:.4em;paddin
 table.stats{border-collapse:collapse;font-weight:normal}table.stats td,table.stats th{padding:.3em 1.1em;border-bottom:1px solid #ffffff22}
 #touch{position:absolute;inset:0;display:none;pointer-events:none}
 #touch.on{display:block}
+#touch #tZero{left:50%;top:2vmin;transform:translateX(-50%);width:auto;height:auto;border-radius:1.2em;padding:.35em 1em;font-size:1em}#touch #tZero.ask{background:#ffd36a;color:#231400}
+#ready{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;padding:.8em 1.6em;border-radius:.8em;background:#120a1cd9;border:1px solid #ffd36a88;display:none;pointer-events:none;z-index:4}#ready.on{display:block}#ready b{display:block;font-size:3em;color:#ffd36a;line-height:1.1}#ready span{display:block;margin-top:.3em}#ready .wait{color:#ff9a7a}#ready .ok{color:#8fe08a}
+#pausePads{display:block;margin-top:.3em;opacity:.8}
 #stick{position:absolute;left:4vw;bottom:22vh;width:30vmin;height:30vmin;border-radius:50%;background:#ffffff1a;border:2px solid #ffffff44;pointer-events:auto}
 #stick i{position:absolute;left:50%;top:50%;width:42%;height:42%;margin:-21%;border-radius:50%;background:#ffffff66}
 #touch button{position:absolute;pointer-events:auto;width:19vmin;height:19vmin;border-radius:50%;padding:0;font-size:1.3em;background:#ffffff33;border:2px solid #ffffff66}
@@ -100,6 +103,7 @@ addEventListener('unhandledrejection', (e) => window.emberReport(e.reason))
 <div id="paused" hidden>
   <strong>全隊暫停中</strong><p>任何旅人都能繼續遊戲</p>
   <button class="go" id="resume">▶ 繼續遊戲</button>
+  <button id="pausePair" style="margin-top:.9em">配對手機手把</button><small id="pausePads"></small>
   <button id="toMenu" style="margin-top:.9em">回主選單</button>
 </div>
 <details id="sound">
@@ -114,7 +118,8 @@ addEventListener('unhandledrejection', (e) => window.emberReport(e.reason))
 <div class="hud" id="help"></div>
 <div id="storyBrief" hidden><b></b><span></span></div>
 <div id="story" hidden><small class="title"></small><b class="who"></b><p class="line"></p><div class="bar"><i></i></div><div class="row"><button id="storyFast">快轉 ▸▸</button><button id="storySkip">略過 ▸|</button><span class="note"></span></div></div>
-<div id="touch"><div id="stick"><i></i></div><button id="tSkill">傳</button><button id="tUlt">詠</button><button id="tDodge">閃</button><button id="tAtk">攻</button></div>
+<div class="hud" id="ready"></div>
+<div id="touch"><button id="tZero">校正</button><div id="stick"><i></i></div><button id="tSkill">傳</button><button id="tUlt">詠</button><button id="tDodge">閃</button><button id="tAtk">攻</button></div>
 
 <div class="panel on" id="menu">
   <h1>燼之旅<small>夕楓城至蝕日殿　·　八境</small></h1>
@@ -125,9 +130,9 @@ addEventListener('unhandledrejection', (e) => window.emberReport(e.reason))
   <p class="note">每次開新旅途，每位旅人隨機抽一組種族與已解鎖的職業。每境 8 關，第 4 關迎戰菁英，第 8 關挑戰首領。岔路由全隊投票，旅金、裝備與奇遇由各人決定。流派隨機出現，按取得順序輪替出招，可逐招精修。重試保留選擇。<br>打破木箱、陶瓶或追擊長腳寶箱，靠近拾取寶物。火藥桶會炸傷雙方，注意砲線、岩漿與地刺。<br>
   擊倒敵人得經驗，依各人造成的傷害分配，等級每人各自計算；升級後在過關時三選一強化。<br>
   每過一小關、擊敗境主都有餘燼點數，落敗只要有交戰也能帶走一些；打倒最後一位首領另有通關獎勵。點數可到餘燼商店換永久物品或解鎖職業（起始可抽劍士與重錘衛），並開放更高難度；等級與強化每趟歸零，商店物品跨旅途保留。<br>
-  單人：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵移動（八方向）　<kbd>J</kbd>／<kbd>Z</kbd>／滑鼠左鍵 攻擊　<kbd>K</kbd>／<kbd>X</kbd>／<kbd>空白</kbd> 閃身　<kbd>L</kbd> 按住詠唱大招　<kbd>I</kbd>／<kbd>V</kbd> 傳承技能<br>
-  同機鍵盤：一號 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>＋<kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身　二號 方向鍵＋<kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身（或數字鍵盤 <kbd>1</kbd> <kbd>2</kbd>）　傳承技能：一號 <kbd>I</kbd>、二號 <kbd>M</kbd>　另接手把或配對手機可再加入，最多四人<br>
-  手把：左搖桿或十字鍵移動　<kbd>A</kbd>／<kbd>X</kbd> 攻擊　<kbd>B</kbd>／<kbd>RB</kbd> 閃身　<kbd>Y</kbd>／<kbd>LB</kbd> 詠唱　<kbd>LT</kbd> 傳承技能　　觸控裝置會顯示虛擬搖桿</p>
+  <b>電腦版一律用手機當手把</b>（不能用鍵盤或實體手把操作）：先按「手機手把」掃碼配對，同機合作每位旅人各配一支。傾斜移動，按鈕攻擊、閃身、詠唱與傳承技能；暫停畫面也能重新配對。<br>
+  手機版：直接在手機上開這一頁，傾斜手機移動（先按畫面上方的「校正」），右下按鈕攻擊與閃身；沒有感測器時可用左下的虛擬搖桿。<br>
+  每一關開始前倒數 3 秒，這趟旅途第一次要每位旅人按一下「校正」確認手把正常才開打。鍵盤只剩 <kbd>P</kbd> 暫停、<kbd>Enter</kbd>／<kbd>Esc</kbd> 快轉或略過劇情。</p>
   <p class="note"><a href="realms.html">七境巡覽</a>　·　<a href="studio.html">夕楓演練</a>　·　<a href="../">旅人畫廊</a>　·　<a href="../../">回首頁</a></p>
 </div>
 <div class="panel" id="lobby">
@@ -139,7 +144,7 @@ addEventListener('unhandledrejection', (e) => window.emberReport(e.reason))
   <p class="note">同一個網路的電腦或手機開啟上面的網址即可加入，最多四人。途中加入的旅人會當場抽選種族與職業。</p>
 </div>
 <dialog id="padDialog">
-  <h2>手機手把</h2><select id="padSeat" aria-label="配對座位"><option value="0">一號 · 單人／連線／同機</option><option value="1">二號 · 同機</option><option value="2">三號 · 同機</option><option value="3">四號 · 同機</option></select><p id="padStatus">正在配對…</p>
+  <h2>手機手把</h2><p id="padAsk" style="color:#ffd36a;font-weight:700"></p><select id="padSeat" aria-label="配對座位"><option value="0">一號 · 單人／連線／同機</option><option value="1">二號 · 同機</option><option value="2">三號 · 同機</option><option value="3">四號 · 同機</option></select><p id="padStatus">正在配對…</p>
   <img id="padQr" alt="掃碼連接手把" width="196" height="196">
   <p>同機合作請依序選座位，每支手機各掃一次。連線玩家各自配對一號。按校正授權體感，需 HTTPS。</p>
   <a id="padLink" target="_blank" rel="noopener">開啟手把</a>　<button id="padClose">返回</button> <button id="padStop">解除配對</button>

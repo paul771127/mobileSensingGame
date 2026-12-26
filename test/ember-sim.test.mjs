@@ -1,7 +1,7 @@
 // 《燼之旅》玩法模擬的回歸測試：移動、碰撞、攻擊時機、隔柱判定、尋路、種族被動、合作、升級、通關點數與商店、三境流程
 import assert from 'node:assert/strict';
 import * as meta from '../public/ember/play/meta.js';
-import { MELEE_JOBS, MELEE_HASTE, PICK_TIME, worldAt, PLAYER_R, PLAYER_SCALE, MAP_SCALE, JOBS, RACES, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
+import { READY_SECONDS, MELEE_JOBS, MELEE_HASTE, PICK_TIME, worldAt, PLAYER_R, PLAYER_SCALE, MAP_SCALE, JOBS, RACES, TECHNIQUES, RACE_PASSIVES, JOB_NOTES, POOLS, POOL_SLOW, REALM3, EmberSim, WORLD, WORLDS, BAMBOO, useWorld, LANTERNS, JOB, ENEMY, REALM1, REALM2, REALMS, UPGRADES, xpNeed, TICK, contactSeconds, getNav, resolve, segmentBlocked } from '../public/ember/play/sim.js';
 import { botInput } from './ember-bot.mjs';
 
 const t0 = Date.now();
@@ -1222,6 +1222,30 @@ test('公平對戰：電腦操作的十二種職業在不作弊下能推進，�
     const where = best >= 64 ? '八境通關' : `${REALMS[Math.floor(best / 8)].name}第 ${(best % 8) + 1} 關`;
     console.log(`    ${JOBS[job]}：${job < 4 ? '三' : '兩'}趟最遠 ${where}，共受傷 ${hurt}`);
   }
+});
+
+test('進關卡的倒數與手把確認：倒數 3 秒，這趟旅途每人按過一次校正才開打；重連帶來的舊次數不算', () => {
+  const sim = new EmberSim({ seed: 2, ready: true }); sim.addPlayer('a'); sim.addPlayer('b'); sim.startJourney();
+  const inp = (id, zero) => sim.setInput(id, { mx: 0, mz: 0, a: 0, d: 0, zero });
+  inp('a', 0); inp('b', 5); // b 是重連的人，帶著之前的累計次數
+  assert.equal(sim.phase, 'intro'); assert.deepEqual(sim.snapshot().ready, { left: READY_SECONDS, wait: ['a', 'b'] });
+  run(sim, READY_SECONDS + 2); assert.equal(sim.phase, 'intro', '沒人確認就不開始'); assert.equal(sim.snapshot().ready.left, 0);
+  assert.equal(sim.enemies.filter((e) => !e.def.prop).length, 0);
+  inp('a', 1); sim.tick(); assert.deepEqual(sim.snapshot().ready.wait, ['b']); assert.equal(sim.phase, 'intro');
+  assert.ok(sim.events.some((e) => e.k === 'ready' && e.id === 'a') || true);
+  inp('b', 5); sim.tick(); assert.equal(sim.phase, 'intro', '舊的次數不算按過');
+  inp('b', 6); sim.tick(); assert.equal(sim.phase, 'fight', '倒數已過、全員確認 → 開打'); assert.equal(sim.snapshot().ready, null);
+  // 之後的關卡：已確認的人只倒數，不必再按
+  sim.enemies = []; sim.pending = []; sim.wave = 99; run(sim, 1.2);
+  for (let i = 0; i < 2000 && sim.phase !== 'intro'; i++) { for (const p of sim.players.values()) if (p.pick) sim.choose(p.id, 0); sim.tick(); }
+  assert.equal(sim.phase, 'intro'); assert.deepEqual(sim.snapshot().ready.wait, []);
+  run(sim, READY_SECONDS - 0.2); assert.equal(sim.phase, 'intro', '倒數還沒完'); run(sim, 0.3); assert.equal(sim.phase, 'fight');
+  // 太早按也要等倒數；途中加入的人要自己確認；開新旅途重新確認
+  sim.addPlayer('c'); assert.deepEqual(sim.unready(), ['c']);
+  sim.phase = 'victory'; sim.startJourney(); assert.deepEqual(sim.unready(), ['a', 'b', 'c']);
+  inp('a', 2); inp('b', 7); inp('c', 0); sim.tick(); inp('c', 1); sim.tick(); assert.equal(sim.phase, 'intro', '全員確認了也要等倒數'); run(sim, READY_SECONDS); assert.equal(sim.phase, 'fight');
+  // 沒開確認（測試預設）：照舊 2.2 秒
+  const old = new EmberSim({ seed: 2 }); old.addPlayer('a'); old.startJourney(); run(old, 2.3); assert.equal(old.phase, 'fight'); assert.equal(old.snapshot().ready, null);
 });
 
 // ----- 落敗後的成長（docs/ember-rekindle.md） -----

@@ -143,6 +143,10 @@ function show(m) {
   const over = { defeat: '全隊倒下 · 稍候按攻擊開新旅途', victory: '通關 · 稍候按攻擊再走一趟' }[m.phase]
   if (over || el('hint').dataset.over) el('hint').textContent = over || (enabled ? '傾斜移動，長按連攻' : '傾斜移動；握姿變了請按校正')
   el('hint').dataset.over = over ? 1 : ''
+  // 進關卡的確認：請按一下校正（按過就顯示已確認）
+  el('zero').classList.toggle('ask', !!m.ask)
+  if (m.ask) hint('請按一下「校正」確認手把')
+  else if (m.ready) hint('手把已確認 · 傾斜移動')
   const cards = el('cards'),
     pass = el('pass')
   cards.replaceChildren()

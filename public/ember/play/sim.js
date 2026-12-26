@@ -630,6 +630,7 @@ const RACE_UP = [
   '連擊護身的護盾量 +4', '靜心追擊的傷害倍率 +0.35', '狐步的加速時間 +0.8 秒', '龍鱗的護盾 +15',
   '踏雪縮短的大招冷卻再 +0.25 秒', '潮息的護盾量 +1', '藏果的護盾量 +3%', '春芽的護盾 +3',
 ]
+export const READY_SECONDS = 3 // 進關卡的倒數秒數（使用者指定要先倒數並確認校正）
 export const LEVEL_HEAL = 0.2 // 升級時回復的體力，占體力上限的比例
 export const PICK_TIME = 15 // 選強化的時限，逾時自動選游標所在的那一項
 function barrier(p,amt,duration=10) {
@@ -781,9 +782,11 @@ export class EmberSim {
     i.c = !!inp.c // 詠唱大招（按住或搖晃中）
     i.ah = !!inp.ah
     i.tilt=!!inp.tilt
+    if(p.zero===undefined)p.zero=Number.isSafeInteger(inp.zero)?inp.zero:0 // 第一筆只當基準（重連的人帶著舊的累計次數，不算按過）
     if(Number.isSafeInteger(inp.zero)&&inp.zero>0&&inp.zero!==p.zero){
       p.zero=inp.zero
       p.faceForward=true
+      if (!p.ok) { p.ok = true; this.emit({ k: 'ready', id: p.id }) } // 按過校正：這趟旅途的手把確認完成
     }
   }
   // 種族八選一；職業只從這位旅人已解鎖的職業裡抽
@@ -805,6 +808,7 @@ export class EmberSim {
     this.journeyId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + '-' + this.journey
     this.defeats = 0; this.award = null; this.tally = { seq: 0, total: 0 }; this.gain = 0
     story.reset(this)
+    for (const p of this.players.values()) p.ok = false // 每趟旅途重新確認一次手把
     for (const p of this.players.values()) if (p.nextPerks) { p.perks = p.nextPerks; p.nextPerks = null }
     // 難度不超過在場旅人中開放得最高的那一位（選難度的人可能已經離開）
     this.difficulty = min(this.nextDifficulty, max(0, ...[...this.players.values()].map((p) => p.perks.diff)))
@@ -935,7 +939,8 @@ export class EmberSim {
     if (this.phase === 'levelup') return this.updatePicks()
     for (const p of this.players.values()) this.updatePlayer(p, dt)
     if (this.phase === 'victory') return
-    if (this.phase === 'intro') { if (this.pt >= 2.2) { this.phase = 'fight'; this.pt = 0; this.spawnWave(0) } return }
+    // 進關卡：先倒數；開了確認（opts.ready）時還要每位旅人這趟旅途都按過一次校正才開打
+    if (this.phase === 'intro') { if (this.pt >= (this.opts.ready ? READY_SECONDS : 2.2) && !this.unready().length) { this.phase = 'fight'; this.pt = 0; this.spawnWave(0) } return }
     if (this.phase === 'clear') {
       collect(this,segmentBlocked)
       if (this.pt >= 2.8) this.afterClear()
@@ -996,6 +1001,7 @@ export class EmberSim {
     } else this.gap = 0
   }
 
+  unready() { return this.opts.ready ? [...this.players.values()].filter((p) => !p.ok).map((p) => p.id) : [] }
   skipStory(id) { return story.skip(this, id) }
   fastStory(id) { return story.fast(this, id) }
   // 小關結束後：有人還有升級沒選就先選強化，否則直接前進
@@ -2577,6 +2583,7 @@ export class EmberSim {
       paused: this.paused, pauseVersion: this.pauseVersion,
       phase: this.phase, time: r3(this.time), pt: r3(this.pt), journey: this.journey, journeyId: this.journeyId, difficulty: this.difficulty, nextDifficulty: this.nextDifficulty, award: this.phase === 'victory' ? this.award : null,
       story: story.snap(this), flames: this.flames, ending: this.ending,
+      ready: this.opts.ready && this.phase === 'intro' ? { left: r3(max(0, READY_SECONDS - this.pt)), wait: this.unready() } : null,
       tally: this.tally, gain: this.gain, pickFor: this.phase === 'levelup' ? this.afterPick : '',
       realm: this.realm.name, realmIndex: this.realmIndex, realms: REALMS.length, pickLeft: this.opts.manualPicks ? null : this.phase === 'levelup' ? r3(max(0, PICK_TIME - this.pt)) : 0,
       stage: this.stage, stages: this.realm.stages.length, stageName: st.name, hint: st.hint, elite: !!st.elite, boss: !!st.boss,
