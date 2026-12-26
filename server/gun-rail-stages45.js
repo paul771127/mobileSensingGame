@@ -9,6 +9,7 @@ import { STAGES, enterBoss, bossPos, snapBase, spawnProp, tier } from './gun-rai
 
 const SIDES = ['A', 'B'];
 import { magOf } from '../public/gun/mods-shared.js';
+import { supPick } from './gun-support.js';
 const SGN = { L: -1, R: 1 };
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const live = (g) => SIDES.filter((s) => g.players[s].connected);
@@ -137,7 +138,7 @@ function forkDecide(g, i, pick, by, pr) {
   K.queue.push(...forkWave(i, pick).map((e) => { const o = { ...e, zl: 4 }; for (const k of ['sb', 'cb', 'as', 'fb', 'ab', 'lb', 'eb']) if (typeof o[k] === 'number') o[k] += ob; return o; }).filter((e) => (e.atk ? e.ab : e.cb) <= lim));
   K.queue.sort((a, b) => a.sb - b.sb);
   if (pick === 'R') R.drops.push({ id: `x${i}`, at: S + FORK.rewardAt, weapon: 'twin', done: false });   // 快線：投放雙管；獎勵以區間去重
-  track(g, 'pick', { pick, manual: !!by });
+  track(g, 'pick', { pick, manual: !!by }); supPick(g, pick, !!by);
   ev(g, { k: 'pick', i, pick, side: by || null, timeout: !by, w: pr ? propTarget(pr, g.lt).map(r3) : [(pick === 'R' ? 1 : -1) * FORK.pos[0], FORK.pos[1], FORK.pos[2]] });
 }
 // 這一趟有哪幾次分流：正式關卡三次；夜班快線只留第一次

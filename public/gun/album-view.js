@@ -6,6 +6,7 @@
 // 抽卡、升級的結果一定是「存檔已寫入」之後才播動畫；低動態或模型沒到就直接顯示結果。
 import { createShowcase } from '/gun/album-3d.js';
 import { MODS, MOD_KEYS, modCost, liftAt, liftBase, RECOVER_EVERY } from '/gun/mods-shared.js';
+import { EXPRESS, levelOf } from '/gun/rail-levels.js';
 
 const ALB = '/assets/gun/market3d/album/';
 const KEY = 'gunAlbum', KEY_PREV = 'gunAlbumPrev', KEY_BAD = 'gunAlbumBad';
@@ -15,19 +16,20 @@ const SUIT = { ember: '燈街赤狐', ray: '逆潮翼鰭', kiln: '熔爐重裝',
 const STATION = ['雨棚夜市', '跨海高架', '潮汐機廠', '雲端都會', '中央核心'];
 const PART = { board: '磁浮板', weapon: '七槍塗裝', rider: '角色' };
 const GUNS = { pulse: '手槍', scatter: '散彈', rail: '電磁', swarm: '蜂群', twin: '雙管', fork: '分流', breaker: '破鉚' };
-const CARD = {
-  ember: { name: '餘電存摺', lv: ['每 4 次完美側閃補 1 發', '每 3 次完美側閃補 1 發', '每 2 次完美側閃補 1 發'], note: '每人各自累積，可跨區' },
-  ray: { name: '晨光補給', lv: ['第 2 次轉場補 1 血', '第一次有缺血的轉場補 1 血', '兩次轉場各補 1 血'], note: '全隊共用，滿血不留' },
-  kiln: { name: '備用彈匣', lv: ['首領戰每人備 2 發', '首領戰每人備 4 發', '首領戰每人備 6 發'], note: '打空時自動載入' },
-  bloom: { name: '調度特權', lv: ['改裝可重抽右邊那張（一次）', '改裝可重抽整組（一次）', '兩次改裝各可重抽整組'], note: '全隊共用次數' },
-  orbit: { name: '回聲筆記', lv: ['回聲序列多留 0.5 秒', '回聲序列多留 1 秒', '回聲序列多留 1.5 秒'], note: '中央核心或零時星盤才用得到', zone: 5 },
-  dawn: { name: '返程保單', lv: ['過一區後敗北：補 5 星砂', '過一區後敗北：補 10 星砂', '過一區後敗北：補 15 星砂'], note: '每班一次' },
-};
+// 支援卡：六系列各五張（album/bond/support.json）。等級文字直接用資料檔的 values（索引 0–2 = I–III），不解析中文
+const CARD = {}, FAMS = [];
+const NOTE = { ember: '每人各自累積，可跨區', ray: '全隊共用，滿血不留', kiln: '打空時自動載入', bloom: '全隊共用次數', dawn: '每班一次' };
+// 當班用不用得到（只是提示，照樣可以裝）：指定關卡，或三區裡要掉得到那把槍
+const NEED = { orbit: { lv: 5, text: '中央核心' }, forge: { lv: 3, zoneOnly: true, text: '潮汐機廠' }, sonic: { lv: 2, zoneOnly: true, text: '跨海高架' }, runway: { lv: 4, zoneOnly: true, text: '雲端都會' }, split: { weapon: 'fork', text: '分流槍' }, barrage: { weapon: 'twin', text: '雙管機槍' } };
+function loadCards(list) {
+  for (const c of list) { CARD[c.id] = { ...c, lv: c.values.map((v) => `${c.desc}：${v} ${c.unit}`), note: NOTE[c.id] || '' }; if (!FAMS.includes(c.family)) FAMS.push(c.family); }
+}
+const famIds = (f) => Object.keys(CARD).filter((c) => CARD[c].family === f);
 const ROMAN = ['', 'I', 'II', 'III'];
 const COST = { redeem: 80, up: [0, 40, 80] };
 const ROUTES = [['續航', ['mag', 'quick']], ['火力', ['rate', 'dmg']], ['生存', ['armor', 'recover']]];
 const SIDE_NAME = { A: '藍槍手 A', B: '橘槍手 B' };
-const WHY = { parts: '零件不夠', max: '已經滿級', turn: '現在不是你在操作（可以請求接手）', nolift: '沒有這支手機的校正角度', noeffect: '校正角度太高，升級不會更快：請重新校正', tx: '請再按一次', pass: '回程券不夠', dust: '星砂不夠', rev: '餘額剛剛變了，請再按一次', closed: '通過雨棚夜市才會開支援站', full: '六張都有了', card: '這張現在不能這樣做', slot: '收藏滿 10 位才開第二槽', locked: '還沒開放', busy: '現在不能開', notfull: '還沒集滿' };
+const WHY = { famfull: '這個系列已經集滿', parts: '零件不夠', max: '已經滿級', turn: '現在不是你在操作（可以請求接手）', nolift: '沒有這支手機的校正角度', noeffect: '校正角度太高，升級不會更快：請重新校正', tx: '請再按一次', pass: '回程券不夠', dust: '星砂不夠', rev: '餘額剛剛變了，請再按一次', closed: '通過雨棚夜市才會開支援站', full: '30 張都有了', card: '這張現在不能這樣做', slot: '收藏滿 10 位才開第二槽', locked: '還沒開放', busy: '現在不能開', notfull: '還沒集滿' };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const CSS = `
@@ -75,14 +77,18 @@ const CSS = `
 #album .cell small { display: block; color: #aab4e6; font-size: 14px; }
 #album .suitlab { width: 150px; text-align: left; font-weight: 900; font-size: 20px; line-height: 1.2; } #album .suitlab small { display: block; font-size: 14px; color: #aab4e6; font-weight: 600; }
 #album .showcap { position: absolute; right: 0; bottom: 0; width: 520px; text-align: center; font-size: 18px; color: #cfd6ff; line-height: 1.35; }
-#album #albGl { position: absolute; display: none; }
-#album .cards { position: absolute; left: 0; top: 0; width: 1090px; bottom: 0; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); gap: 12px; }
-#album .sc { border: 2px solid #33407a; border-radius: 16px; background: #10183a; padding: 12px; display: flex; gap: 12px; text-align: left; font-size: 17px; line-height: 1.3; }
+#album #albGl { position: absolute; display: none; width: 520px; height: 680px; }   /* 高解析螢幕：繪圖緩衝會放大，版面尺寸要固定 */
+#album .fams { position: absolute; left: 0; top: 0; width: 1090px; height: 54px; display: flex; gap: 8px; align-items: center; font-size: 20px; }
+#album .fams b { margin-right: 6px; color: #ffe5ae; white-space: nowrap; } #album .fams button { padding: 8px 12px; font-size: 18px; white-space: nowrap; }
+#album .cards { position: absolute; left: 0; top: 62px; width: 1090px; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+#album .sc { border: 2px solid #33407a; border-radius: 16px; background: #10183a; padding: 10px; display: flex; flex-direction: column; gap: 5px; text-align: left; font-size: 16px; line-height: 1.3; min-width: 0; }
+#album .sc .lvs { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; } #album .sc .lvs i { font-style: normal; border: 1px solid #33407a; border-radius: 8px; padding: 1px 6px; } #album .sc .lvs i.now { border-color: #d8ff3e; }
+#album .sc .lvs small { color: #aab4e6; width: 100%; } #album .sc .muted { color: #aab4e6; font-size: 14px; } #album .sc .warn { color: #ffb454; font-size: 14px; }
 #album .sc.none { border-style: dashed; color: #aab4e6; } #album .sc.in { border-color: #d8ff3e; }
-#album .sc img { width: 150px; height: 225px; border-radius: 10px; flex: none; }
+#album .sc img { width: 150px; height: 225px; border-radius: 10px; flex: none; align-self: center; }
 #album .sc.none img { filter: grayscale(1) brightness(.5); }
-#album .sc .t { flex: 1; display: flex; flex-direction: column; gap: 5px; } #album .sc b { font-size: 23px; } #album .sc .now { color: #d8ff3e; }
-#album .sc .b { margin-top: auto; display: flex; gap: 6px; flex-wrap: wrap; } #album .sc button { padding: 7px 10px; font-size: 17px; }
+#album .sc > b:first-of-type { font-size: 20px; } #album .sc .now { color: #d8ff3e; }
+#album .sc .b { margin-top: auto; display: flex; gap: 5px; flex-wrap: wrap; } #album .sc button { padding: 6px 8px; font-size: 16px; }
 #album .panel { position: absolute; right: 0; top: 0; bottom: 0; width: 440px; background: rgba(4,6,16,.55); border: 2px solid #232c58; border-radius: 18px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; font-size: 18px; line-height: 1.35; }
 #album .panel h3 { margin: 4px 0 0; font-size: 22px; color: #ffe5ae; } #album .panel .muted { color: #aab4e6; font-size: 16px; }
 #album .pool { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 16px; } #album .pool span.have { color: #8b93bd; }
@@ -130,10 +136,12 @@ export function createAlbumView({ stage, send: send0, calm = () => false, onOutf
   const showcase = () => { if (!showTried) { showTried = true; show = createShowcase(gl); } if (show) show.calm = calm(); return show; };
 
   let passengers = null;
+  let cardsReady = false;
+  fetch(`${ALB}bond/support.json`).then((r) => r.json()).then((d) => { loadCards(d); cardsReady = true; render(); }).catch(() => {});
   fetch(`${ALB}passengers.json`).then((r) => r.json()).then((d) => { passengers = Object.fromEntries(d.map((p) => [p.id, p])); render(); }).catch(() => { passengers = {}; });
 
   let save = null, writer = false, guest = false, memOnly = false, lastWritten = -1, open = false;
-  let tab = 'mods', modSel = 'mag', ask = null, busy = false, actor = null, sel = '01', flipped = false, wside = 'A', tryOn = { rider: null, weapon: null, board: null }, gun = 'pulse', sys = false;
+  let famSel = null, tab = 'mods', modSel = 'mag', ask = null, busy = false, actor = null, sel = '01', flipped = false, wside = 'A', tryOn = { rider: null, weapon: null, board: null }, gun = 'pulse', sys = false;
   let modal = null, queue = [], plan = null, state = null, txN = 0;
   const pending = new Map();   // tx → 要在結果回來（且已落盤）之後做的事
 
@@ -210,6 +218,7 @@ export function createAlbumView({ stage, send: send0, calm = () => false, onOutf
   // ---------- 動畫 / 結果 ----------
   function toast(text) { const t = $('.toast'); t.textContent = text; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => { t.style.display = 'none'; }, 3200); }
   function result(res) {
+    if (((res.op === 'draw' && res.isNew) || res.op === 'redeem') && CARD[res.card]) famSel = CARD[res.card].family;
     if (res.op === 'draw') openModal({ kind: 'card', title: res.isNew ? `新支援卡　${CARD[res.card].name}` : `${CARD[res.card].name}（已擁有）`, sub: res.isNew ? `${CARD[res.card].lv[0]}${res.guaranteed ? '　·　保底' : ''}` : `重複卡轉成 ${res.dust} 星砂`, front: `${ALB}bond/${res.card}.svg`, back: `${ALB}ui/ticket.svg`, fx: res.isNew ? 'draw' : 'rank' });
     else if (res.op === 'redeem') openModal({ kind: 'card', title: `兌換　${CARD[res.card].name}`, sub: CARD[res.card].lv[0], front: `${ALB}bond/${res.card}.svg`, back: `${ALB}ui/ticket.svg`, fx: 'draw' });
     else if (res.op === 'upgrade') openModal({ kind: 'card', title: `${CARD[res.card].name}　升到 ${ROMAN[res.lv]} 級`, sub: CARD[res.card].lv[res.lv - 1], front: `${ALB}bond/${res.card}.svg`, back: `${ALB}ui/ticket.svg`, fx: 'rank' });
@@ -264,7 +273,7 @@ export function createAlbumView({ stage, send: send0, calm = () => false, onOutf
   };
   const needText = (s, part, w) => (s === 'dawn' ? (part === 'board' ? '拿到第 27 張票' : part === 'weapon' ? (w.k ? `再 ${15 - w.n} 張（任意 15 張）` : '要第 27 張票，共 15 張') : `集滿全簿（還差 ${27 - w.n} 張）`) : `${STATION[SUITS.indexOf(s)]}再 ${w.need[part]} 位`);
   function render() {
-    if (!open || !save || !passengers) return;
+    if (!open || !save || !passengers || !cardsReady) return;
     el.classList.toggle('calm', calm());
     const ro = !writer;
     const badge = guest ? ['訪客模式：這一次不會存檔', 1] : ro ? ['唯讀：由另一個螢幕負責存檔', 1] : memOnly ? ['這個瀏覽器不能儲存：本次只存在記憶體', 1] : ['此螢幕共用存檔（兩位玩家一起收集）', 0];
@@ -343,23 +352,38 @@ export function createAlbumView({ stage, send: send0, calm = () => false, onOutf
       <div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap"><span style="color:#aab4e6;font-size:17px">展示的槍</span>${Object.entries(GUNS).map(([k, n]) => `<button class="${gun === k ? 'on' : ''}" data-act="gun:${k}" style="padding:6px 12px;font-size:17px">${n}</button>`).join('')}</div></div>
       <div class="showcap">${wside === 'A' ? '藍槍手' : '橘槍手'}　${['rider', 'weapon', 'board'].map((p) => `${PART[p]}：${tryOn[p] ? SUIT[tryOn[p]] : '原裝'}`).join('　')}${lockTry.length ? '<br><span style="color:#ffb454">試穿中（還沒開放的不會帶進遊戲）</span>' : ''}</div>`;
   }
+  // 這一班用不用得到這張卡（plan = 已經抽好的班次；沒抽就不提示）
+  function unused(c) {
+    const N = NEED[c]; if (!plan || !N) return null;
+    if (N.lv) return plan.zones.includes(N.lv) || (!N.zoneOnly && plan.boss === N.lv) ? null : `本班沒有${N.text}：這張用不到`;
+    const got = plan.zones.some((lv) => (N.weapon === 'twin' && lv === 4) || (levelOf(lv).drops || []).some((d) => d.at <= EXPRESS.zoneSec - 8 && (d.weapon === N.weapon || d.choice?.includes(N.weapon))));
+    return got ? null : `本班三區沒有${N.text}掉落：可能用不到`;
+  }
   function stationHtml() {
-    const openSt = save.tickets.includes('02'), ro = !writer, miss = SUITS.filter((c) => !(save.cards[c] > 0)), full = !miss.length;
-    const slots = save.tickets.length >= 10 ? 2 : 1, rel = (c) => !plan || !CARD[c].zone || plan.zones.includes(CARD[c].zone) || plan.boss === CARD[c].zone;
-    const cards = SUITS.map((c) => {
-      const lv = save.cards[c] || 0, C = CARD[c], si = save.slots.indexOf(c);
+    const all = Object.keys(CARD), openSt = save.tickets.includes('02'), ro = !writer, miss = all.filter((c) => !(save.cards[c] > 0)), full = !miss.length;
+    const slots = save.tickets.length >= 10 ? 2 : 1, guar = save.pity >= 2;
+    const fam = FAMS.includes(famSel) ? famSel : FAMS[0], ids = famIds(fam), fmiss = ids.filter((c) => !(save.cards[c] > 0));
+    const pct = (n) => `${(100 / n).toFixed(1)}%`;
+    const tabs = FAMS.map((f) => { const n = famIds(f).filter((c) => save.cards[c] > 0).length; return `<button class="${f === fam ? 'on' : ''}" data-act="fam:${f}">${f}　${n}／5</button>`; }).join('');
+    const cards = ids.map((c) => {
+      const lv = save.cards[c] || 0, C = CARD[c], si = save.slots.indexOf(c), warn = unused(c);
+      const odds = lv ? (full || guar ? '' : `全池 ${pct(all.length)}（重複 → 20 砂）`) : `全池 ${pct(guar ? miss.length : all.length)}　·　定向 ${pct(fmiss.length)}`;
       const btn = lv === 0 ? `<button data-act="redeem:${c}" ${ro || !openSt || save.dust < COST.redeem ? 'disabled' : ''}>80 砂指定兌換</button>`
         : `${lv < 3 ? `<button data-act="up:${c}" ${ro || save.dust < COST.up[lv] ? 'disabled' : ''}>升 ${ROMAN[lv + 1]} 級　${COST.up[lv]} 砂</button>` : '<span class="now">已滿級</span>'}
            ${si >= 0 ? `<button class="on" data-act="unslot:${si}" ${ro ? 'disabled' : ''}>卸下（槽 ${si + 1}）</button>` : `<button data-act="slot:${c}" ${ro ? 'disabled' : ''}>裝備</button>`}`;
-      return `<div class="sc ${lv ? '' : 'none'} ${si >= 0 ? 'in' : ''}"><img src="${ALB}bond/${c}.svg" alt=""><div class="t"><b>${C.name}　${lv ? ROMAN[lv] : '未取得'}</b>
-        ${C.lv.map((t, i) => `<span class="${lv === i + 1 ? 'now' : ''}">${ROMAN[i + 1]}　${t}</span>`).join('')}<span style="color:#aab4e6;font-size:15px">${C.note}${plan && !rel(c) ? '<br><b style="color:#ffb454;font-size:15px">本班無適用區域</b>' : ''}</span><div class="b">${btn}</div></div></div>`;
+      return `<div class="sc ${lv ? '' : 'none'} ${si >= 0 ? 'in' : ''}"><img src="${ALB}bond/${c}.svg" alt=""><b>${esc(C.name)}　${lv ? ROMAN[lv] : '未取得'}</b>
+        <span>${esc(C.desc)}</span>
+        <span class="lvs">${C.values.map((v, i) => `<i class="${lv === i + 1 ? 'now' : ''}">${ROMAN[i + 1]} ${esc(v)}</i>`).join('')}<small>${esc(C.unit)}</small></span>
+        ${C.note ? `<span class="muted">${C.note}</span>` : ''}${warn ? `<b class="warn">${warn}</b>` : ''}<span class="muted">${odds}</span><div class="b">${btn}</div></div>`;
     }).join('');
-    const pool = full ? [] : (save.pity >= 2 ? miss : SUITS);
+    const one = (list) => (list.length === 1 ? `直接取得「${CARD[list[0]].name}」` : `${list.length} 張缺卡各 ${pct(list.length)}`);
     const draw = !openSt ? '<span class="muted">通過雨棚夜市（拿到魚丸攤主的票）才會開支援站。</span>'
-      : full ? `<span>六張都有了：抽卡已關閉。回程券可以直接換星砂。</span><button class="big" data-act="convert" ${ro || save.pass < 1 ? 'disabled' : ''}>1 券換 20 星砂</button>`
-        : `<div class="pool">${pool.map((c) => `<span class="${save.cards[c] > 0 ? 'have' : ''}">${CARD[c].name} ${(100 / pool.length).toFixed(1)}%${save.cards[c] > 0 ? '（重複→20 砂）' : ''}</span>`).join('')}</div>
-           <span class="muted">${save.pity >= 2 ? '保底：這一抽只從缺卡裡抽，必出新卡' : `再連續 ${2 - save.pity} 次抽到重複，下一抽必出新卡`}</span>
-           <button class="big go" data-act="draw" ${ro || save.pass < 1 ? 'disabled' : ''}>抽一張（1 回程券）</button>`;
+      : full ? `<span>30 張都有了：抽卡已關閉。回程券可以直接換星砂。</span><button class="big" data-act="convert" ${ro || save.pass < 1 ? 'disabled' : ''}>1 券換 20 星砂</button>`
+        : `<span><b>全池</b>　${guar ? `保底：必出新卡，${one(miss)}` : `30 張各 ${pct(all.length)}；抽到已有的換 20 砂`}</span>
+           <span class="muted">${guar ? '這一抽只從缺卡裡抽' : `再連續 ${2 - save.pity} 次重複，下一抽必出新卡`}</span>
+           <button class="big go" data-act="draw" ${ro || save.pass < 1 ? 'disabled' : ''}>全池抽一張（1 回程券）</button>
+           <span><b>定向・${fam}</b>　${fmiss.length ? `必出新卡，${one(fmiss)}` : '這個系列已經集滿'}</span>
+           <button class="big" data-act="aim:${fam}" ${ro || save.pass < 2 || !fmiss.length ? 'disabled' : ''}>定向抽「${fam}」（2 回程券）</button>`;
     const slotRow = [0, 1].map((i) => (i >= slots ? `<span class="muted">槽 2：收藏滿 10 位才開（目前 ${save.tickets.length}）</span>` : `<span>槽 ${i + 1}：<b>${save.slots[i] ? `${CARD[save.slots[i]].name} ${ROMAN[save.cards[save.slots[i]]]}` : '空'}</b></span>`)).join('');
     const exOpen = !!state?.expressOpen;
     const zone = (n) => STATION[n - 1];
@@ -367,8 +391,8 @@ export function createAlbumView({ stage, send: send0, calm = () => false, onOutf
       : plan ? `<span>這一班：<b>${plan.zones.map(zone).join(' → ')}</b><br>首領：<b>${['', '吞街者', '逆潮魟', '驗票鉗', '千眼調度長', '零時星盤'][plan.boss]}</b></span><span class="muted">可以先換卡再出發（免費）。</span>
           <div style="display:flex;gap:8px"><button data-act="groll">重抽班次</button><button class="go big" style="flex:1" data-act="ggo">出發・成長</button></div>`
         : '<button class="big" data-act="groll">抽一班（先看三區與首領）</button>';
-    return `<div class="cards">${cards}</div><div class="panel">
-      <h3>永久抽卡</h3><span class="muted">只用遊戲裡拿到的回程券；沒有付費、限時或保底以外的機率。</span>${draw}
+    return `<div class="fams"><b>持有 ${all.length - miss.length}／${all.length}</b>${tabs}</div><div class="cards">${cards}</div><div class="panel">
+      <h3>永久抽卡</h3><span class="muted">只用遊戲裡拿到的回程券；沒有付費或限時，機率就是這裡寫的。</span>${draw}
       <h3>支援槽（全隊共用）</h3>${slotRow}
       <h3>夜班快線・成長</h3><span class="muted">支援卡只在這個模式生效；成績另外記，不蓋標準快線。最佳 ${save.bestGrow || 0}</span>${growBox}</div>`;
   }
@@ -413,7 +437,9 @@ export function createAlbumView({ stage, send: send0, calm = () => false, onOutf
         break;
       }
       case 'miss': { const w = W()[v], id = (v === 'dawn' ? IDS : w.ids).find((x) => !save.tickets.includes(x)); if (id) { tab = 'book'; sel = id; flipped = false; } break; }
-      case 'draw': confirmBox({ title: '抽一張支援卡', val: '−1 回程券', text: `剩餘 ${save.pass - 1} 張回程券。${save.pity >= 2 ? '這一抽必出新卡。' : '重複卡會換成 20 星砂。'}`, yes: '確認抽卡', go: () => money('draw') }); return;
+      case 'fam': famSel = v; break;
+      case 'aim': { const fm = famIds(v).filter((c) => !(save.cards[c] > 0)); confirmBox({ title: `定向抽「${v}」`, val: '−2 回程券', text: `剩餘 ${save.pass - 2} 張回程券。必出新卡：${fm.length === 1 ? `直接取得「${CARD[fm[0]].name}」` : `${fm.length} 張缺卡各 ${(100 / fm.length).toFixed(1)}%`}。`, yes: '確認抽卡', go: () => money('draw', { family: v }) }); return; }
+      case 'draw': confirmBox({ title: '全池抽一張支援卡', val: '−1 回程券', text: `剩餘 ${save.pass - 1} 張回程券。${save.pity >= 2 ? '這一抽必出新卡。' : '重複卡會換成 20 星砂。'}`, yes: '確認抽卡', go: () => money('draw') }); return;
       case 'convert': confirmBox({ title: '回程券換星砂', val: '1 券 → 20 星砂', text: `剩餘 ${save.pass - 1} 張回程券。`, yes: '確認兌換', go: () => money('convert') }); return;
       case 'redeem': confirmBox({ title: `指定兌換　${CARD[v].name}`, val: `−${COST.redeem} 星砂`, text: `剩餘 ${save.dust - COST.redeem} 星砂。${CARD[v].lv[0]}`, yes: '確認兌換', go: () => money('redeem', { card: v }) }); return;
       case 'up': { const lv = save.cards[v] || 0; confirmBox({ title: `${CARD[v].name}　升到 ${ROMAN[lv + 1]} 級`, val: `−${COST.up[lv]} 星砂`, text: `剩餘 ${save.dust - COST.up[lv]} 星砂。${CARD[v].lv[lv]}`, yes: '確認升級', go: () => money('upgrade', { card: v }) }); return; }

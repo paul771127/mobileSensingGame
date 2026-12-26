@@ -41,6 +41,8 @@ addEventListener('pagehide', () => story.leave());
 import { createAlbumView } from '/gun/album-view.js';
 const album = createAlbumView({ stage: document.getElementById('stage'), send: (m) => ws.send(m), calm: () => !!tv?.calm, onOutfit: (o) => rv?.setOutfit?.(o) });
 const ALBR = '/assets/gun/market3d/album/';
+const SUPN = {};   // 支援卡名（資料檔）
+fetch(`${ALBR}bond/support.json`).then((r) => r.json()).then((d) => { for (const c of d) SUPN[c.id] = c.name; }).catch(() => {});
 const ticketPops = [];   // 戰鬥中剛入冊的票：左上角亮一下小頭像，結算再翻
 function saveExpress() {
   try {
@@ -127,7 +129,13 @@ function handleEvents(events) {
     if (ev.k === 'ashot') { album.shot(ev.x, ev.y, ev.side); sfx.play('shot'); continue; }
     if (ev.k === 'anav') { album.nav(ev.cmd); continue; }
     if (ev.k === 'ticket') { ticketPops.push({ id: ev.tid, t: 0 }); sfx.play('head'); continue; }
-    if (ev.k === 'grow') { fx.push({ k: 'text', x: ev.side ? (ev.side === 'A' ? W / 2 - 300 : W / 2 + 300) : W / 2, y: 640, t: 0, life: 1.6, text: ({ ember: '餘電存摺　+1 發', ray: '晨光補給　保險絲 +1', kiln: `備用彈匣　+${ev.n} 發`, dawn: `返程保單　+${ev.n} 星砂` })[ev.card] || '', col: '#ffe5ae', size: 30 }); continue; }
+    if (ev.k === 'grow') {                                                      // 支援卡生效：卡名 + 這一次給了什麼（標記類的看敵人身上的框，不另外跳字）
+      if (ev.card === 'prism' || ev.card === 'sonic' || ev.card === 'forge') continue;
+      const nm = SUPN[ev.card] || ({ recover: '反擊回收' })[ev.card] || '';
+      const what = ev.dust ? `+${ev.n} 星砂` : ev.charge ? '就緒' : ({ ember: '+1 發', recover: '+1 發', ray: '保險絲 +1', patch: '保險絲 +1', kiln: `+${ev.n} 發`, dawn: `+${ev.n} 星砂`, weave: `+${ev.n} 發`, relay: `+${ev.n} 發`, split: '+1 發', tinker: `特殊彈 +${ev.n}`, rescue: '擋下致命一擊！', flare: '全隊回滿、清彈', coolant: `清掉 ${ev.n} 枚來彈`, chainpay: '委託達成', sidestep: '+1 傷', lastshot: `+${ev.n} 傷`, burst: `+${ev.n} 傷`, spring: '濺射', tunnel: '貫穿', focusline: '連擊保護' })[ev.card] || '';
+      if (nm && !(ev.card === 'barrage' && !ev.charge)) fx.push({ k: 'text', x: ev.side ? (ev.side === 'A' ? W / 2 - 300 : W / 2 + 300) : W / 2, y: 640, t: 0, life: 1.6, text: `${nm}　${what}`, col: '#ffe5ae', size: 30 });
+      continue;
+    }
     if (ev.k === 'reroll') { playWav('select'); fx.push({ k: 'text', x: W / 2, y: 260, t: 0, life: 1.4, text: `調度特權：重抽！（剩 ${ev.left} 次）`, col: '#ff9ad5', size: 36 }); continue; }
     if (trainMode && handleTrainEvent(ev, col)) continue;
     switch (ev.k) {
@@ -197,8 +205,13 @@ function drawExpress(U, lt, playing, pulse) {
     y += 54;
   }
   if (U.grow) {                                                                // 成長模式：這一班鎖定的支援卡
-    const names = { ember: '餘電存摺', ray: '晨光補給', kiln: '備用彈匣', bloom: '調度特權', orbit: '回聲筆記', dawn: '返程保單' }, R3 = ['', 'I', 'II', 'III'];
-    text(`成長　${Object.entries(U.grow.cards).map(([c, lv]) => `${names[c]} ${R3[lv]}${c === 'kiln' && X.zone >= 3 ? `（${SIDES.filter((s) => state.players[s].connected).map((s) => U.grow.kiln[s]).join('／')}）` : c === 'bloom' ? `（${U.grow.rerolls}）` : ''}`).join('　') || '沒有裝支援卡'}`, x0, y + 24, { size: 20, weight: 800, col: '#ffe5ae', align: 'left' });
+    const names = SUPN, R3 = ['', 'I', 'II', 'III'], sup = U.grow.sup;
+    text(`成長　${Object.entries(U.grow.cards).map(([c, lv]) => `${names[c]} ${R3[lv]}${c === 'kiln' && X.zone >= 3 ? `（${SIDES.filter((s) => state.players[s].connected).map((s) => U.grow.kiln[s]).join('／')}）` : c === 'bloom' ? `（${U.grow.rerolls}）` : c === 'patch' && sup ? `（${sup.patch}）` : c === 'rescue' && sup ? (sup.rescued ? '（已用）' : `（擊破 ${sup.kills}）`) : ''}`).join('　') || '沒有裝支援卡'}`, x0, y + 24, { size: 20, weight: 800, col: '#ffe5ae', align: 'left' });
+    if (sup) for (const s of SIDES) {                                          // 各人身上的充能：擦身、跳板、穿線、免費彈、連射、三點
+      const q = sup[s], p = state.players[s]; if (!p.connected) continue;
+      const tags = [q.sidestep > 0 && '擦身', q.spring && '跳板', q.tunnel > 0 && `穿線×${q.tunnel}`, q.free && '免費彈', q.barrage > 0 && `連射×${q.barrage}`, q.burst > 0 && `校射 ${q.burst}/3`].filter(Boolean).join(' · ');
+      if (tags) text(tags, s === 'A' ? 40 : W - 40, H - 118, { size: 20, weight: 800, col: '#ffe5ae', align: s === 'A' ? 'left' : 'right' });
+    }
   }
   const d = U.draft;
   if (!d || !playing) return;
@@ -281,6 +294,8 @@ function drawLate(U, lt, playing, pulse) {
       if (u > 3) { ctx.fillStyle = `rgba(255,236,214,${Math.min(0.55, (u - 3) * 0.55)})`; ctx.fillRect(0, 0, W, H); }
     }
   }
+  // 支援卡的弱點標記（獵手標記 / 稜鏡追蹤 / 護艇預報）：只是框出來，不代射；減少動態時不閃
+  if (playing) for (const e of state.enemies) if (e.mark && !e.gone) { const r = Math.max(26, e.wrx * 2.2), a = tv.calm ? 1 : 0.65 + 0.35 * Math.sin(performance.now() / 120); ctx.save(); ctx.strokeStyle = `rgba(125,246,255,${a})`; ctx.lineWidth = 4; ctx.translate(e.wx, e.wy); ctx.rotate(Math.PI / 4); ctx.strokeRect(-r, -r, r * 2, r * 2); ctx.restore(); }
   if (playing) for (const e of state.enemies) if (e.bonus && !e.atk) { const r = Math.max(34, e.wrx * 2.6); ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 4; ctx.strokeRect(e.wx - r, e.wy - r, r * 2, r * 2); text('加分', e.wx, e.wy - r - 10, { size: 22, weight: 900, col: '#ffd84a' }); }   // 黃框：不開火的加分機
 }
 function drawSurge(lt, wx, now) {
