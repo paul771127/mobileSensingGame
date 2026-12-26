@@ -142,7 +142,7 @@ const scene = new Scene(),
   views = new Map()
 const icons = Object.keys(relics).map(relicIcon)
 assert.ok(icons.every(Boolean))
-assert.equal(new Set(icons).size, 28)
+assert.equal(new Set(icons).size, 33)
 for (const key in wonders) {
   for (const kind of ['burst', 'drop', 'shot']) {
     const a = { key, kind, id: 1, r: 1, x: 1, z: 1, age: 0.4, angle: 1 }
@@ -153,4 +153,106 @@ for (const key in wonders) {
     assert.equal(scene.children.length, 0)
   }
 }
-console.log('✓ 一至四人倍率、裝備上限、八種觸發與重連、28 枚圖示及特效回收')
+console.log('✓ 一至四人倍率、裝備上限、十三種觸發與重連、33 枚圖示及特效回收')
+
+import { landing, attack } from '../public/ember/play/relics.js'
+import { SKILLS } from '../public/ember/play/legacy/skills.js'
+{
+  const [s, e, p] = arena()
+  p.bag.items = ['owl']
+  landing(s, p)
+  landing(s, p)
+  assert.equal(s.artifacts.length, 1)
+  run(s, 55)
+  assert.equal(e.maxHp - e.hp, 13)
+  p.state = 'down'
+  run(s, 1)
+  assert.ok(!s.artifacts.some((a) => a.kind === 'pet'))
+}
+for (let job = 0; job < 12; job++) {
+  const [s, e, p] = arena()
+  p.job = job
+  p.bag.items = ['echo']
+  e.z = 1.3
+  attack(s, p, null, null, JOB[job])
+  p.x = 4
+  p.yaw = Math.PI
+  const copy = s.snapshot().artifacts[0]
+  assert.equal(copy.job, job)
+  drawRelics(scene, views, [copy], 1)
+  scene.updateMatrixWorld()
+  scene.traverse((o) => assert.ok(o.matrixWorld.elements.every(Number.isFinite)))
+  drawRelics(scene, views, [], 1)
+  run(s, 26)
+  assert.equal(e.hp, e.maxHp)
+  run(s, 34)
+  assert.equal(e.maxHp - e.hp, Math.round(JOB[job].dmg * 0.3), '分身依原地點和方向追擊 ' + job)
+}
+{
+  const [s, e, p] = arena()
+  p.bag.items = ['prism']
+  p.state = 'dodge'
+  p.dodgeT = 0.25
+  s.shots = ['frost', 'ember'].map((kind) => ({
+    kind,
+    owner: e.id,
+    x: 0,
+    z: 0.2,
+    vx: 0,
+    vz: -6,
+    life: 1,
+    dmg: 9,
+  }))
+  s.updateShots(TICK)
+  assert.equal(s.shots.length, 1)
+  assert.equal(p.hp, p.maxHp)
+  run(s, 15)
+  assert.equal(e.maxHp - e.hp, 36)
+}
+{
+  const [s, e, p] = arena()
+  e.z = 0.67
+  p.bag.items = ['trail']
+  run(s, 1)
+  p.z = 0.61
+  run(s, 1)
+  p.z = 1.22
+  run(s, 22)
+  assert.equal(s.artifacts.length, 2)
+  assert.equal(e.maxHp - e.hp, 7, '兩段焰跡不疊傷')
+  run(s, 100)
+  assert.equal(s.artifacts.length, 0)
+}
+{
+  const [s, e, p] = arena()
+  p.bag.items = ['nova']
+  e.maxHp = e.hp = 500
+  s.hurtEnemy(e, 159, p)
+  landing(s, p)
+  assert.equal(p.charge.nova, 159)
+  s.hurtEnemy(e, 10, p, { artifact: true })
+  assert.equal(p.charge.nova, 159)
+  s.hurtEnemy(e, 1, p)
+  assert.equal(s.snapshot().players[0].nova, 160)
+  landing(s, p)
+  landing(s, p)
+  assert.equal(e.hp, 500 - 170 - 54)
+  assert.equal(p.charge.nova, 0)
+}
+for (const id of [3, 89]) {
+  const [s, e, p] = arena()
+  e.maxHp = e.hp = 5000
+  p.lg = { id, lv: 5, m: { armed: true }, sw: [], ready: 0 }
+  s.hurtEnemy(e, 100, p)
+  assert.equal(e.hp, 4870)
+  p.lg.m.armed = true
+  p.bag.items = ['heart', 'wolf', 'coin']
+  p.bag.strength = 30
+  p.bag.gold = 100
+  p.build.gifts = ['gamble']
+  s.hurtEnemy(e, 100, p, { pathBoost: true })
+  assert.equal(e.hp, 4740)
+}
+for (const row of SKILLS[22].n) assert.ok(row[2] <= 30 && row[4] >= 85)
+for (const row of SKILLS[30].n) assert.ok(row[0] * row[1] <= 30)
+console.log('✓ 靈鴞、十二職業分身、反彈、焰跡、蓄力、複合增傷與技能代價')

@@ -8,6 +8,19 @@ function start(n = 1, seed = 1) {
   s.advance()
   return [s, ...s.players.values()]
 }
+for (const strength of [20, 30]) {
+  const [s, p] = start()
+  s.deck = [road.encounters.find(([name]) => name === '孤狼契書')]
+  p.vote = 'omen'
+  p.bag.strength = strength
+  road.finish(s)
+  const offer = p.pick.opts[1]
+  if (strength === 30) assert.equal(offer.locked, '奇遇增傷已滿')
+  else {
+    assert.equal(offer.t.strength, 10)
+    assert.equal(offer.t.step, -4)
+  }
+}
 function vote(s, p, key) {
   const index = p.pick.opts.findIndex((o) => o.key === key)
   assert.ok(index >= 0)
@@ -160,7 +173,7 @@ for (const event of road.encounters)
     p.state = 'idle'
   }
 }
-console.log('九條岔路、多人表決、二十八件遺物、十八個奇遇、換裝與重連通過')
+console.log('九條岔路、多人表決、三十三件遺物、十八個奇遇、換裝與重連通過')
 {
   const [s, p] = find('battle')
   p.job = 8

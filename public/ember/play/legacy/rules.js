@@ -172,7 +172,7 @@ const A = {
     const e = line(c.S, c.x, c.z, c.yaw, 12, 0.6)[0]
     if (!e) return
     const d = hypot(e.x - c.x, e.z - c.z)
-    hit(c.S, c.p, e, d < c.n[3] ? c.n[4] : min(c.n[2], 100 + d * c.n[1]), { kb: 4, stag: 0.3 })
+    hit(c.S, c.p, e, d < c.n[3] ? c.n[4] : 100 + min(c.n[2], d * c.n[1]), { kb: 4, stag: 0.3 })
   },
   24: (c) => { const t = ahead(c, 3); c.m.mist = { until: c.S.time + c.n[0], x: t.x, z: t.z, pct: c.n[1], next: 0 } },
   26: (c) => {
@@ -478,7 +478,7 @@ const P = {
     if (c.m.armed) { c.m.armed = false; c.m.k = 0; return }
     c.m.k = e === c.m.last ? (c.m.k || 1) + 1 : 1; c.m.last = e
     if (c.m.k >= c.n[0] && fire(c)) c.m.armed = true
-  }, out: (c) => (c.m.armed ? 1.8 * (1 + c.n[1] / 100) : 1) },
+  }, out: (c) => (c.m.armed ? 1 + c.n[1] / 100 : 1) },
   91: { guard: (c) => { c.m.stored = min(c.n[1], 30 * c.n[0]) }, combo: (c, es) => { if (c.m.stored && es.length && fire(c)) { for (const e of es) hit(c.S, c.p, e, c.m.stored); c.m.stored = 0 } } },
   93: { guard: (c) => { if (fire(c)) for (const q of [c.p, ...mates(c.S, c.p, 3.5)]) shield(c.S, q, c.n[0]) } },
   95: { combo: (c, es) => { if (es.length >= 2 && fire(c)) for (let i = 0; i < c.n[0]; i++) later(c.S, 0.3 * (i + 1), () => blast(c.S, c.p, c.p.x, c.p.z, 2, c.n[1], { kb: 1 })) } },

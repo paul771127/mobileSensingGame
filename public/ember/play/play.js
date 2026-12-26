@@ -664,7 +664,7 @@ function pathLine(p) {
   if (p.pick.kind === 'flame') return `<div class="pathLine"><strong>${esc(p.pick.story)}</strong><span>這趟旅途　淨化 ${state.flames.purify}　吸收 ${state.flames.absorb}　留下 ${state.flames.leave}</span></div>`
   if(p.pick.kind==='road'){
     const bag=p.bag
-    return `<div class="pathLine"><strong>旅金 ${bag.gold}　體力 ${p.hp}/${p.maxHp}　裝備 ${bag.items.length}/3　裝備增傷合計上限 30%</strong>
+    return `<div class="pathLine"><strong>旅金 ${bag.gold}　體力 ${p.hp}/${p.maxHp}　裝備 ${bag.items.length}/3　裝備、奇遇、流派與被動增傷合計上限 30%</strong>
       <span>${esc(terms({...bag,gold:0}))}</span><span>${esc(p.pick.story)}</span>
       ${bag.items.map(id=>'<span class="relic">'+relicIcon(id)+relics[id].join(' ・ ')+'</span>').join('')}</div>`
   }
@@ -738,6 +738,8 @@ function updateHud(now) {
     const tags = []
     if (p.rescue) tags.push(p.chant ? '救援中 '+Math.ceil((1-p.chant)*RESCUE_SECONDS)+' 秒' : '搖晃或按住詠唱 10 秒救援')
     else if (p.race >= 0 && p.state !== 'down') tags.push(p.chant ? `詠唱 ${ULTS[p.race].name} ${Math.round(p.chant*100)}%` : '大招・'+ULTS[p.race].name + (p.ultCd ? (p.ultBroken?' 中斷 ':' ')+Math.ceil(p.ultCd)+'秒' : ' 就緒'))
+    if (p.nova!=null) tags.push(p.nova>=160?'閃身引爆':'蓄爐 '+p.nova+'/160')
+    if (p.owl!=null) tags.push(p.owl?'羽哨 '+p.owl+'秒':'閃身召鴞')
     if (p.lotus!=null) tags.push('千瓣輪 '+p.lotus+'/5')
     if (p.drum!=null) tags.push('同心鼓 '+p.drum+'/6')
     if (p.rally) tags.push('號令 傷害 +30%')

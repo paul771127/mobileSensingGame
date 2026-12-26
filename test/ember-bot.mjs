@@ -14,6 +14,7 @@ const botPick = (p) => {
   let best = 0; p.pick.opts.forEach((o, i) => { if (PREFER.indexOf(o.key) < PREFER.indexOf(p.pick.opts[best].key)) best = i; }); return best; };
 
 // 熔池或地刺擋在去路上時改走切線繞過去，不要直直走進去又退出來。
+const detours = new WeakMap();
 function skirt(sim, id, inp) {
   const p = sim.players.get(id), len = Math.hypot(inp.mx || 0, inp.mz || 0);
   if (!p || len < 1e-6) return inp;
@@ -24,7 +25,11 @@ function skirt(sim, id, inp) {
     const cx = o.x - p.x, cz = o.z - p.z, d = Math.hypot(cx, cz), R = o.r + 0.6;
     const along = cx * hx + cz * hz, cross = cx * hz - cz * hx;
     if (along <= 0 || along > 3.5 || along > foe - 0.5 || Math.abs(cross) >= R) continue;
-    const side = cross >= 0 ? 1 : -1, base = Math.atan2(cx, cz);
+    // 目標在熔池正後方時，微小位移會讓左右切線每幀互換。短暫維持繞行方向。
+    const prev = detours.get(p);
+    const side = prev?.hazard === o && sim.time < prev.until ? prev.side : cross >= 0 ? 1 : -1;
+    detours.set(p, { hazard: o, side, until: sim.time + 0.45 });
+    const base = Math.atan2(cx, cz);
     const a = base - side * (d > R ? Math.asin(R / d) + 0.2 : Math.PI / 2 + 0.3);
     inp.mx = Math.sin(a) * len; inp.mz = Math.cos(a) * len;
     break;

@@ -156,8 +156,8 @@ for (const path of [0, 1, 2]) {
   assert.equal(mage.sim.shots.length, path === 0 ? 5 : 1)
   mage.fly()
   if (path === 1) {
-    assert.equal(side.hp, 1000)
-    assert.ok(centre.hp <= 961)
+    assert.equal(side.hp, 994, '孤星保留一半濺射')
+    assert.equal(centre.hp, 969, '直擊 24 × 1.3 四捨五入')
   }
   if (path === 2) {
     assert.ok(side.hp < 1000)
@@ -286,10 +286,10 @@ for (const manualPicks of [true, false]) {
   p.build.gifts = ['gamble', 'rush', 'hunt']
   const enemy = foe()
   sim.hurtEnemy(enemy, 100, p)
-  assert.equal(enemy.hp, 805)
+  assert.equal(enemy.hp, 870, '滿血時先鋒與孤注合計最多 +30%')
   enemy.hp = 299
   sim.hurtEnemy(enemy, 100, p)
-  assert.equal(enemy.hp, 117)
+  assert.equal(enemy.hp, 169, '低血時追獵與孤注合計最多 +30%')
   sim.hurtPlayer(p, 20, 0, 1)
   assert.equal(p.hp, 77)
 }

@@ -53,9 +53,10 @@ export const incoming = (p, route) =>
   (has(p, 'greed') ? 1.18 : 1) *
   (has(p, 'furnace') ? 1.2 : 1) *
   (has(p, 'oath') && !p.shield ? 1.11 : 1)
-export function outgoing(s, p, e) {
+export function outgoing(s, p, e, carried = 1) {
   const d = Math.hypot(p.x - e.x, p.z - e.z)
-  let bonus = 1, penalty = 1
+  const strength = 1 + p.bag.strength / 100
+  let bonus = carried * Math.max(1, strength), penalty = Math.min(1, strength)
   for (const id of p.bag.items) {
     let k = 1
     switch (id) {
@@ -96,7 +97,7 @@ export function outgoing(s, p, e) {
     if (k > 1) bonus *= k
     else penalty *= k
   }
-  return Math.min(1.3, bonus) * penalty * (1 + p.bag.strength * 0.01)
+  return Math.min(1.3, bonus) * penalty
 }
 // Each offer lists both sides of a transaction. Nothing is deducted before replacement is confirmed.
 export const encounters = [
@@ -259,6 +260,13 @@ function choices(s, p) {
         )[0]
         t = skill ? { ...t, refine: false, skill } : { ...t, refine: false, strength: 12 }
       }
+      // Quote only the available benefit and its proportional cost before confirming.
+      const full = t.strength > 0 && p.bag.strength >= 30
+      if (t.strength > 0 && !full && p.bag.strength + t.strength > 30) {
+        const fraction = (30 - p.bag.strength) / t.strength
+        t = { ...t, strength: 30 - p.bag.strength }
+        for (const stat of ['risk', 'step', 'cap', 'gold']) if (t[stat]) t[stat] = Math.round(t[stat] * fraction)
+      }
       const refine = t.refine
         ? sample(
             s,
@@ -278,7 +286,7 @@ function choices(s, p) {
             t,
           }
       const locked =
-        t.sell && !sold
+        full ? '奇遇增傷已滿' : t.sell && !sold
           ? '需要裝備'
           : t.refine && refine == null
             ? '需要未精修流派'

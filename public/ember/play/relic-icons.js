@@ -1,5 +1,19 @@
 // Coordinate system is centered at (32,32). The same silhouette appears on the pad and the TV.
 const seals = {
+  owl: [
+    'ffcb71',
+    'M-18-17L-5-11H5L18-17L15 5L0 19L-15 5ZM-8-7A5 5 0 1 0-7.99-7ZM8-7A5 5 0 1 0 8.01-7Z',
+    'M-8-3V-1M8-3V-1M-3 5L0 9L3 5',
+  ],
+  echo: ['bc9dff', 'M-19 9L-9-16L1-9L-10 16ZM-4 10L8-14L18-8L6 17Z', 'M-13 2L-7-9M3 4L10-8M-5 16L-1 8'],
+  prism: ['62e8ec', 'M-18-3L-6-16H6L18-3L0 18ZM-11-3L0 11L11-3L4-11H-4Z', 'M-19 14L0-6L14 9M6 9H14V1'],
+  trail: ['ff8f48', 'M-18 17L-11-4L-9 3L1-18L-1 1L14-12L9 3L19-3L5 16Z', 'M-10 13L-2 7L-4 13L8 6'],
+  nova: [
+    'ff648e',
+    'M0-21L5-9L17-16L11-4L21 1L10 5L16 17L4 11L0 21L-5 10L-17 16L-10 4L-21 0L-9-5L-15-16L-4-10ZM0-8L8 0L0 8L-8 0Z',
+    'M-3 0H3M0-3V3',
+  ],
+
   comet: [
     '69eaff',
     'M-19 8Q-17-14 18-19L8-12L18-12L3-5L-6 10ZM-6 0A9 9 0 1 0 -5.99 0Z',

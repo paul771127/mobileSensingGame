@@ -1,5 +1,10 @@
-import { T, group, rod, ball, mesh, disposeHero } from '../kit.js'
+import { T, buildHero, poseHero, group, rod, ball, mesh, disposeHero } from '../kit.js'
 const color = {
+  owl: 0xffbc54,
+  echo: 0xb68cff,
+  prism: 0x57fff9,
+  trail: 0xff612c,
+  nova: 0xff3478,
   comet: 0x69eaff,
   lotus: 0xff94c5,
   storm: 0xffe05d,
@@ -10,7 +15,7 @@ const color = {
   well: 0xc498ff,
 }
 const { sin, cos, PI } = Math
-function make(scene, { key, kind, r }) {
+function make(scene, { key, kind, r, race, job }) {
   const root = group(scene),
     body = group(root),
     tint = new T.MeshBasicMaterial({ color: color[key] }),
@@ -25,7 +30,90 @@ function make(scene, { key, kind, r }) {
     o.scale.set(w, h, w)
     return o
   }
-  if (kind === 'shot') {
+  if (kind === 'clone') {
+    const hero = buildHero(body, race, job)
+    hero.root.scale.setScalar(0.5)
+    const ghost = new T.MeshBasicMaterial({
+      color: 0x6939b0,
+      transparent: true,
+      depthWrite: true,
+      opacity: 0.3,
+    })
+    const edge = new T.MeshBasicMaterial({
+      color: 0x75faff,
+      transparent: true,
+      depthWrite: true,
+      opacity: 0.55,
+    })
+    const highlight = ghost.clone()
+    highlight.color.setHex(0xd5acff)
+    hero.root.traverse((o) => {
+      if (o.isMesh) o.material = o.material.color.r > .45 ? highlight : ghost
+    })
+    hero.blade.traverse((o) => {
+      if (o.isMesh) o.material = edge
+    })
+    ring(body, 0.38, 0.018)
+    return { root, body, hero, ghost, highlight, edge, dispose: () => disposeHero({ root }) }
+  } else if (kind === 'pet') {
+    const wings = []
+    const dark = 0x342143
+    ball(body, 0xa95134, 0, 0, 0, 0.27, 0.33, 0.24)
+    ball(body, shine, 0, -0.09, 0.11, 0.19, 0.21, 0.16)
+    ball(body, dark, 0, 0.17, 0, 0.34, 0.265, 0.247)
+    for (const sign of [-1, 1]) {
+      shard(body, tint, sign * 0.235, 0.35, 0, 0.094, 0.178).rotation.z = -sign * 0.54
+      ball(body, shine, sign * 0.135, 0.178, 0.174, 0.154, 0.145, 0.089)
+      ball(body, dark, sign * 0.127, 0.18, 0.25, 0.078, 0.089, 0.036)
+      ball(body, tint, sign * 0.118, 0.196, 0.284, 0.032)
+      const wing = group(body, sign * 0.235, 0.065, 0)
+      wings.push(wing)
+      for (let j = 0; j < 3; j++) {
+        const feather = ball(
+          wing,
+          [0xbd5433, 0xf4853a, tint][j],
+          sign * (0.25 - 0.052 * j),
+          -0.066 * j,
+          -0.075 * j,
+          0.31 - 0.055 * j,
+          0.087,
+          0.09,
+        )
+        feather.rotation.z = sign * (0.23 - 0.22 * j)
+      }
+    }
+    shard(body, tint, 0, 0.07, 0.252, 0.067, 0.093)
+    return { root, body, wings, dispose: () => disposeHero({ root }) }
+  } else if (kind === 'track') {
+    ball(body, tint, 0, 0, 0, 0.29, 0.024, 0.46)
+    ball(body, shine, 0, 0.03, 0, 0.1, 0.022, 0.34)
+    for (let i = -1; i <= 1; i++)
+      shard(body, i ? tint : shine, i * 0.16, 0.085, i * 0.17, 0.078, 0.19).rotation.x = -0.64
+  } else if (kind === 'shot' && ['owl', 'prism', 'echo'].includes(key)) {
+    shard(body, shine, 0, 0, 0, 0.1, 0.27).rotation.x = PI / 2
+    for (const sign of [-1, 1]) rod(body, tint, [0, 0, 0.14], [sign * 0.21, 0, -0.29], 0.035, 0.062)
+    if (key === 'prism') ring(body, 0.24, 0.025).rotation.x = 0
+  } else if (kind === 'burst' && key === 'prism') {
+    for(let i=0;i<3;i++){
+      const hoop=ring(body,.39+i*.16,.026,i===1?shine:tint)
+      hoop.rotation.x=.63+i*.34
+      hoop.rotation.y=i*.87
+      hoop.position.y=.36
+    }
+    for(let i=0;i<6;i++){
+      const a=i*PI/3
+      shard(body,i%2?shine:tint,.61*sin(a),.36,.61*cos(a),.08,.25).rotation.z=a
+    }
+  } else if (kind === 'burst' && key === 'nova') {
+    ring(body, r, 0.052)
+    ring(body, r * 0.84, 0.029, shine)
+    for (let i = 0; i < 16; i++) {
+      const ray = group(body)
+      ray.rotation.y = (i * PI) / 8
+      shard(ray, i % 2 ? tint : shine, 0, 0.23, 2, 0.11, i % 2 ? 1.55 : 1.22).rotation.x = PI / 2
+      shard(ray, tint, 0, 0.43, 1.18, 0.18, 0.9).rotation.x = 0.57
+    }
+  } else if (kind === 'shot') {
     if (key === 'comet') {
       ball(body, shine, 0, 0, 0, 0.145)
       ring(body, 0.223, 0.038).rotation.x = 0.69
@@ -124,7 +212,26 @@ export function drawRelics(scene, views, list, t) {
     keep.add(a.id)
     const { body, root } = v
     root.position.set(a.x, 0.07, a.z)
-    if (a.kind === 'shot') {
+    if (a.kind === 'clone') {
+      root.rotation.y = a.angle
+      const w = Math.min(1, a.age * 8, (1 - a.age) * 4)
+      v.ghost.opacity = 0.74 * w
+      v.highlight.opacity = 0.62 * w
+      v.edge.opacity = 0.9 * w
+      const swing = a.age * 0.95
+      poseHero(v.hero, {
+        t,
+        swing: swing < 0.45 ? (swing / 0.45) * a.contact : a.contact + (swing - 0.45) * 1.28,
+      })
+    } else if (a.kind === 'pet') {
+      root.rotation.y = a.angle
+      body.position.y = 1.11 + 0.08 * sin(t * 5)
+      body.scale.setScalar(Math.min(1, a.age * 24, (1 - a.age) * 18))
+      v.wings.forEach((wing, i) => (wing.rotation.z = (i ? 1 : -1) * (0.15 + 0.61 * sin(t * 14))))
+    } else if (a.kind === 'track') {
+      root.rotation.y = a.angle
+      body.scale.set(1 - a.age * 0.68, (1 - a.age) * (1.3 + 0.47 * sin(t * 15 + a.id)), 1 - a.age * 0.48)
+    } else if (a.kind === 'shot') {
       root.rotation.y = a.angle
       body.position.y = 0.51
       body.rotation.z = t * (a.key === 'lotus' ? 12 : 5)
