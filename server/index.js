@@ -16,6 +16,12 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const CERT_DIR = path.join(__dirname, '..', 'certs');
 const THREE_DIR = path.join(__dirname, '..', 'node_modules', 'three');
 const PORT = Number(process.env.PORT || 8443);
+const HOST = process.env.HOST || undefined;                                    // 例如 127.0.0.1：只給本機的反向代理連
+// 掛在子路徑底下（例如 BASE_PATH=/game → https://example.com/game/）。反向代理有沒有先把前綴去掉都可以。
+// 前端的程式與頁面都用「/gun/…、/assets/…」這種從根開始的網址，所以送出去之前把它們改成帶前綴的。
+const BASE = (process.env.BASE_PATH || '').replace(/\/+$/, '').replace(/^(?!\/)(?=.)/, '/');
+const REBASE = /(["'`(])\/(gun|assets|vendor|island|common\.js|style\.css|qr|info|display|controller|c)(?=[/?"'`)])/g;
+const rebase = (text) => text.replace(REBASE, `$1${BASE}/$2`).replace(/\$\{port\}\/(?=[a-z])/g, `\${port}${BASE}/`).replace(/href="\/"/g, `href="${BASE}/"`);
 
 const MEDIA = new Set(['.mp4', '.wav']);
 const MIME = {
@@ -37,6 +43,10 @@ async function handleHttp(req, res) {
   const url = new URL(req.url, 'http://localhost');
   let pathname = decodeURIComponent(url.pathname);
 
+  if (BASE) {
+    if (pathname === BASE) { res.writeHead(302, { Location: `${BASE}/${url.search}` }); return res.end(); }
+    if (pathname.startsWith(`${BASE}/`)) pathname = pathname.slice(BASE.length);
+  }
   if (pathname === '/qr') {
     const text = url.searchParams.get('text') || '';
     const svg = await QRCode.toString(text, { type: 'svg', margin: 1, width: 400 });
@@ -67,6 +77,7 @@ async function handleHttp(req, res) {
   fs.readFile(filePath, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
     const ext = path.extname(filePath).toLowerCase();
+    if (BASE && baseDir === PUBLIC_DIR && (ext === '.html' || ext === '.js' || ext === '.css') && !pathname.startsWith('/assets/')) data = Buffer.from(rebase(data.toString('utf8')));
     const head = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': baseDir === THREE_DIR ? 'public, max-age=86400' : 'no-cache' };
     // 影片 / 音效：支援分段請求（iOS Safari 沒有 206 就不播，重連後也才能直接跳到目前秒數）
     const m = MEDIA.has(ext) && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
@@ -524,7 +535,8 @@ function scoreInterface(name, ip) {
 process.on('uncaughtException', (e) => console.error('uncaughtException', e));
 process.on('unhandledRejection', (e) => console.error('unhandledRejection', e));
 
-server.listen(PORT, () => {
+server.listen(PORT, HOST, () => {
+  if (HOST || BASE) console.log(`   監聽 ${HOST || '所有介面'}:${PORT}　子路徑 ${BASE || '/'}`);
   const proto = isSecure ? 'https' : 'http';
   console.log(`\n🎾 Mobile Sensing Game server`);
   console.log(`   球拍對戰顯示端:      ${proto}://localhost:${PORT}/display`);
