@@ -3,15 +3,16 @@
 // 選牌與解碼只由伺服器依「有效射擊事件」推進；手機不送任何通關結果。
 import { BEAT, CENTER_Y, propTarget } from '../public/gun/rail-shared.js';
 import { FORK, forkWave, ECHO, PEACOCK, ORRERY, duelPart } from '../public/gun/rail-levels.js';
+import { track } from './gun-album.js';
 import { ev, addShot, pickTarget, quiet, bossDown, spawnEnemy, cancelAttack, reserve } from './gun-rail.js';
 import { STAGES, enterBoss, bossPos, snapBase, spawnProp, tier } from './gun-rail-stages.js';
 
 const SIDES = ['A', 'B'];
-const MAG = 8;
+import { magOf } from '../public/gun/mods-shared.js';
 const SGN = { L: -1, R: 1 };
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const live = (g) => SIDES.filter((s) => g.players[s].connected);
-const refillAll = (g) => { for (const s of live(g)) g.players[s].ammo = MAG; ev(g, { k: 'refill', n: MAG }); };
+const refillAll = (g) => { for (const s of live(g)) g.players[s].ammo = magOf(g, g.players[s]); ev(g, { k: 'refill', n: 8 }); };   // 各自補到自己的容量
 // 清場：選牌 / 解碼開始時收掉場上的來彈與還沒出膛的攻擊
 function clearShots(g) {
   const R = g.rail;
@@ -79,6 +80,7 @@ function duelDamage(g, G, ctx, b, hw) {
   const cap = G.cap[B.tier];
   if (rd.taken >= cap) { ev(g, { k: 'bosscap', side: ctx.side, hw, cap }); return true; }
   rd.taken++; B.hp--; B.staggerAt = g.lt; ctx.p.score += 30;
+  if (!ctx.indirect && !ctx.env) track(g, 'core');
   ev(g, { k: 'bosshit', side: ctx.side, part: 'core', hw, hp: Math.max(0, B.hp) });
   if (B.hp <= 0) bossDown(g, ctx, corePos(g, G));
   return true;
@@ -135,6 +137,7 @@ function forkDecide(g, i, pick, by, pr) {
   K.queue.push(...forkWave(i, pick).map((e) => { const o = { ...e, zl: 4 }; for (const k of ['sb', 'cb', 'as', 'fb', 'ab', 'lb', 'eb']) if (typeof o[k] === 'number') o[k] += ob; return o; }).filter((e) => (e.atk ? e.ab : e.cb) <= lim));
   K.queue.sort((a, b) => a.sb - b.sb);
   if (pick === 'R') R.drops.push({ id: `x${i}`, at: S + FORK.rewardAt, weapon: 'twin', done: false });   // 快線：投放雙管；獎勵以區間去重
+  track(g, 'pick', { pick, manual: !!by });
   ev(g, { k: 'pick', i, pick, side: by || null, timeout: !by, w: pr ? propTarget(pr, g.lt).map(r3) : [(pick === 'R' ? 1 : -1) * FORK.pos[0], FORK.pos[1], FORK.pos[2]] });
 }
 // 這一趟有哪幾次分流：正式關卡三次；夜班快線只留第一次
@@ -175,6 +178,7 @@ STAGES[4] = {
       if (!rd || rd.boon || g.lt >= rd.t0 + PEACOCK.cutUntil) return false;
       rd.boon = true; pr.conf = g.lt; pr.t1 = g.lt + 0.6;
       cancelGun(g, rd.lit); cancelGun(g, 'V');                                 // 亮側那一發與整次齊射都取消
+      track(g, 'cut');
       ev(g, { k: 'cut', side: ctx.side, sd: rd.lit, w: propTarget(pr, g.lt).map(r3) });
       ctx.p.score += 300;
       return 'again';
@@ -241,6 +245,7 @@ function echoFinish(g, E, side) {
   K.saved += ECHO.each; K.rec[E.route] = E.assisted ? 'assist' : 'solo';        // 每組都救回 9 人；獨立完成另得 500 分和一次終戰提示
   if (!E.assisted) { K.hints++; for (const s of live(g)) g.players[s].score += ECHO.solo; }
   g.memo = { ...(g.memo || {}), level: 5, rec: [...K.rec] };
+  track(g, 'echo', { len: E.seq.length, solo: !E.assisted, wrong: !!E.wrong, copilot: E.copilot, rec: K.rec });
   ev(g, { k: 'echo', done: true, side, route: E.route, saved: K.saved, solo: !E.assisted, copilot: E.copilot, pts: E.assisted ? 0 : ECHO.solo });
 }
 function echoUpdate(g) {
@@ -266,7 +271,7 @@ function echoHit(g, ctx, pr) {
   // 雙人搶答：同一步的首發命中後 150 ms 內，另一位打在同一面牌上不判錯
   if (E.last && E.last.panel === idx && lt - E.last.at <= ECHO.dup && E.last.side !== ctx.side && idx !== want) return 'again';
   if (idx !== want) {
-    pr.errAt = lt; E.assisted = true; E.hintAt = lt + ECHO.errHint;
+    pr.errAt = lt; E.assisted = true; E.wrong = true; E.hintAt = lt + ECHO.errHint;
     ev(g, { k: 'echo', ok: false, side: ctx.side, panel: idx, w: propTarget(pr, lt).map(r3) });
     return false;
   }
@@ -318,9 +323,10 @@ STAGES[5] = {
   propLive(g, pr) { const E = N(g).echo; return !!E && pr.echo === E.id && E.open && E.done == null && g.lt < E.t0 + ECHO.close; },
   extra(g) {
     const K = N(g), E = K.echo, lt = g.lt;
+    const hold = [0, 0.5, 1, 1.5][g.rail.grow?.cards.orbit || 0];   // 回聲筆記：答題開始後序列多留一會（不代答、不加總時限）
     // show = 現在要不要把答案留在畫面上：播放回聲時、第一組全程、練習（輔助）模式；其餘作答時藏起還沒答的
     return { saved: K.saved, rec: K.rec, hints: K.hints,
-      echo: E && g.rail.deadAt == null && { id: E.id, t0: E.t0, seq: E.seq, step: E.step, open: E.open, show: !E.open || E.tutor || g.practice || E.done != null, hint: E.done == null && E.open && lt < E.t0 + ECHO.close ? (E.hint ?? (E.tutor && E.step === 0 ? E.seq[0] : null)) : null,
+      echo: E && g.rail.deadAt == null && { id: E.id, t0: E.t0, seq: E.seq, step: E.step, open: E.open, show: !E.open || E.tutor || g.practice || E.done != null || (hold > 0 && lt < E.t0 + ECHO.open + hold), hint: E.done == null && E.open && lt < E.t0 + ECHO.close ? (E.hint ?? (E.tutor && E.step === 0 ? E.seq[0] : null)) : null,
         done: E.done == null ? null : r3(E.done), copilot: E.copilot, assisted: E.assisted, boss: E.boss, route: E.route, failed: !!E.failed } };
   },
   targets: (g) => duelTargets(g, ORRERY),

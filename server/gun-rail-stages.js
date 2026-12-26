@@ -3,11 +3,12 @@
 //   init / update / prop（物件被打中）/ propLive（物件現在收不收命中）/ torpedo（魚雷抵達）/ targets、damage、wall、snap（首領）/ extra（快照）/ bonus
 import { BEAT, CENTER_Y, RAIL_TYPES, worldToScreen } from '../public/gun/rail-shared.js';
 import { MANTA, PUNCH, SKIFF, skiffCenter } from '../public/gun/rail-levels.js';
+import { track } from './gun-album.js';
 import { ev, addShot, pickTarget, quiet, bossDown, counterBonus, modBonus, targetSnap } from './gun-rail.js';
 
 const SIDES = ['A', 'B'];
 const SGN = { L: -1, R: 1 };
-const MAG = 8;
+import { magOf } from '../public/gun/mods-shared.js';
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -207,7 +208,7 @@ function updateManta(g) {
 function addCell(g, side) {
   const R = g.rail;
   if (R.cells < 3) { R.cells++; ev(g, { k: 'cell', cells: R.cells, up: true }); return { pts: 100, note: '冷卻 +1' }; }
-  const p = g.players[side]; p.ammo = Math.min(MAG, p.ammo + 2); ev(g, { k: 'refill', side, n: 2 });   // 滿格改補兩發
+  const p = g.players[side]; p.ammo = Math.min(magOf(g, p), p.ammo + 2); ev(g, { k: 'refill', side, n: 2 });   // 滿格改補兩發
   return { pts: 100, note: '手槍 +2' };
 }
 // 冷卻生效：盾牆全開 3 秒、關掉一條已預警但還沒噴發的蒸汽帶，並通知首領
@@ -251,7 +252,7 @@ STAGES[3] = {
     }
     if (pr.kind === 'boiler') return { pts: 100 };
     if (pr.hand) return addCell(g, ctx.side);
-    if (R.cells > 0) { R.cells--; ev(g, { k: 'cell', cells: R.cells }); coolant(g); return { pts: 100, note: '冷卻！' }; }
+    if (R.cells > 0) { R.cells--; ev(g, { k: 'cell', cells: R.cells }); track(g, 'valve', { pid: pr.id }); coolant(g); return { pts: 100, note: '冷卻！' }; }
     // 沒電：手動轉兩次，第一發保留 2 秒
     if (pr.handAt != null && lt - pr.handAt <= 2) { coolant(g); return { pts: 150, note: '手動冷卻！' }; }
     pr.handAt = lt; return 'again';

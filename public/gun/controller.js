@@ -3,6 +3,7 @@
 //   點螢幕任何地方 = 射擊；槍口朝上再朝前 = 換彈夾；角落「校正」= 把目前槍口方向設為螢幕正中間。
 import { connect, qs } from '/common.js';
 import * as sfx from '/gun/sfx.js';
+import { liftAt, liftBase } from '/gun/mods-shared.js';
 import { createSlideEstimator, createLateralReader, calibrationFromSegments, CALIB_PATTERN, createLiftDetector } from '/gun/slide-motion.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,7 +32,7 @@ $('room').value = room;
 const ws = connect(onMessage, () => { if (joined) sendJoin(); });
 function sendJoin() { ws.send({ type: 'join', role: 'controller', game: 'gun', room, side: mySide || qs('side'), name: $('name').value, cid }); }
 
-let lastState = null, ammo = 8, mag = 8;
+let lastState = null, ammo = 8, mag = 8, quick = 0;   // mag / quick：伺服器給的「這一局我的」彈匣容量與快換等級（不適用的模式是 8 / 0）
 let rtt = null;
 // 節拍校準：這支手機從手指碰到螢幕到送出之間的固定延遲（毫秒）。只影響合拍判定，與瞄準取樣補償（70 ms）無關
 const TAP_LAGS = [0, 20, 40, 60, 80, 100, -40, -20];
@@ -40,7 +41,7 @@ try { tapLagIdx = Math.max(0, TAP_LAGS.indexOf(Number(localStorage.getItem('gunT
 const tapLag = () => Math.round((rtt || 0) / 2 + TAP_LAGS[tapLagIdx]);
 function onMessage(msg) {
   if (msg.type === 'joined') {
-    mySide = msg.side; room = msg.room; joined = true;
+    mySide = msg.side; room = msg.room; joined = true; sendCalib();
     show(playScreen);
     document.body.className = `side-${mySide}`;
     const u = new URL(location.href); u.searchParams.set('room', room); u.searchParams.set('side', mySide); history.replaceState(null, '', u);
@@ -55,8 +56,8 @@ function onMessage(msg) {
   } else if (msg.type === 'state') {
     lastState = msg.state;
     const me = msg.state.players?.[mySide];
-    if (me) { ammo = me.ammo; mag = msg.state.mag; setWeapon(me.weapon || 'pulse', me.special || 0); }
-    updateCover(msg.state);
+    if (me) { ammo = me.ammo; mag = me.mag || msg.state.mag; quick = me.quick || 0; setWeapon(me.weapon || 'pulse', me.special || 0); }
+    updateCover(msg.state); updateAlbumBar(msg.state);
     playScreen.classList.toggle('rail', msg.state.mode === 'rail' && msg.state.phase === 'playing');   // 跳 / 蹲鍵只在末班車 3D 出現
     if (holding && (msg.state.phase !== 'playing' || weapon !== 'twin')) stopHold(false); // 局末、切回手槍：停火，要重新按下
     render();
@@ -205,10 +206,13 @@ function onOrientation(e) {
   updateAim();
 }
 
+// 校正仰角給伺服器：整備車庫用它顯示快速換彈的實際角度，也用它判斷升級有沒有效果
+function sendCalib() { if (joined && orient) ws.send({ type: 'calib', elev: +baseElev.toFixed(1) }); }
 function captureBase() {
   if (!orient) return false;
   if (elev > MAX_BASE_ELEV) return false;
   baseYaw = yaw; baseElev = elev;
+  sendCalib();
   aimX = aimY = 0; hist.length = 0;
   reloadState = 'idle';
   drawDot();
@@ -219,7 +223,7 @@ function captureBase() {
 }
 
 function updateAim() {
-  if (reloadState === 'up' || elev > upThreshold() - 12) return; // 換彈動作中準星不動
+  if (reloadState === 'up' || elev > freezeLine()) return; // 換彈動作中準星不動
   const range = RANGES[rangeIdx].deg;
   let tx = wrap180(yaw - baseYaw) / range;
   let ty = -(elev - baseElev) / (range * ASPECT);
@@ -257,7 +261,16 @@ function aimForShot() {
 
 // ---------- 換彈夾：槍口朝上 → 再朝前 ----------
 let reloadState = 'idle'; // idle | up
-const upThreshold = () => clamp(baseElev + 38, 55, 72);
+// 抬槍門檻：零級是原本的 clamp(base + 38, 55, 72)；快速換彈每級少抬 4°（下限 base + 22、43°）。放回線固定在原門檻 − 26
+const upThreshold = () => liftAt(baseElev, quick);
+const downLine = () => liftBase(baseElev) - 26;
+// 準星凍結線：零級照舊（門檻 − 12）。門檻降低後，凍結線不能壓到「往上瞄到畫面頂端」需要的角度，最少留 3° 給抬槍
+function freezeLine() {
+  const up = upThreshold();
+  if (!quick) return up - 12;
+  const top = baseElev + RANGES[rangeIdx].deg * ASPECT * 1.1;
+  return Math.max(up - 12, Math.min(up - 3, top));
+}
 function updateReload() {
   if (!joined) return;
   const up = upThreshold();
@@ -266,7 +279,7 @@ function updateReload() {
     stopHold();
     ws.send({ type: 'reload', stage: 'up' });
     buzz(25); sfx.play('magout'); render();
-  } else if (reloadState === 'up' && elev < up - 26) {
+  } else if (reloadState === 'up' && elev < downLine()) {
     reloadState = 'idle';
     finishReload();
   }
@@ -372,7 +385,7 @@ function onMotion(e) {
   lastMotionT = t; accelGravity = r.gravity;
   motionCount++;
   if (t - hzT0 > 1000) { motionHz = motionCount * 1000 / (t - hzT0); motionCount = 0; hzT0 = t; if (motionHz >= 20) accelOK = true; else if (accelOK && motionHz < 12) accelOK = false; }
-  const frozen = reloadState === 'up' || elev > upThreshold() - 12;          // 抬槍換彈：只保留最後位置
+  const frozen = reloadState === 'up' || elev > freezeLine();          // 抬槍換彈：只保留最後位置
   const sample = { t, ax: r.ax, other: r.other, av: r.av, frozen };
   devEst = est.feed(sample);
   if (dev) { rec.push({ ...sample, pos: devEst.pos, alpha: rawAlpha, beta: rawBeta, gamma: rawGamma }); while (rec.length && t - rec[0].t > 60000) rec.shift(); }
@@ -539,7 +552,7 @@ function updateCover(s) {
   if (holding) stopHold(false);
   if (st) {
     const others = ['A', 'B'].filter((k) => k !== mySide && s.players[k].connected);
-    $('cards').classList.remove('on'); $('coverSkip').style.display = '';
+    $('cards').classList.remove('on'); $('coverSkip').style.display = ''; $('coverReroll').style.display = 'none';
     $('coverTitle').textContent = st.ev === 'intro' ? '準備出發　看主畫面' : '劇情播放中　看主畫面';
     $('coverSkip').disabled = !!st.skip[mySide];
     $('coverSkip').textContent = st.skip[mySide] ? '已同意略過' : '略過';
@@ -550,6 +563,7 @@ function updateCover(s) {
   $('cards').classList.add('on'); $('coverSkip').style.display = 'none';
   $('coverTitle').textContent = `改裝 ${d.n + 1}／2　選一張`;
   $('coverSub').textContent = picked != null ? '已確認，等發車' : `${Math.max(0, Math.ceil(d.left))} 秒內沒選：自動選`;
+  $('coverReroll').style.display = d.reroll && picked == null ? 'block' : 'none';
   const key = `${d.id}:${mine.join()}:${picked}`;
   if (key === coverKey) return;
   coverKey = key;
@@ -563,3 +577,25 @@ function updateCover(s) {
 $('coverSkip').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (joined) ws.send({ type: 'skip' }); });
 for (const i of [0, 1]) $(`card${i}`).addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (joined) ws.send({ type: 'draft', pick: i }); });
 $('cover').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+$('coverReroll').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (joined) ws.send({ type: 'draft', reroll: true }); });
+
+// ---------- 我的車票：手機上的捷徑 ----------
+let albumKey = '';
+function updateAlbumBar(s) {
+  const A = s.album, idle = !!A && s.phase === 'lobby' && !s.story;              // 整備車庫只在首頁開
+  const key = !idle ? '' : A.open ? `open:${A.op}:${A.ask}` : 'closed';
+  if (key === albumKey) return;
+  albumKey = key;
+  const bar = $('albumBar'); bar.classList.toggle('on', !!key);
+  if (!key) { bar.innerHTML = ''; return; }
+  const btn = (cmd, label, go) => `<button data-cmd="${cmd}" class="${go ? 'go' : ''}">${label}</button>`;
+  const mine = A.op === mySide;
+  bar.innerHTML = A.open ? `${btn('nav:tab:mods', '強化')}${btn('nav:tab:wardrobe', '換裝')}${btn('nav:tab:station', '支援')}${btn('nav:tab:book', '乘客簿')}${btn('nav:no', '取消')}${btn('nav:mclose', '收下')}${mine ? (A.ask ? btn('give', `交給 ${A.ask}`) : '') : btn('take', A.ask === mySide ? '已請求接手' : '請求接手')}${btn('close', '‹ 首頁', true)}<div class="hint">${mine ? '你在操作：指著電視、點螢幕選；花零件前會再確認一次' : `現在由 ${A.op} 操作`}</div>`
+    : btn('open', '整備車庫', true);
+}
+$('albumBar').addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('button'); e.preventDefault(); e.stopPropagation();
+  if (!b || !joined) return;
+  const c = b.dataset.cmd;
+  ws.send(c.startsWith('nav:') ? { type: 'album', op: 'nav', cmd: c.slice(4) } : { type: 'album', op: c });
+});
