@@ -112,8 +112,8 @@ for (const key of ['storm', 'sundial']) {
   assert.equal(s.artifacts.length, 0)
   if (key === 'storm') assert.equal(e.hp, e.maxHp - 48)
   else {
-    assert.equal(q.ultReady, s.time + 6)
-    assert.equal(q.dodgeCd, 0)
+    assert.equal(q.ultReady, s.time + 4)
+    assert.ok(q.dodgeCd > 0, '閃身冷卻不能被裝備縮短（使用者指定）')
   }
 }
 {

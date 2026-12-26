@@ -14,7 +14,7 @@ export const wonders = {
   comet: ['巡天珠', '每 4 秒向 8 公尺內最近的可見敵人發射追蹤法球，造成 32 傷害。'],
   lotus: ['千瓣輪', '每出手 5 次，向八方射出飛刃，每刃 14 傷害。貼身容易命中多刃。'],
   storm: ['雷公籽', '每 5 秒有 40% 機率落下一顆雷籽。任一隊員拾取後，對周圍 3.5 公尺敵人造成 48 傷害。'],
-  sundial: ['借時露', '每 6 秒有 45% 機率凝出時露。拾取者大招冷卻減 4 秒，立即重置閃身。'],
+  sundial: ['借時露', '每 6 秒有 45% 機率凝出時露。拾取者大招冷卻減 6 秒。'],
   drum: ['同心鼓', '每出手 6 次，自身與 4 公尺內的隊友獲得 10 點護盾。'],
   kite: ['避矢鳶', '自動攔截身邊 2.5 公尺內一發敵方火彈、冰彈或砲彈，冷卻 3 秒。'],
   frost: ['霜踏簪', '完美閃避後震出冰刺，對 3 公尺內敵人造成 26 傷害，可打斷的普通敵人硬直 1 秒。'],
@@ -44,7 +44,7 @@ function burst(s, p, key, r, at = p) {
     nova: ['蓄爐爆發', 'snap'],
     drum: ['同心護盾', 'shieldRaise'],
     kite: ['攔截', 'block'],
-    sundial: ['時露・閃身就緒', 'pickup'],
+    sundial: ['時露・大招加速', 'pickup'],
     storm: ['雷擊', 'snap'],
   }
   if (feedback[key]) {
@@ -297,8 +297,7 @@ export function tick(s, dt, resolve, blocked) {
       a.life = 0
       if (a.key === 'storm') wave(s, q, a.key, 3.5, 48)
       else {
-        q.ultReady = Math.max(s.time, (q.ultReady || 0) - 4)
-        q.dodgeCd = 0
+        q.ultReady = Math.max(s.time, (q.ultReady || 0) - 6) // 閃身冷卻不能被裝備縮短（使用者指定），只減大招冷卻
         burst(s, q, a.key, 1.2)
       }
     } else if (a.kind === 'shot') {
