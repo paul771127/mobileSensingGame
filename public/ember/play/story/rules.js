@@ -1,9 +1,10 @@
-import { duration } from './dialogue.js'
+import { duration, lineCount } from './dialogue.js'
 export { duration }
 // 《最後的火種》主線規則：什麼時候播哪一段、火種三選一、分歧的影響、結局條件與已讀紀錄。
 // 不依賴 DOM，也不 import script.js（那裡會讀 sim.js，會繞成循環）；分鏡 id 在這裡照同樣的順序列出，測試會比對兩邊一致。
 // 演出只是畫面：這裡不生成敵人、不算傷害、不發點數。過關與通關的獎勵仍由 sim.js 原本那一次結算負責。
 const { round, min, max } = Math
+export const FAST_AFTER = 0.3 // 換句之後多久才接受快轉
 export const SKIP_AFTER = 0.6 // 開演多久之後才接受略過（避免連按攻擊時一閃就跳過）
 const PHASES = ['enter', 'elite', 'boss', 'half', 'clear']
 export const IDS = ['wake', 'altar', 'return', ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((n) => PHASES.map((p) => `${n}-${p}`)), 'purify', 'absorb', 'leave', 'rekindle', 'king', 'release', 'last']
@@ -60,15 +61,15 @@ export function reset(S) { S.story = null; S.flames = { purify: 0, absorb: 0, le
 export function cut(S, ids, then, force = false) {
   const queue = on(S) ? ids.filter((id) => force || records(S).some((r) => !r.seen.includes(id))) : []
   if (!queue.length) return then()
-  S.story = { queue, then, id: null, t: 0, skip: new Set() }
+  S.story = { queue, then, id: null, t: 0, skip: new Set(), fast: new Set(), lineAt: 0 }
   S.phase = 'story'; S.pt = 0
   next(S)
 }
 function next(S) {
   const s = S.story
   if (!s.queue.length) { S.story = null; return s.then() }
-  s.id = s.queue.shift(); s.t = 0; s.skip = new Set()
-  for (const p of S.players.values()) { p.seenA = p.input.a; mark(p.perks.story, s.id) }
+  s.id = s.queue.shift(); s.t = 0; s.skip = new Set(); s.fast = new Set(); s.lineAt = 0
+  for (const p of S.players.values()) { p.seenA = p.input.a; p.seenD = p.input.d; mark(p.perks.story, s.id) }
   S.emit({ k: 'story', id: s.id })
 }
 // 劇情階段的每一格：時間到，或在場每個人都按了略過，就換下一段
@@ -76,9 +77,22 @@ export function update(S, dt) {
   const s = S.story
   if (!s) { S.phase = 'clear'; S.pt = 0; return }
   s.t += dt
-  for (const p of S.players.values()) if (p.input.a !== p.seenA) { p.seenA = p.input.a; if (s.t >= SKIP_AFTER) s.skip.add(p.id) } // 太早的連按直接吃掉
-  for (const id of s.skip) if (!S.players.has(id)) s.skip.delete(id)
+  // 攻擊鍵＝快轉到下一句，閃身鍵＝略過整段；太早的連按直接吃掉
+  for (const p of S.players.values()) {
+    if (p.input.a !== p.seenA) { p.seenA = p.input.a; if (s.t - s.lineAt >= FAST_AFTER) s.fast.add(p.id) }
+    if (p.input.d !== p.seenD) { p.seenD = p.input.d; if (s.t >= SKIP_AFTER) s.skip.add(p.id) }
+  }
+  for (const set of [s.skip, s.fast]) for (const id of set) if (!S.players.has(id)) set.delete(id)
+  if (S.players.size && s.fast.size >= S.players.size) { // 在場每個人都按了快轉：直接跳到下一句（最後一句就結束這一幕）
+    const span = duration(s.id) / lineCount(s.id)
+    s.t = (Math.floor(s.t / span + 1e-6) + 1) * span; s.lineAt = s.t; s.fast = new Set()
+  }
   if (s.t >= duration(s.id) || (S.players.size && s.skip.size >= S.players.size)) next(S)
+}
+export function fast(S, id) {
+  if (S.phase !== 'story' || !S.story || S.paused || !S.players.has(id) || S.story.t - S.story.lineAt < FAST_AFTER) return false
+  S.story.fast.add(id)
+  return true
 }
 export function skip(S, id) {
   if (S.phase !== 'story' || !S.story || S.paused || !S.players.has(id) || S.story.t < SKIP_AFTER) return false
@@ -144,4 +158,4 @@ export function half(S, e) {
 }
 // 吸收過的火種讓之後的首領更耐打
 export const bossHealth = (S, def) => (def.boss && S.flames ? 1 + BOSS_HP * S.flames.absorb : 1)
-export const snap = (S) => (S.story ? { id: S.story.id, t: round(S.story.t * 100) / 100, dur: duration(S.story.id), skip: [...S.story.skip] } : null)
+export const snap = (S) => (S.story ? { id: S.story.id, t: round(S.story.t * 100) / 100, dur: duration(S.story.id), skip: [...S.story.skip], fast: [...S.story.fast] } : null)

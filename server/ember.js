@@ -65,6 +65,7 @@ export function createEmberHub({ newCode, send, info }) {
       const sim = room.sim;
       if (msg.cmd === 'start' && (sim.phase === 'lobby' || sim.phase === 'victory' || sim.phase === 'defeat')) { room.seats.clear(); sim.startJourney(); }
       else if (msg.cmd === 'pause') sim.setPaused(msg.paused, msg.version);
+      else if (msg.cmd === 'fast') sim.fastStory(m.id); // 快轉到下一句：在場每個人都按了才跳
       else if (msg.cmd === 'skip') sim.skipStory(m.id); // 略過劇情：在場每個人都按了才跳過
       else if (msg.cmd === 'diff') sim.setDifficulty(m.id, msg.level); // 下一趟旅途的難度，上限是提出者已開放的級數
       else if (msg.cmd === "pick" && (msg.pickId==null || sim.pickId(sim.players.get(m.id))===msg.pickId)) sim.choose(m.id, Number(msg.idx)); // 只能替自己選強化
