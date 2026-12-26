@@ -55,12 +55,12 @@
   </div>
   <div id="hosts" class="hud"></div>
   <div id="party" class="hud ui">
-    <button id="partyInvite">邀請朋友</button><button id="partyMouse">用滑鼠當槍（M）</button>
+    <button id="partyInvite">邀請朋友</button><button id="partyMouse" style="display:none">用滑鼠當槍（M）</button>
     <div id="partySeats"></div>
   </div>
   <div id="entry" class="hud ui"><div class="box">
     <h1>手機神槍手</h1>
-    <p>最多兩人合作。每個人可以用<b>手機</b>（掃螢幕上的 QR code）或<b>滑鼠</b>（進房後按「用滑鼠當槍」）當槍。<br>不在同一個地方也能玩：各自打開這個網頁，進同一個房號。</p>
+    <p>最多兩人合作。<b>一定要用手機當槍</b>：進房後拿手機掃螢幕上的 QR code，手機底部對著螢幕瞄準。<br>不在同一個地方也能玩：各自打開這個網頁、進同一個房號，再各自掃自己螢幕上的 QR code。</p>
     <div class="two">
       <div class="card"><b>開新房間</b><p>開好之後把房號或邀請連結給朋友。</p><button class="go" id="entryNew">開房間</button></div>
       <div class="card"><b>加入朋友的房間</b><input id="entryCode" maxlength="4" placeholder="房號" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="entryJoin">加入</button></div>
@@ -70,9 +70,9 @@
   <div id="invite" class="hud ui"><div class="box">
     <h1>邀請朋友</h1>
     <div class="code" id="inviteCode">----</div>
-    <p><b>用電腦一起玩</b>：把這個連結傳給朋友，打開後按「用滑鼠當槍」。也可以到首頁輸入上面的房號。</p>
+    <p><b>朋友不在旁邊</b>：把這個連結傳給朋友（或請對方到首頁輸入上面的房號），對方打開後再用自己的手機掃他螢幕上的 QR code。</p>
     <div class="url" id="inviteUrl"></div>
-    <div class="row"><img id="inviteQr" alt="QR"><p><b>用手機當槍</b>：掃這個 QR code（和大廳左邊那個一樣）。手機要看得到這個螢幕才能瞄準，所以適合同一個地方的人。<br>兩個位置先到先得；手機可以接手滑鼠占的位置。</p></div>
+    <div class="row"><img id="inviteQr" alt="QR"><p><b>朋友就在旁邊</b>：直接拿手機掃這個 QR code（和大廳左邊那個一樣），兩支手機對著同一個螢幕。<br>一定要用手機當槍；兩個位置先到先得。</p></div>
     <div class="acts"><button class="go" id="inviteCopy">複製連結</button><button id="inviteClose">關閉</button></div>
   </div></div>
   <div id="lobby" class="hud">
@@ -93,7 +93,7 @@
       <li>末班車：<b>把整支手機往左右平移</b>，槍手就跟著移動，躲開或打掉子彈。</li>
     </ol>
   </div>
-  <div id="keys" class="hud">F 全螢幕　·　M 滑鼠試玩（左鍵射擊、右鍵或 R 換彈、A/D 或 ←/→ 移動）　·　P 末班車練習　·　G 平移偵錯　·　T 靜止靶場　·　H 命中範圍　·　V 減少動態　·　0 回大廳</div>
+  <div id="keys" class="hud">F 全螢幕　·　<span id="keysMouse" style="display:none">M 滑鼠試玩（左鍵射擊、右鍵或 R 換彈、A/D 或 ←/→ 移動）　·　</span>P 末班車練習　·　G 平移偵錯　·　T 靜止靶場　·　H 命中範圍　·　V 減少動態　·　0 回大廳</div>
 </div>
 <script type="importmap">
 { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }

@@ -57,6 +57,7 @@ function onMessage(msg) {
     joinedMsg = msg; roomCode = msg.room; joinOnly = false;                    // 進來過了：之後斷線重連照舊（伺服器重開也能把房間開回來）
     const u = new URL(location.href);
     if (u.searchParams.get('room') !== roomCode || u.searchParams.has('join')) { u.searchParams.set('room', roomCode); u.searchParams.delete('join'); history.replaceState(null, '', u); }
+    $('partyMouse').style.display = msg.mouse ? '' : 'none'; $('keysMouse').style.display = msg.mouse ? '' : 'none';   // 滑鼠試玩只在開發機（伺服器 GUN_MOUSE=1）
     $('entry').style.display = 'none'; $('inviteCode').textContent = roomCode; $('inviteUrl').textContent = inviteUrl();
     $('roomCode').textContent = roomCode; $('roomCodeBig').textContent = roomCode;
     loadQr(); buildHostPicker();
@@ -86,7 +87,7 @@ function onMessage(msg) {
     perfAim(msg.side);
     if (msg.side !== mouseSide) setAim(msg.side, msg.x, msg.y);
   } else if (msg.type === 'kbRes') {
-    if (msg.side === mouseSide && msg.on) { if (msg.ok) mouseOk = true; else { dropMouse(); flashParty('這個位置已經有人了'); } }
+    if (msg.side === mouseSide && msg.on) { if (msg.ok) mouseOk = true; else { dropMouse(); flashParty(msg.why === 'phone' ? '請用手機當槍' : '這個位置已經有人了'); } }
   } else if (msg.type === 'error' && !joinedMsg) {
     entered = false; showEntry(msg.text || '進不了房間');
   } else if (msg.type === 'pos') {
@@ -939,11 +940,12 @@ function fit() {
 addEventListener('resize', fit); fit();
 
 // ---------- 鍵盤 / 滑鼠試玩 ----------
-// 沒有手機也能測：按 M 讓滑鼠當一把槍（占用沒有手機的位置），左鍵射擊、右鍵或 R 換彈。
+// 只給開發機測試（伺服器 GUN_MOUSE=1 才會開）：按 M 讓滑鼠當一把槍，左鍵射擊、右鍵或 R 換彈。正式環境一律用手機。
 // 多個螢幕進同一間時各自按 M 拿一個位置；伺服器回 kbRes 確認（被別人先拿走就退回）
 let mouseSide = null, mouseOk = false;
 function dropMouse() { mouseSide = null; mouseOk = false; stage.classList.remove('mouse'); syncParty(); }
 function toggleMouse() {
+  if (!joinedMsg?.mouse) return;                                                // 正式環境只能用手機當槍；滑鼠 / 鍵盤是開發機的測試後門
   if (mouseSide) { ws.send({ type: 'kb', side: mouseSide, on: false }); mouseSide = null; mouseOk = false; }
   else {
     const free = SIDES.find((s) => !state?.players[s].connected);
@@ -971,7 +973,7 @@ addEventListener('pointerdown', (e) => {
 addEventListener('contextmenu', (e) => { if (mouseSide) e.preventDefault(); });
 
 // ---------- 開房 / 加入 / 邀請 ----------
-// 遠端一起玩：每個人各開一個螢幕（同一個房號），再各自用滑鼠或手機當槍。
+// 遠端一起玩：每個人各開一個螢幕（同一個房號），再各自拿手機掃自己螢幕上的 QR code 當槍。
 function inviteUrl() { const u = new URL(location.href); u.search = ''; u.searchParams.set('room', roomCode); u.searchParams.set('join', '1'); return u.href; }
 function showEntry(err) {
   $('entry').style.display = 'flex'; $('entryErr').textContent = err || '';

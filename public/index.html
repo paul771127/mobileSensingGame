@@ -25,7 +25,7 @@
     <input id="gunRoom" maxlength="4" placeholder="房號" autocomplete="off" autocapitalize="characters" spellcheck="false" style="width:120px;text-align:center;font-size:22px;font-weight:800;letter-spacing:.15em;padding:10px;border-radius:12px;border:1px solid #2a3560;background:#0b1020;color:inherit;text-transform:uppercase">
     <button class="btn secondary" style="margin:0" type="submit">加入朋友的房間</button>
   </form>
-  <p class="muted" style="font-size:14px;max-width:520px">遠端一起玩：兩個人各自打開顯示端、進同一個房號，再各自用滑鼠（按 M）或手機當槍。</p>
+  <p class="muted" style="font-size:14px;max-width:520px">一定要用手機當槍。遠端一起玩：兩個人各自打開顯示端、進同一個房號，再各自拿手機掃自己螢幕上的 QR code。</p>
   <script>document.getElementById('gunJoin').addEventListener('submit', (e) => { e.preventDefault(); const c = document.getElementById('gunRoom').value.trim().toUpperCase(); if (c.length === 4) location.href = '/gun?room=' + encodeURIComponent(c) + '&join=1'; });</script>
   <a class="btn secondary" href="/gun/controller">手機神槍手 — 手機（槍）</a>
   <p class="muted" style="font-size:14px">iPhone 需要以 HTTPS 連線才能使用動作感測器。</p>

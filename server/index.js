@@ -16,6 +16,8 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const CERT_DIR = path.join(__dirname, '..', 'certs');
 const THREE_DIR = path.join(__dirname, '..', 'node_modules', 'three');
 const PORT = Number(process.env.PORT || 8443);
+// 手機神槍手只能用手機當槍。GUN_MOUSE=1 是開發機測試用的後門：允許顯示端用滑鼠 / 鍵盤占一個位置
+const GUN_MOUSE = process.env.GUN_MOUSE === '1';
 const HOST = process.env.HOST || undefined;                                    // 例如 127.0.0.1：只給本機的反向代理連
 // 掛在子路徑底下（例如 BASE_PATH=/game → https://example.com/game/）。反向代理有沒有先把前綴去掉都可以。
 // 前端的程式與頁面都用「/gun/…、/assets/…」這種從根開始的網址，所以送出去之前把它們改成帶前綴的。
@@ -216,7 +218,7 @@ function handleMessage(ws, msg) {
       r.lastActivity = Date.now();
       if (msg.role === 'display') {
         r.displays.add(ws);
-        safeSend(ws, JSON.stringify({ type: 'joined', role: 'display', room: r.code, game: r.kind, hosts: lanAddresses(), port: PORT, secure: isSecure }));
+        safeSend(ws, JSON.stringify({ type: 'joined', role: 'display', room: r.code, game: r.kind, hosts: lanAddresses(), port: PORT, secure: isSecure, mouse: (r.kind === 'gun' && GUN_MOUSE) || undefined }));
       } else {
         const cid = typeof msg.cid === 'string' ? msg.cid.slice(0, 40) : null;
         // 同一支手機重連：踢掉舊連線、接回原位
@@ -401,6 +403,7 @@ function handleGunMessage(ws, room, msg) {
     case 'kb': {   // 顯示端滑鼠除錯玩家 { side, on }
       const sd = msg.side === 'A' || msg.side === 'B' ? msg.side : null;
       if (!isDisplay || !sd) return true;
+      if (!GUN_MOUSE) { safeSend(ws, JSON.stringify({ type: 'kbRes', side: sd, on: msg.on !== false, ok: false, why: 'phone' })); return true; }   // 正式環境：只收手機
       const on = msg.on !== false, mine = kbOwner[sd] === ws;
       // 位置已經有人（手機，或別的螢幕的滑鼠）：不給，回報讓那個螢幕把滑鼠模式關掉
       if (room.controllers[sd] || (on ? game.players[sd].connected && !mine : !mine && !!kbOwner[sd])) { safeSend(ws, JSON.stringify({ type: 'kbRes', side: sd, on, ok: false })); return true; }
