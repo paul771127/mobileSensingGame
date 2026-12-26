@@ -61,7 +61,7 @@ console.log('✓ 50 段劇情演出、八境首領、十連跨級與溢出')
   // 開場：初醒 → 第一境進場，依對話長度播放，播完才進 intro；戰場凍結
   {
     const s = make(); s.startJourney()
-    assert.equal(s.phase, 'story'); assert.deepEqual(beats(s), ['wake']); assert.deepEqual(s.snapshot().story, { id: 'wake', t: 0, dur: tale.duration('wake'), skip: [] })
+    assert.equal(s.phase, 'story'); assert.deepEqual(beats(s), ['wake']); assert.deepEqual(s.snapshot().story, { id: 'wake', t: 0, dur: tale.duration('wake'), skip: [], fast: [] })
     const p = s.players.get('p0'), x = p.x
     s.setInput('p0', { mx: 1, mz: 0, a: 0, d: 0 }); run(s, 1); assert.equal(p.x, x, '過場中不能動'); assert.equal(s.enemies.filter((e) => !e.def.prop).length, 0)
     run(s, tale.duration('wake') - 0.9); assert.deepEqual(beats(s), ['wake', '1-enter'])
@@ -75,8 +75,22 @@ console.log('✓ 50 段劇情演出、八境首領、十連跨級與溢出')
   // 略過：太早按不算；單人按一下就跳；暫停時不前進
   {
     const s = make(); s.startJourney()
-    press(s, 'p0'); run(s, 0.3); assert.equal(s.story.id, 'wake', '剛開演的連按不算略過')
-    run(s, 0.4); press(s, 'p0'); s.tick(); assert.equal(s.story.id, '1-enter')
+    const dodge = (id) => { const p = s.players.get(id); s.setInput(id, { mx: 0, mz: 0, a: p.input.a, d: p.input.d + 1 }) }
+    dodge('p0'); run(s, 0.3); assert.equal(s.story.id, 'wake', '剛開演的連按不算略過')
+    // 快轉：攻擊鍵跳到下一句，不跳過整段；最後一句再按才換下一幕
+    const span = tale.duration('wake') / scenes.find((x) => x.id === 'wake').lines.length, n = Math.round(tale.duration('wake') / span)
+    assert.ok(n >= 2)
+    run(s, 0.4); press(s, 'p0'); s.tick(); assert.equal(s.story.id, 'wake'); assert.ok(Math.abs(s.story.t - span) < 0.05, '跳到第二句開頭')
+    press(s, 'p0'); s.tick(); assert.ok(s.story.t < span + 0.1, '剛換句的連按不算')
+    run(s, 0.4); assert.equal(s.fastStory('p0'), true); s.tick(); assert.ok(n === 2 ? s.story.id === '1-enter' : Math.abs(s.story.t - 2 * span) < 0.05)
+    for (let i = 0; i < 10 && s.story.id === 'wake'; i++) { run(s, 0.4); press(s, 'p0'); s.tick() }
+    assert.equal(s.story.id, '1-enter', '最後一句快轉＝進下一幕'); assert.equal(s.phase, 'story')
+    run(s, 0.7); s.setInput('p0', { mx: 0, mz: 0, a: s.players.get('p0').input.a, d: s.players.get('p0').input.d })
+    const back = make(); back.startJourney(); run(back, 0.7); { const p = back.players.get('p0'); back.setInput('p0', { mx: 0, mz: 0, a: p.input.a, d: p.input.d + 1 }) } back.tick(); assert.equal(back.story.id, '1-enter', '閃身鍵略過整段')
+    dodge('p0'); s.tick(); assert.equal(s.phase, 'intro', '略過仍可用')
+  }
+  {
+    const s = make(); s.startJourney(); run(s, 0.7); s.skipStory('p0'); s.tick(); assert.equal(s.story.id, '1-enter')
     assert.equal(s.skipStory('p0'), false, '剛換段也要等一下'); run(s, 0.7)
     s.setPaused(true, s.pauseVersion); const t = s.story.t; run(s, 3); assert.equal(s.story.t, t, '暫停凍結劇情'); s.setPaused(false, s.pauseVersion)
     assert.equal(s.skipStory('p0'), true); s.tick(); assert.equal(s.phase, 'intro')
@@ -87,6 +101,9 @@ console.log('✓ 50 段劇情演出、八境首領、十連跨級與溢出')
     assert.equal(s.phase, 'story', '隊上有人沒看過就播')
     run(s, 1); s.skipStory('p0'); run(s, 1); assert.equal(s.story.id, 'wake'); assert.deepEqual(s.snapshot().story.skip, ['p0'])
     assert.ok(s.snapshot().story.t > 1.9)
+    // 多人快轉：要每個人都按才跳一句
+    s.fastStory('p0'); s.tick(); const t0 = s.story.t; assert.deepEqual(s.snapshot().story.fast, ['p0']); run(s, 0.2); assert.ok(s.story.t < t0 + 0.3)
+    s.fastStory('p1'); s.tick(); assert.ok(s.story.t > t0 + 1, '兩人都按才快轉'); assert.deepEqual(s.snapshot().story.fast, []); assert.equal(s.story.id, 'wake')
     s.removePlayer('p1'); s.tick(); assert.equal(s.story.id, '1-enter', '沒同意的人離開後就跳過')
   }
   // 整趟主線：菁英殘響、首領登場與半血、終幕、火種三選一與效果、結局；獎勵只結算一次

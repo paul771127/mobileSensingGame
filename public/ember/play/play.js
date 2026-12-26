@@ -1037,14 +1037,25 @@ function brief(id) {
   $('storyBrief').firstElementChild.textContent = s.who; $('storyBrief').lastElementChild.textContent = s.line
   $('storyBrief').hidden = false; briefUntil = performance.now() + 4500
 }
-const skipStory = () => {
-  if (soloBeat) { if (soloBeat.t >= tale.SKIP_AFTER) soloBeat.t = tale.duration(soloBeat.id); return }
+// kind：'skip' 略過整段、'fast' 快轉到下一句
+const storyCmd = (kind) => {
+  if (soloBeat) {
+    const total = tale.duration(soloBeat.id), span = total / shotOf(soloBeat.id).lines.length
+    if (kind === 'skip') { if (soloBeat.t >= tale.SKIP_AFTER) soloBeat.t = total }
+    else soloBeat.t = min(total, (Math.floor(soloBeat.t / span + 1e-6) + 1) * span)
+    return
+  }
   if (state?.phase !== 'story') return
-  if (mode === 'net') { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'ember_cmd', cmd: 'skip' })) }
-  else if (sim) for (const id of sim.players.keys()) sim.skipStory(id) // 同機共用一個畫面：按一下就全員略過
+  if (mode === 'net') { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'ember_cmd', cmd: kind })) }
+  else if (sim) for (const id of sim.players.keys()) kind === 'skip' ? sim.skipStory(id) : sim.fastStory(id) // 同機共用一個畫面：按一下就全員同意
 }
+const skipStory = () => storyCmd('skip')
 $('storySkip').onclick = skipStory
-addEventListener('keydown', (e) => { if (!e.repeat && ['Enter', 'Escape'].includes(e.code) && (soloBeat || state?.phase === 'story') && !state?.paused) skipStory() })
+$('storyFast').onclick = () => storyCmd('fast')
+addEventListener('keydown', (e) => { if (e.repeat || !(soloBeat || state?.phase === 'story') || state?.paused) return
+  if (e.code === 'Escape') skipStory()
+  else if (e.code === 'Enter' || (soloBeat && e.code === 'Space')) storyCmd('fast')
+})
 function playStory(dt, now) {
   if (!$('storyBrief').hidden && now > briefUntil) $('storyBrief').hidden = true
   const s = state?.phase === 'story' ? state.story : null
@@ -1053,13 +1064,13 @@ function playStory(dt, now) {
     if (!cinema.open(s.id)) return false
     seeStory(s.id)
     const age = s.t + (mode === 'net' && !state.paused ? min(0.5, (now - stateAt) / 1000) : 0), n = state.players.length
-    cinema.frame(renderer, age, dt, s.dur, n > 1 ? `略過 ${s.skip.length}／${n}（全員同意才跳過）` : '攻擊鍵、Enter 或按鈕可略過')
+    cinema.frame(renderer, age, dt, s.dur, n > 1 && mode === 'net' ? `快轉 ${s.fast.length}／${n}　略過 ${s.skip.length}／${n}（全員同意才生效）` : '攻擊鍵或 Enter 快轉到下一句，閃身鍵或 Esc 略過整段')
     return true
   }
   if (soloBeat && !state) { // 主選單上的單機分鏡（初訪祭壇）
     if (!cinema.open(soloBeat.id)) { soloBeat = null; return false }
     soloBeat.t += dt
-    if (soloBeat.t < tale.duration(soloBeat.id)) { cinema.frame(renderer, soloBeat.t, dt, tale.duration(soloBeat.id), 'Enter 或按鈕可略過'); return true }
+    if (soloBeat.t < tale.duration(soloBeat.id)) { cinema.frame(renderer, soloBeat.t, dt, tale.duration(soloBeat.id), 'Enter 快轉到下一句，Esc 略過'); return true }
     seeStory(soloBeat.id); soloBeat = null
   }
   cinema.close()

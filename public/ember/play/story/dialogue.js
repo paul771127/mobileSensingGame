@@ -125,6 +125,8 @@ export function linesFor(shot) {
   const reply = [you, replies[shot.realm][['enter', 'elite', 'boss', 'clear'].indexOf(phase)]]
   return phase === 'enter' ? [reply, original] : [original, reply]
 }
+// 這一幕有幾句（快轉用）
+export const lineCount = (id) => (id.endsWith('-half') ? 1 : (conversations[id]?.length ?? 2))
 export function duration(id) {
   if (id.endsWith('-half')) return 4.5
   return (conversations[id]?.length ?? 2) * 4.4

@@ -993,6 +993,7 @@ export class EmberSim {
   }
 
   skipStory(id) { return story.skip(this, id) }
+  fastStory(id) { return story.fast(this, id) }
   // 小關結束後：有人還有升級沒選就先選強化，否則直接前進
   afterClear() { if (!road.award(this) && !this.startPicks('advance')) this.advance() }
   // 進入強化選擇。next 記下選完之後要做什麼：'advance' 前進到下一關，'retry' 回原關重打。
