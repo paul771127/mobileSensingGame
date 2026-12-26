@@ -200,6 +200,13 @@ function handleMessage(ws, msg) {
       if (msg.role === 'controller' && !rooms.has(code)) {
         return safeSend(ws, JSON.stringify({ type: 'error', code: 'no_room', text: '找不到這個房號' }));
       }
+      // 顯示端「輸入房號加入」：房間要已經存在，打錯房號不會默默開一間新的
+      if (msg.role === 'display' && msg.existing && !rooms.has(code)) {
+        return safeSend(ws, JSON.stringify({ type: 'error', code: 'no_room', text: '找不到這個房號' }));
+      }
+      if (msg.role === 'display' && rooms.has(code) && KINDS[msg.game] && rooms.get(code).kind !== msg.game) {
+        return safeSend(ws, JSON.stringify({ type: 'error', code: 'wrong_game', text: `這是${KINDS[rooms.get(code).kind]}的房間` }));
+      }
       const r = getOrCreateRoom(code, KINDS[msg.game] ? msg.game : 'tennis');
       if (msg.role === 'controller' && msg.game && msg.game !== r.kind) {
         return safeSend(ws, JSON.stringify({ type: 'error', code: 'wrong_game', text: `這是${KINDS[r.kind]}的房間，請用${KINDS[r.kind]}的手機頁面` }));
@@ -230,6 +237,7 @@ function handleMessage(ws, msg) {
         if (!side) return safeSend(ws, JSON.stringify({ type: 'error', code: 'full', text: '房間已滿' }));
         ws.meta.cid = cid;
         r.controllers[side] = ws;
+        if (r.kbOwner) r.kbOwner[side] = null;                                   // 手機接手：原本用滑鼠占這個位置的螢幕會從狀態裡看到
         ws.meta.side = side;
         const name = String(msg.name || '').slice(0, 12) || undefined;
         r.game.setConnected(side, true, name); // 真人手機接手鍵盤除錯位
@@ -348,7 +356,9 @@ function handleGunMessage(ws, room, msg) {
   // 手機用自己的位置；顯示端的滑鼠除錯玩家要指定 side，且只能操作沒有手機的位置
   let side = null;
   if (isCtrl) side = ws.meta.side;
-  else if (isDisplay && (msg.side === 'A' || msg.side === 'B') && !room.controllers[msg.side]) side = msg.side;
+  // 多個螢幕進同一間（遠端一起玩）：滑鼠占的位置只有占位的那個螢幕能操作
+  const kbOwner = (room.kbOwner ||= { A: null, B: null });
+  if (!isCtrl && isDisplay && (msg.side === 'A' || msg.side === 'B') && !room.controllers[msg.side] && (!kbOwner[msg.side] || kbOwner[msg.side] === ws)) side = msg.side;
   const sendPlayers = () => room.broadcast({ type: 'players', players: { A: game.players.A.connected, B: game.players.B.connected } });
   if (isCtrl && side) game.seen(side); // 心跳：任何訊息都算；連射中太久沒消息就停火
   switch (msg.type) {
@@ -390,8 +400,13 @@ function handleGunMessage(ws, room, msg) {
     }
     case 'kb': {   // 顯示端滑鼠除錯玩家 { side, on }
       const sd = msg.side === 'A' || msg.side === 'B' ? msg.side : null;
-      if (!isDisplay || !sd || room.controllers[sd]) return true;
-      game.setConnected(sd, msg.on !== false, '滑鼠', true);
+      if (!isDisplay || !sd) return true;
+      const on = msg.on !== false, mine = kbOwner[sd] === ws;
+      // 位置已經有人（手機，或別的螢幕的滑鼠）：不給，回報讓那個螢幕把滑鼠模式關掉
+      if (room.controllers[sd] || (on ? game.players[sd].connected && !mine : !mine && !!kbOwner[sd])) { safeSend(ws, JSON.stringify({ type: 'kbRes', side: sd, on, ok: false })); return true; }
+      kbOwner[sd] = on ? ws : null;
+      game.setConnected(sd, on, '滑鼠', true);
+      safeSend(ws, JSON.stringify({ type: 'kbRes', side: sd, on, ok: true }));
       sendPlayers();
       return true;
     }
@@ -459,7 +474,14 @@ function handleGunMessage(ws, room, msg) {
 function leave(ws) {
   const r = ws.meta.room;
   if (!r) return;
-  if (ws.meta.role === 'display') r.displays.delete(ws);
+  if (ws.meta.role === 'display') {
+    r.displays.delete(ws);
+    // 這個螢幕用滑鼠占的位置跟著放掉，不留一個沒人操作的槍手
+    for (const sd of ['A', 'B']) if (r.kbOwner?.[sd] === ws) {
+      r.kbOwner[sd] = null;
+      if (r.kind === 'gun' && !r.controllers[sd]) { r.game.setConnected(sd, false); r.broadcast({ type: 'players', players: { A: r.game.players.A.connected, B: r.game.players.B.connected } }); }
+    }
+  }
   if (ws.meta.role === 'controller' && ws.meta.side && r.controllers[ws.meta.side] === ws) {
     r.controllers[ws.meta.side] = null;
     r.game.setConnected(ws.meta.side, false);

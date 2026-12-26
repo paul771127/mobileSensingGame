@@ -33,7 +33,9 @@ const fx = [];            // 特效
 let shake = 0, hurtFlash = 0, banner = null;
 
 // ---------- 連線 ----------
-const ws = connect(onMessage, (api) => { skipOldEvents = true; api.send({ type: 'join', role: 'display', game: 'gun', room: roomCode }); if (mouseSide) api.send({ type: 'kb', side: mouseSide, on: true }); sendGfx(); });
+// 進場畫面：網址沒帶房號就先問「開新房間 / 輸入房號加入」。帶 ?room= 的（邀請連結、重新整理）或 ?auto 直接進；?join=1 表示房間要已經存在
+let entered = !!roomCode || qs('auto') != null, joinOnly = qs('join') === '1';
+const ws = connect(onMessage, (api) => { if (!entered) return; skipOldEvents = true; api.send({ type: 'join', role: 'display', game: 'gun', room: roomCode, existing: joinOnly || undefined }); if (mouseSide) api.send({ type: 'kb', side: mouseSide, on: true }); sendGfx(); });
 import { createStoryView } from '/gun/story-view.js';
 const story = createStoryView({ stage: document.getElementById('stage'), send: (m) => ws.send(m), calm: () => !!tv?.calm, setSfxMuted: sfx.setMuted });
 addEventListener('pagehide', () => story.leave());
@@ -52,9 +54,10 @@ function saveExpress() {
 }
 function onMessage(msg) {
   if (msg.type === 'joined') {
-    joinedMsg = msg; roomCode = msg.room;
+    joinedMsg = msg; roomCode = msg.room; joinOnly = false;                    // 進來過了：之後斷線重連照舊（伺服器重開也能把房間開回來）
     const u = new URL(location.href);
-    if (u.searchParams.get('room') !== roomCode) { u.searchParams.set('room', roomCode); history.replaceState(null, '', u); }
+    if (u.searchParams.get('room') !== roomCode || u.searchParams.has('join')) { u.searchParams.set('room', roomCode); u.searchParams.delete('join'); history.replaceState(null, '', u); }
+    $('entry').style.display = 'none'; $('inviteCode').textContent = roomCode; $('inviteUrl').textContent = inviteUrl();
     $('roomCode').textContent = roomCode; $('roomCodeBig').textContent = roomCode;
     loadQr(); buildHostPicker();
     album.onJoined();
@@ -63,7 +66,8 @@ function onMessage(msg) {
   } else if (msg.type === 'state') {
     if (msg.state.game !== 'gun') return;
     state = msg.state; stateAt = performance.now();
-    for (const s of SIDES) setAim(s, state.players[s].x, state.players[s].y);
+    if (mouseSide && mouseOk && !state.players[mouseSide].kb) dropMouse();      // 位置被手機接手了
+    for (const s of SIDES) if (s !== mouseSide) setAim(s, state.players[s].x, state.players[s].y);   // 自己的滑鼠準星在本機直接跟，不等伺服器繞一圈
     handleEvents(state.events || []);
     story.sync(state); album.sync(state);
     saveExpress();
@@ -72,13 +76,19 @@ function onMessage(msg) {
     $('howto').style.display = lobby ? 'block' : 'none';
     $('roombox').style.display = lobby ? 'none' : 'flex';
     $('keys').style.display = lobby ? 'block' : 'none';
+    $('party').style.display = lobby && !state.album?.open ? 'flex' : 'none'; if (!lobby) $('invite').style.display = 'none';
+    syncParty();
     const tNow = performance.now();
     for (const s of SIDES) { const n = net[s], sp = state.players[s].pos; if (sp != null && tNow - n.at > 150) { n.p = sp; n.v = 0; } }
   } else if (msg.type === 'album' || msg.type === 'albumRes' || msg.type === 'albumBad') {
     album.onMessage(msg);
   } else if (msg.type === 'aim') {
     perfAim(msg.side);
-    setAim(msg.side, msg.x, msg.y);
+    if (msg.side !== mouseSide) setAim(msg.side, msg.x, msg.y);
+  } else if (msg.type === 'kbRes') {
+    if (msg.side === mouseSide && msg.on) { if (msg.ok) mouseOk = true; else { dropMouse(); flashParty('這個位置已經有人了'); } }
+  } else if (msg.type === 'error' && !joinedMsg) {
+    entered = false; showEntry(msg.text || '進不了房間');
   } else if (msg.type === 'pos') {
     const n = net[msg.side], tNow = performance.now(), d = tNow - n.at;
     n.v = d > 2 && d < 200 ? (msg.p - n.p) / (d / 1000) : 0;
@@ -930,31 +940,72 @@ addEventListener('resize', fit); fit();
 
 // ---------- 鍵盤 / 滑鼠試玩 ----------
 // 沒有手機也能測：按 M 讓滑鼠當一把槍（占用沒有手機的位置），左鍵射擊、右鍵或 R 換彈。
-let mouseSide = null;
+// 多個螢幕進同一間時各自按 M 拿一個位置；伺服器回 kbRes 確認（被別人先拿走就退回）
+let mouseSide = null, mouseOk = false;
+function dropMouse() { mouseSide = null; mouseOk = false; stage.classList.remove('mouse'); syncParty(); }
 function toggleMouse() {
-  if (mouseSide) { ws.send({ type: 'kb', side: mouseSide, on: false }); mouseSide = null; }
+  if (mouseSide) { ws.send({ type: 'kb', side: mouseSide, on: false }); mouseSide = null; mouseOk = false; }
   else {
     const free = SIDES.find((s) => !state?.players[s].connected);
-    if (!free) return;
-    mouseSide = free; ws.send({ type: 'kb', side: free, on: true });
+    if (!free) { flashParty('兩個位置都有人了'); return; }
+    mouseSide = free; mouseOk = false; ws.send({ type: 'kb', side: free, on: true });
   }
   stage.classList.toggle('mouse', !!mouseSide);
+  syncParty();
 }
 const toAim = (e) => ({ x: ((e.clientX - offX) / scale / W) * 2 - 1, y: ((e.clientY - offY) / scale / H) * 2 - 1 });
 let lastMouseSend = 0;
 addEventListener('pointermove', (e) => {
   if (!mouseSide) return;
-  const now = performance.now(); if (now - lastMouseSend < 25) return; lastMouseSend = now;
-  ws.send({ type: 'aim', side: mouseSide, ...toAim(e) });
+  const a = toAim(e), cl = (v) => Math.max(-1, Math.min(1, v));
+  setAim(mouseSide, cl(a.x), cl(a.y));                                          // 準星先在本機動，不等伺服器回傳（遠端連線時才不會頓）
+  const now = performance.now(); if (now - lastMouseSend < 16) return; lastMouseSend = now;
+  ws.send({ type: 'aim', side: mouseSide, ...a });
 });
 addEventListener('pointerdown', (e) => {
   sfx.unlock();
-  if (!mouseSide || e.target.closest('button') || e.target.closest('#album')) return;   // 我的車票開著：滑鼠直接點頁面，不另外送一槍
+  if (!mouseSide || e.target.closest('button') || e.target.closest('#album') || e.target.closest('.ui')) return;   // 我的車票開著：滑鼠直接點頁面，不另外送一槍
   if (e.button === 2) ws.send({ type: 'reload', side: mouseSide, stage: 'done' });
   else ws.send({ type: 'fire', side: mouseSide, ...toAim(e) });
 });
 addEventListener('contextmenu', (e) => { if (mouseSide) e.preventDefault(); });
+
+// ---------- 開房 / 加入 / 邀請 ----------
+// 遠端一起玩：每個人各開一個螢幕（同一個房號），再各自用滑鼠或手機當槍。
+function inviteUrl() { const u = new URL(location.href); u.search = ''; u.searchParams.set('room', roomCode); u.searchParams.set('join', '1'); return u.href; }
+function showEntry(err) {
+  $('entry').style.display = 'flex'; $('entryErr').textContent = err || '';
+  if (err) { const i = $('entryCode'); i.focus(); i.select(); }
+}
+function enter(code, existing) {
+  roomCode = code; joinOnly = existing; entered = true; $('entryErr').textContent = '';
+  skipOldEvents = true; ws.send({ type: 'join', role: 'display', game: 'gun', room: roomCode, existing: existing || undefined });
+}
+$('entryNew').onclick = () => { sfx.unlock(); enter('', false); };
+const joinTyped = () => { sfx.unlock(); const c = $('entryCode').value.trim().toUpperCase(); if (c.length !== 4) { $('entryErr').textContent = '房號是 4 個字'; return; } enter(c, true); };
+$('entryJoin').onclick = joinTyped;
+$('entryCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinTyped(); });
+$('entryCode').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); });
+if (!entered) showEntry();
+let partyNote = '', partyNoteT = 0;
+function flashParty(t) { partyNote = t; clearTimeout(partyNoteT); partyNoteT = setTimeout(() => { partyNote = ''; syncParty(); }, 2500); syncParty(); }
+function syncParty() {
+  if (!state) return;
+  const seat = (s) => { const p = state.players[s]; return `${s === 'A' ? '藍' : '橘'}：${!p.connected ? '空位' : s === mouseSide ? '你（滑鼠）' : p.kb ? '滑鼠' : '手機'}`; };
+  $('partySeats').textContent = partyNote || `${seat('A')}　${seat('B')}`;
+  $('partyMouse').textContent = mouseSide ? '放下滑鼠槍（M）' : '用滑鼠當槍（M）';
+  $('partyMouse').classList.toggle('on', !!mouseSide);
+}
+$('partyMouse').onclick = () => { sfx.unlock(); toggleMouse(); };
+$('partyInvite').onclick = () => { $('invite').style.display = 'flex'; $('inviteQr').src = $('qrBig').src; $('inviteCopy').textContent = '複製連結'; };
+$('inviteClose').onclick = () => { $('invite').style.display = 'none'; };
+$('inviteCopy').onclick = async () => {
+  const url = inviteUrl(); let ok = false;
+  try { await navigator.clipboard.writeText(url); ok = true; } catch { try { const r = document.createRange(); r.selectNodeContents($('inviteUrl')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); ok = document.execCommand('copy'); } catch { /* 選起來讓玩家自己複製 */ } }
+  $('inviteCopy').textContent = ok ? '已複製 ✓' : '已選取，請按 Ctrl+C';
+};
 addEventListener('keydown', (e) => {
+  if (e.target.closest?.('input')) return;                                      // 正在打房號
   sfx.unlock();
   const k = e.key.toLowerCase();
   if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); }

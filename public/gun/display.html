@@ -24,6 +24,24 @@
   #hosts { left: 60px; top: 100px; display: none; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); flex-wrap: wrap; max-width: 400px; }
   #hosts button { background: rgba(20,27,51,.8); color: var(--text); border: 1px solid #2a3560; border-radius: 8px; padding: 4px 8px; font-size: 13px; cursor: pointer; }
   #hosts button.on { background: var(--accent); color: #111; border-color: var(--accent); }
+  /* 開房 / 加入、邀請：畫面上的按鈕（滑鼠直接點，不算開槍） */
+  .ui button, .ui input { font: inherit; }
+  .ui button { background: rgba(20,27,51,.92); color: var(--text); border: 2px solid #33407a; border-radius: 14px; padding: 10px 16px; font-size: 20px; font-weight: 800; cursor: pointer; }
+  .ui button.go, .ui button.on { background: var(--accent); color: #111; border-color: var(--accent); }
+  #party { left: 60px; top: 22px; width: 400px; display: none; flex-wrap: wrap; gap: 8px; align-items: center; z-index: 3; }
+  #party button { flex: 1; padding: 8px 6px; font-size: 18px; white-space: nowrap; }
+  #party #partySeats { width: 100%; font-size: 16px; color: #ffe5ae; text-align: center; }
+  #entry, #invite { inset: 0; display: none; align-items: center; justify-content: center; background: rgba(3,5,14,.9); z-index: 30; }
+  #entry .box, #invite .box { width: 980px; background: #0c1330; border: 2px solid #33407a; border-radius: 26px; padding: 34px 40px; display: flex; flex-direction: column; gap: 18px; text-align: center; }
+  #entry h1, #invite h1 { margin: 0; font-size: 46px; } #entry p, #invite p { margin: 0; font-size: 21px; line-height: 1.5; color: #c9d2f5; }
+  #entry .two { display: flex; gap: 22px; } #entry .card { flex: 1; border: 2px solid #33407a; border-radius: 20px; padding: 22px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+  #entry .card b { font-size: 26px; } #entry .card button { font-size: 26px; padding: 14px 30px; }
+  #entry input { width: 230px; text-align: center; font-size: 44px; font-weight: 900; letter-spacing: .2em; padding: 8px; border-radius: 14px; border: 2px solid #33407a; background: #05070f; color: var(--accent); text-transform: uppercase; }
+  #entryErr { color: #ff8a7a; font-size: 20px; min-height: 26px; }
+  #invite .code { font-size: 88px; font-weight: 900; letter-spacing: .2em; color: var(--accent); line-height: 1; }
+  #invite .url { font-size: 20px; word-break: break-all; background: #05070f; border-radius: 12px; padding: 10px 14px; user-select: all; }
+  #invite .row { display: flex; gap: 26px; align-items: center; text-align: left; } #invite .row img { width: 170px; height: 170px; background: #fff; border-radius: 12px; padding: 8px; flex: none; }
+  #invite .acts { display: flex; gap: 12px; justify-content: center; }
   #keys { left: 0; right: 0; bottom: 8px; text-align: center; font-size: 14px; color: rgba(255,255,255,.45); pointer-events: none; }
 </style>
 </head>
@@ -36,6 +54,27 @@
     <div><div class="code" id="roomCode">----</div><div class="muted">手機掃碼加入<br>最多兩人，可中途加入</div></div>
   </div>
   <div id="hosts" class="hud"></div>
+  <div id="party" class="hud ui">
+    <button id="partyInvite">邀請朋友</button><button id="partyMouse">用滑鼠當槍（M）</button>
+    <div id="partySeats"></div>
+  </div>
+  <div id="entry" class="hud ui"><div class="box">
+    <h1>手機神槍手</h1>
+    <p>最多兩人合作。每個人可以用<b>手機</b>（掃螢幕上的 QR code）或<b>滑鼠</b>（進房後按「用滑鼠當槍」）當槍。<br>不在同一個地方也能玩：各自打開這個網頁，進同一個房號。</p>
+    <div class="two">
+      <div class="card"><b>開新房間</b><p>開好之後把房號或邀請連結給朋友。</p><button class="go" id="entryNew">開房間</button></div>
+      <div class="card"><b>加入朋友的房間</b><input id="entryCode" maxlength="4" placeholder="房號" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="entryJoin">加入</button></div>
+    </div>
+    <div id="entryErr"></div>
+  </div></div>
+  <div id="invite" class="hud ui"><div class="box">
+    <h1>邀請朋友</h1>
+    <div class="code" id="inviteCode">----</div>
+    <p><b>用電腦一起玩</b>：把這個連結傳給朋友，打開後按「用滑鼠當槍」。也可以到首頁輸入上面的房號。</p>
+    <div class="url" id="inviteUrl"></div>
+    <div class="row"><img id="inviteQr" alt="QR"><p><b>用手機當槍</b>：掃這個 QR code（和大廳左邊那個一樣）。手機要看得到這個螢幕才能瞄準，所以適合同一個地方的人。<br>兩個位置先到先得；手機可以接手滑鼠占的位置。</p></div>
+    <div class="acts"><button class="go" id="inviteCopy">複製連結</button><button id="inviteClose">關閉</button></div>
+  </div></div>
   <div id="lobby" class="hud">
     <div style="font-size:20px">用手機掃 QR code 加入</div>
     <img id="qrBig" alt="QR">
