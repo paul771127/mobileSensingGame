@@ -135,7 +135,8 @@ const pads = padRelay(safeSend);
 const ember = createEmberHub({ newCode: newRoomCode, send: safeSend, info: () => ({ hosts: lanAddresses(), port: PORT, secure: isSecure }) });
 
 // ---------- WebSocket ----------
-const wss = new WebSocketServer({ server });
+// 狀態快照是重複性很高的 JSON（每個約 5 KB），壓縮後剩四分之一左右；小訊息（輸入）不壓
+const wss = new WebSocketServer({ server, perMessageDeflate: { threshold: 512, zlibDeflateOptions: { level: 1 }, concurrencyLimit: 8 } });
 
 wss.on('connection', (ws) => {
   ws.meta = { room: null, role: null, side: null };

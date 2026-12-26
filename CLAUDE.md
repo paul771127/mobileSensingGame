@@ -47,3 +47,7 @@
 ## 最後的火種與祭壇演出
 
 請先讀 docs/ember-story-art.md。/ember/play/story.html 有 50 段分鏡、燈璃、無名旅人、八境首領、四結局及祭壇試演。劇情已接進實戰（單人、同機、連線）：規則在 `story/rules.js`、播放在 `story/theater.js`，`EmberSim` 要給 `story: true` 才播（測試預設關閉）；觸發時機、快轉到下一句與略過整段（兩者都要保留是使用者指定的；連線需全員同意）、火種三選一、四結局與隱藏結局、`profile.story` 存檔見 docs/ember-story-art.md 的「主線接線」。劇情不另外發獎，點數仍只由原本的 `settle` 結算一次。請沿用 story/script.js 的 id。正式祭壇已於 altar-ui.js 接上單抽、十連與燼砂強化演出，不要再次扣點或發獎。
+
+## 連線順暢度與部署
+
+部署說明見 docs/deploy.md：網頁全部用相對路徑（可掛在 /game/ 這類子路徑下），WebSocket 連「網站根目錄/ws」，新增連結或資源時不要寫以 / 開頭的絕對路徑。連線模式伺服器照時刻表每秒廣播 30 次（`server/ember.js`），客戶端用 `net-smooth.js` 內插別人與敵人、預測自己的走動（快照的 `ms` 是目前走動速度，不能自由走動時為 0）；只影響畫在哪，判定仍以伺服器為準。測試為 `node test/ember-smooth.test.mjs`。

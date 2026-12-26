@@ -14,7 +14,7 @@ async function skipStory(...cs) {
 function client() {
   const ws = new WebSocket(`ws://localhost:${PORT}`);
   const c = { ws, msgs: [], state: null, events: [] };
-  ws.on('message', (raw) => { const m = JSON.parse(raw); if (m.type === 'ember_state') { c.state = m.state; c.events.push(...m.state.events); } else c.msgs.push(m); });
+  ws.on('message', (raw) => { const m = JSON.parse(raw); if (m.type === 'ember_state') { c.states = (c.states || 0) + 1; c.state = m.state; c.events.push(...m.state.events); } else c.msgs.push(m); });
   c.send = (m) => ws.send(JSON.stringify(m));
   c.wait = async (fn, what, ms = 6000) => { const t0 = Date.now(); for (;;) { const v = fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('等不到：' + what); await new Promise((r) => setTimeout(r, 20)); } };
   c.open = new Promise((r) => ws.on('open', r));
@@ -64,6 +64,17 @@ try {
   await a.wait(() => a.msgs.some((m) => m.type === 'ember_roster' && m.players.length === 2), '名單同步');
   await a.wait(() => a.state && a.state.phase === 'lobby' && a.state.players.length === 2, '大廳狀態');
   console.log('✓ 建房、以房號加入、名單同步');
+  // 廣播頻率：照時刻表送，兩秒內應接近 30 Hz（舊寫法因計時器誤差只有約 21 Hz）；連線有協商壓縮；可量來回延遲
+  {
+    const n0 = a.states, t0 = Date.now();
+    await new Promise((r) => setTimeout(r, 2000));
+    const hz = (a.states - n0) / ((Date.now() - t0) / 1000);
+    assert.ok(hz > 27.5 && hz < 32.5, `廣播頻率應約 30 Hz，實際 ${hz.toFixed(1)}`);
+    assert.ok(/permessage-deflate/.test(a.ws.extensions), '狀態快照以 permessage-deflate 壓縮');
+    const sent = performance.now(); a.send({ type: 'ember_ping', t: sent });
+    const pong = await a.wait(() => a.msgs.find((m) => m.type === 'ember_pong'), '量延遲的回應'); assert.equal(pong.t, sent);
+    console.log(`✓ 廣播 ${hz.toFixed(1)} Hz、快照壓縮、來回延遲可量`);
+  }
 
   b.send({ type: 'ember_cmd', cmd: 'start' });
   // 主線劇情：伺服器播開場，兩人看到同一段與同一個進度；一人按略過不夠，兩人都按才換段

@@ -4,7 +4,9 @@
 import { EmberSim, MAX_PLAYERS } from '../public/ember/play/sim.js';
 
 const TICK_HZ = 60;
-const SEND_HZ = 30;
+// 廣播頻率。客戶端會在兩個快照之間內插、並預測自己的走動，30 Hz 就夠順；想再密一點可用環境變數 EMBER_SEND_HZ 調（上限 60）
+export const SEND_HZ = Math.min(TICK_HZ, Math.max(5, Number(process.env.EMBER_SEND_HZ) || 30));
+const SEND_MS = 1000 / SEND_HZ;
 
 export function createEmberHub({ newCode, send, info }) {
   const rooms = new Map(); // code -> { code, sim, clients:Set<ws>, seats:Map<cid, sim.seat()：該趟的種族、職業、等級與強化>, last }
@@ -56,6 +58,7 @@ export function createEmberHub({ newCode, send, info }) {
       broadcast(room, { type: 'ember_roster', players: roster(room) });
       return true;
     }
+    if (msg.type === 'ember_ping') { send(ws, JSON.stringify({ type: 'ember_pong', t: Number(msg.t) || 0 })); return true; } // 客戶端量來回延遲，給走動預測用
     const m = ws.ember;
     const room = m && rooms.get(m.room);
     if (!room) return true;
@@ -75,14 +78,15 @@ export function createEmberHub({ newCode, send, info }) {
   }
 
   let last = Date.now();
-  let acc = 0;
+  let nextSend = last; // 下一次廣播的預定時刻
   const timer = setInterval(() => {
     const now = Date.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    acc += dt;
-    const doSend = acc >= 1 / SEND_HZ;
-    if (doSend) acc = 0;
+    // 照固定時刻表廣播：挑最接近預定時刻的那一格送，並把預定時刻往後推一個間隔（不是歸零重算），
+    // 計時器的誤差就不會累積。舊寫法用累加秒數和門檻比，常常差一點點沒過，30 Hz 實際只送到約 21 次
+    const doSend = now >= nextSend - 500 / TICK_HZ;
+    if (doSend) { nextSend += SEND_MS; if (nextSend < now - SEND_MS) nextSend = now + SEND_MS; }
     for (const [code, room] of rooms) {
       if (!room.clients.size) { if (now - room.last > 5 * 60 * 1000) rooms.delete(code); continue; }
       try {

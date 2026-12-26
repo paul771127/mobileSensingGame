@@ -5,6 +5,8 @@ import {legacyArt} from './legacy/bridge.js'
 import {SKILLS, MOVES} from './legacy/skills.js'
 import {altarUi, skillIcon} from './altar-ui.js'
 import {theater, shotOf} from './story/theater.js'
+import {smoother, predictor} from './net-smooth.js'
+import {resolve as simResolve, useWorld as simWorld, PLAYER_R} from './sim.js'
 import * as tale from './story/rules.js'
 import {ultimateArt,castPose} from './ultimate-art.js'
 import {crest,paintRing} from './ultimate-ui.js'
@@ -359,8 +361,32 @@ function startLocal(kind) {
   show('menu', false)
   $('net').textContent = ''
 }
+// ---------- 連線畫面平滑 ----------
+// 別人與敵人：在兩個快照之間內插。自己：照本機輸入先走，再和伺服器對帳。只影響畫在哪，判定仍以伺服器為準
+const netSmooth = smoother(), netMe = predictor({ resolve: simResolve, radius: PLAYER_R })
+let netRtt = null, pingAt = 0, netInput = null, netShown = null
+function netView(dt, now) {
+  netShown = null
+  if (mode !== 'net' || !state || !['intro', 'fight', 'clear'].includes(state.phase)) return
+  const shown = netSmooth.view(state, netSmooth.tick(now / 1000, dt), myId)
+  const i = shown.players.findIndex((p) => p.id === myId), me = shown.players[i]
+  if (me && me.race >= 0 && netInput) {
+    simWorld(state.realmIndex, state.stage) // 碰撞用目前這一關的障礙
+    // 這個快照裡的我，是「來回延遲＋一格模擬＋快照到手後又過了多久」之前的輸入算出來的
+    shown.players[i] = { ...me, ...netMe.update(me, netInput, dt, (netRtt ?? 0.08) + 0.02 + min(0.1, (now - stateAt) / 1000)) }
+  }
+  netShown = shown
+}
+// 用平滑後的狀態畫這一段（事件、介面與存檔仍讀原本的快照）
+function drawWith(fn) {
+  if (!netShown) return fn()
+  const real = state
+  state = netShown
+  try { fn() } finally { state = real }
+}
 function connect(room) {
   mode = 'net'
+  netSmooth.reset(); netMe.reset(); netRtt = null
   let cid = null
   try { cid = localStorage.getItem('ember-cid') || (localStorage.setItem('ember-cid', Math.random().toString(36).slice(2) + Date.now().toString(36)), localStorage.getItem('ember-cid')) } catch { /* 無痕模式 */ }
   ws = new WebSocket(new URL('../../ws', import.meta.url).href.replace(/^http/, 'ws')) // 相對於網站根目錄，放在子路徑（例如 /game/）下也能連
@@ -381,7 +407,8 @@ function connect(room) {
       history.replaceState(null, '', '?room=' + msg.room)
     } else if (msg.type === 'ember_roster') {
       $('roster').innerHTML = msg.players.map((p, i) => `<span style="border-color:${css(SLOT_COLORS[i % 4])}">${esc(p.name)}${p.id === myId ? '（你）' : ''}</span>`).join('')
-    } else if (msg.type === 'ember_state') { state = msg.state; stateAt = performance.now(); onState() }
+    } else if (msg.type === 'ember_state') { state = msg.state; stateAt = performance.now(); netSmooth.push(state, stateAt / 1000); onState() }
+    else if (msg.type === 'ember_pong') { const r = (performance.now() - msg.t) / 1000; if (r >= 0 && r < 2) netRtt = netRtt === null ? r : netRtt + (r - netRtt) * 0.3 }
     else if (msg.type === 'ember_error') { leaveToMenu(msg.text) }
   }
   ws.onclose = () => { if (mode === 'net') leaveToMenu('連線中斷') }
@@ -785,7 +812,7 @@ function project(x, y, z) {
 }
 function drawHero(v, p, dt, t, age) {
   const { hero } = v
-  const k = mode === 'net' ? 22 : 60
+  const k = mode === 'net' ? 40 : 60 // 連線的位置已經內插（別人）或預測（自己）過，這裡只留一點餘裕
   if(p.state==='dodge'&&v.state!=='dodge'){v.dodgeStart=v.yaw;v.dx=-sin(v.yaw);v.dz=-cos(v.yaw)}
   if(p.state==='dodge'){
     const len=hypot(p.x-v.x,p.z-v.z)
@@ -1105,11 +1132,14 @@ function step(now) {
   } else if (mode === 'net' && ws && ws.readyState === 1) {
     const inp = localInputs(1, pads)[0], s = JSON.stringify(inp)
     if (s !== lastSent || now - sentAt > 250) { lastSent = s; sentAt = now; ws.send(JSON.stringify({ type: 'ember_input', ...inp })) }
+    netInput = inp
+    if (now - pingAt > 2000) { pingAt = now; ws.send(JSON.stringify({ type: 'ember_ping', t: now })) }
   }
   phone.sync(state,mode,myId)
   if (state?.paused) return
   if (playStory(dt, now)) return // 過場中：畫劇情，不畫戰場
-  if (state && state.phase !== 'lobby') drawWorld(dt, t)
+  netView(dt, now)
+  if (state && state.phase !== 'lobby') drawWith(() => drawWorld(dt, t))
   drawFx(dt, t)
   // 沿用畫廊的鏡頭參數：仰角 0.693、方位角 -0.15
   shake = max(0, shake - dt * 1.2)
@@ -1119,10 +1149,10 @@ function step(now) {
   camera.lookAt(camLook.x + sx, camLook.y + sy, camLook.z)
   renderer.render(scene, camera)
   camera.updateMatrixWorld()
-  drawOverlay(dt)
+  drawWith(() => drawOverlay(dt))
   updateHud(now)
 }
 requestAnimationFrame(frame)
 
 // 供自動化測試與除錯讀取目前狀態
-window.__ember = { get state() { return state }, get sim() { return sim }, get mode() { return mode }, heroes, foes }
+window.__ember = { get state() { return state }, get sim() { return sim }, get mode() { return mode }, heroes, foes, get net() { return { rtt: netRtt, shown: netShown } } }

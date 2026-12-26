@@ -1148,7 +1148,7 @@ export class EmberSim {
     let want = 0
 
     if (p.state === 'down') {
-      p.gait = 0
+      p.gait = 0; p.ms = 0
       return
     }
     if (p.atkT >= 0 && p.state !== 'attack') { p.atkT += dt; if (p.atkT / J.scale >= SWING_END) p.atkT = -1 }
@@ -1245,12 +1245,13 @@ export class EmberSim {
     if (p.state === 'idle') {
       p.slow = inPool(p.x, p.z) // 潮池拖慢腳步（閃身不受影響）
       const speed = J.speed * legacy.stride(this, p) * road.speed(p) * (p.haste > 0 ? 1.35 : 1) * (1 + 0.07 * p.up.spd) * (p.slow ? POOL_SLOW : 1)
+      p.ms = speed // 快照帶給連線客戶端做走動預測
       const k = 1 - Math.exp(-18 * dt)
       p.vx += (mx * speed - p.vx) * k; p.vz += (mz * speed - p.vz) * k
       if (mx || mz) p.yaw += clamp(wrap(atan2(mx, mz) - p.yaw), -14 * dt, 14 * dt)
       this.movePlayer(p, p.vx * dt, p.vz * dt)
       want = hypot(p.vx, p.vz) / J.speed
-    } else { p.vx = 0; p.vz = 0 }
+    } else { p.vx = 0; p.vz = 0; p.ms = 0 }
     // 擊退
     if (p.kx || p.kz) {
       this.movePlayer(p, p.kx * dt, p.kz * dt)
@@ -2594,6 +2595,7 @@ export class EmberSim {
         // 新種族與新職業的狀態：舉盾中、鐘聲計數、潮息／藏果／春芽是否可用
         guard: p.job === 9 && p.state === 'attack' && p.atkT / JOB[9].scale >= JOB[9].guardFrom && p.atkT / JOB[9].scale <= JOB[9].guardTo, guarded: !!p.guarded && p.state === 'attack',
         chime: (p.bells[nextPath(p)]??p.chime) % chimePeriod(p,nextPath(p)), chimeEvery: chimePeriod(p,nextPath(p)), tide: p.race === 5 && p.calm >= 5 && p.tideCd <= 0, berry: p.race === 6 && !p.berryUsed, bloom: p.race === 7 && !p.bloomUsed,
+        ms: ['intro', 'fight', 'clear'].includes(this.phase) && p.state === 'idle' ? r3(p.ms || 0) : 0, // 目前的走動速度；不能自由走動時為 0（連線預測用）
         power:p.power||0, currentPath:active(p), nextPath:nextPath(p), level: p.level, xp: round(p.xp), need: xpNeed(p.level), pend: p.pend, up: p.up, build: p.build, pick: p.pick, tally: p.tally,
       })),
       field:[...fieldSnapshot(this),...(this.route==='shrine'&&this.phase==='fight'?[{type:'beacon',id:'beacon',x:this.mission.x,z:this.mission.z,fire:this.mission.fire}]:[])],
