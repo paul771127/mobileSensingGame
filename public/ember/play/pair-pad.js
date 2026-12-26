@@ -7,6 +7,7 @@ function card(o, idx) {
   const c = o.choice
   return {
     idx,
+    gear: o.replace || o.gear,
     pass: o.key === 'pass',
     name: c?.name || o.name,
     locked: o.locked,

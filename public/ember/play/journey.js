@@ -1,26 +1,28 @@
+import { wonders } from './relics.js'
 // Server-owned decisions. A fork is shared, subsequent trades belong to each traveler.
 import { learned, refined, PATHS, specialPool, applyChoice } from './paths.js'
 export const relics = {
-  heart: ['狂戰之心', '傷害 +80%，受到傷害 +50%'],
+  ...wonders,
+  heart: ['狂戰之心', '傷害 +30%，受到傷害 +18%'],
   feather: ['風神之羽', '種族大招冷卻縮短 35%'],
   ghost: ['幽靈披風', '閃身落點震出 24 基礎傷害，所有傷害 −15%'],
   furnace: ['熔岩核心', '每次閃身留下 3 秒火場，承受傷害 +20%'],
-  dice: ['命運骰子', '每次傷害在 50% 至 200% 間浮動'],
-  wolf: ['孤狼之牙', '只剩一敵時傷害 +90%，否則 −18%'],
+  dice: ['命運骰子', '每次傷害在 80% 至 130% 間浮動'],
+  wolf: ['孤狼之牙', '只剩一敵時傷害 +30%，否則 −6%'],
   mirror: ['裂光鏡', '星術師與機弩手改為三倍發數、單發直擊 −55%，其他職業每三擊震出 38 傷害。移速 −12%'],
   clock: ['停雲沙漏', '完美閃避使敵人動作減慢 50% 持續 1.5 秒，閃身距離 −25%'],
   shell: ['玄武甲', '開場獲得 40 點護盾，移速 −15%'],
-  claw: ['赤月爪', '半血以下傷害 +75%，其餘時間 −10%'],
-  pike: ['白鷺翎', '距離至少 3 公尺時傷害 +55%，近處 −18%'],
-  fang: ['虎牙佩', '距離小於 2 公尺時傷害 +48%，遠處 −28%'],
-  oath: ['誓約冠', '有護盾時傷害 +55%，失去護盾後受傷 +20%'],
+  claw: ['赤月爪', '半血以下傷害 +30%，其餘時間 −4%'],
+  pike: ['白鷺翎', '距離至少 3 公尺時傷害 +30%，近處 −10%'],
+  fang: ['虎牙佩', '距離小於 2 公尺時傷害 +30%，遠處 −17%'],
+  oath: ['誓約冠', '有護盾時傷害 +30%，失去護盾後受傷 +11%'],
   ember: ['餘燼燈', '擊殺獲得 9 點護盾，傷害 −12%'],
   greed: ['金蟾印', '每關多得 8 金，受到傷害 +18%'],
   veil: ['霧行靴', '移速 +30%，閃身冷卻 +40%'],
   bell: ['碎星鈴', '受傷反震 44 傷害，閃身冷卻 +30%'],
-  bow: ['獵王弦', '對菁英和首領傷害 +60%，對雜兵 −15%'],
+  bow: ['獵王弦', '對菁英和首領傷害 +30%，對雜兵 −8%'],
   stone: ['鎮山玉', '受到傷害 −28%，閃身距離 −35%'],
-  coin: ['富商扳指', '每 10 金增傷 5%（上限 40%），移速 −10%'],
+  coin: ['富商扳指', '每 10 金增傷 5%（上限 30%），移速 −8%'],
 }
 export const routes = {
   battle: ['古道・征討', '照常清敵，通關額外獲得 10 金。'],
@@ -39,58 +41,62 @@ export const speed = (p) =>
   (1 + p.bag.step * 0.01) *
   (has(p, 'veil') ? 1.3 : 1) *
   (has(p, 'shell') ? 0.85 : 1) *
-  (has(p, 'coin') ? 0.9 : 1) *
+  (has(p, 'coin') ? 0.92 : 1) *
   (has(p, 'mirror') ? 0.88 : 1)
 export const cooldown = (p) => (has(p, 'veil') ? 1.4 : 1) * (has(p, 'bell') ? 1.3 : 1)
 export const reach = (p) => (has(p, 'stone') ? 0.65 : 1) * (has(p, 'clock') ? 0.75 : 1)
 export const incoming = (p, route) =>
   (1 + p.bag.risk * 0.01) *
   (route === 'curse' ? 1.3 : 1) *
-  (has(p, 'heart') ? 1.5 : 1) *
+  (has(p, 'heart') ? 1.18 : 1) *
   (has(p, 'stone') ? 0.72 : 1) *
   (has(p, 'greed') ? 1.18 : 1) *
   (has(p, 'furnace') ? 1.2 : 1) *
-  (has(p, 'oath') && !p.shield ? 1.2 : 1)
+  (has(p, 'oath') && !p.shield ? 1.11 : 1)
 export function outgoing(s, p, e) {
   const d = Math.hypot(p.x - e.x, p.z - e.z)
-  let k = 1 + p.bag.strength * 0.01
-  for (const id of p.bag.items)
+  let bonus = 1, penalty = 1
+  for (const id of p.bag.items) {
+    let k = 1
     switch (id) {
       case 'heart':
-        k *= 1.8
+        k *= 1.3
         break
       case 'ghost':
         k *= 0.85
         break
       case 'dice':
-        k *= 0.5 + s.roadRand() * 1.5
+        k *= 0.8 + s.roadRand() * 0.5
         break
       case 'wolf':
-        k *= s.enemies.some((q) => q !== e && q.hp > 0 && !q.def.prop) ? 0.82 : 1.9
+        k *= s.enemies.some((q) => q !== e && q.hp > 0 && !q.def.prop) ? 0.94 : 1.3
         break
       case 'claw':
-        k *= p.hp < p.maxHp / 2 ? 1.75 : 0.9
+        k *= p.hp < p.maxHp / 2 ? 1.3 : 0.96
         break
       case 'pike':
-        k *= d >= 3 ? 1.55 : 0.82
+        k *= d >= 3 ? 1.3 : 0.9
         break
       case 'fang':
-        k *= d < 2 ? 1.48 : 0.72
+        k *= d < 2 ? 1.3 : 0.83
         break
       case 'oath':
-        if (p.shield) k *= 1.55
+        if (p.shield) k *= 1.3
         break
       case 'bow':
-        k *= e.def.elite || e.def.boss ? 1.6 : 0.85
+        k *= e.def.elite || e.def.boss ? 1.3 : 0.92
         break
       case 'coin':
-        k *= 1 + Math.min(0.4, 0.05 * Math.floor(p.bag.gold / 10))
+        k *= 1 + Math.min(0.3, 0.05 * Math.floor(p.bag.gold / 10))
         break
       case 'ember':
         k *= 0.88
         break
     }
-  return k
+    if (k > 1) bonus *= k
+    else penalty *= k
+  }
+  return Math.min(1.3, bonus) * penalty * (1 + p.bag.strength * 0.01)
 }
 // Each offer lists both sides of a transaction. Nothing is deducted before replacement is confirmed.
 export const encounters = [

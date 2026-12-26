@@ -1,3 +1,6 @@
+import {relicIcon} from './relic-icons.js'
+import {drawRelics} from './relic-art.js'
+const relicViews=new Map()
 import {legacyArt} from './legacy/bridge.js'
 import {SKILLS, MOVES} from './legacy/skills.js'
 import {altarUi, skillIcon} from './altar-ui.js'
@@ -396,6 +399,7 @@ function leaveToMenu(text = '') {
   for(const a of arcs)disposeFx(a.g)
   for(const b of bursts)disposeFx(b.g)
   bursts.length=0
+  drawRelics(scene,relicViews,[],0)
   drawField(scene,fieldViews,[],0,0)
   arcs.length=0;floats.length=0
   for (const v of decals.values()) { disposeFx(v.g) } decals.clear()
@@ -644,7 +648,7 @@ function pickCard(p,o,i) {
     const icon={battle:'sword',elite:'dragon',shrine:'shield',vault:'points',bazaar:'points',omen:'forest',hunt:'homing',curse:'fox',siege:'quake',pass:'pierce'}[o.key]||'star'
     const foot=o.locked||(state.pickFor==='fork'?'投票前往':o.replace?'換下此件':o.gear?'傳說裝備':o.key==='pass'?'不消耗資源':'接受條件')
     return `<button data-id="${p.id}" data-pick="${i}" class="roadCard ${i===p.pick.cur?'cur':''}" ${o.locked?'disabled':''}>
-      <b>${emblem(icon)}${esc(o.name)}</b><span>${esc(o.desc)}</span><small>${esc(foot)}</small></button>`
+      <b>${relicIcon(o.replace||o.gear)||emblem(icon)}${esc(o.name)}</b><span>${esc(o.desc)}</span><small>${esc(foot)}</small></button>`
   }
   const choice=o.choice
   const title=choice ? `${{refine:'進化',path:'流派',mastery:'專精',gift:'奇遇'}[choice.kind]}　${choice.name}` : o.name
@@ -660,9 +664,9 @@ function pathLine(p) {
   if (p.pick.kind === 'flame') return `<div class="pathLine"><strong>${esc(p.pick.story)}</strong><span>這趟旅途　淨化 ${state.flames.purify}　吸收 ${state.flames.absorb}　留下 ${state.flames.leave}</span></div>`
   if(p.pick.kind==='road'){
     const bag=p.bag
-    return `<div class="pathLine"><strong>旅金 ${bag.gold}　體力 ${p.hp}/${p.maxHp}　裝備 ${bag.items.length}/3</strong>
+    return `<div class="pathLine"><strong>旅金 ${bag.gold}　體力 ${p.hp}/${p.maxHp}　裝備 ${bag.items.length}/3　裝備增傷合計上限 30%</strong>
       <span>${esc(terms({...bag,gold:0}))}</span><span>${esc(p.pick.story)}</span>
-      ${bag.items.map(id=>'<span class="relic">'+relics[id].join(' ・ ')+'</span>').join('')}</div>`
+      ${bag.items.map(id=>'<span class="relic">'+relicIcon(id)+relics[id].join(' ・ ')+'</span>').join('')}</div>`
   }
   const names=buildNames(p)
   const journey=names.length ? `<strong>${names.join('　›　')}</strong>` : ''
@@ -701,13 +705,13 @@ function updateHud(now) {
     $('cards').innerHTML = state.players.map((p) => {const [race,job,tech,trait]=icons(p);return `<div class="card" id="card-${p.id}" style="--c:${css(SLOT_COLORS[p.slot % 4])}">
       <h3><span>${crest(p.race,ULTS[p.race]?.color)}${esc(p.name)}</span><em>${race}${RACES[p.race]} ${job}${JOBS[p.job]}</em></h3>
       ${buildNames(p).length ? '<div class="pathBadge">'+buildNames(p).join(' · ')+'</div>' : ''}
-      <div class="gearLine">◆ ${p.bag.gold}　${p.bag.items.map(id=>relics[id][0]).join(' · ')}</div>
+      <div class="gearLine">◆ ${p.bag.gold}　${p.bag.items.map(id=>relicIcon(id)+relics[id][0]).join(' · ')}</div>
       <p>${tech}${TECHNIQUES[p.job]}　${p.build?.extra?.length ? '依流派順序輪替，✦ 為精修' : p.build?.path!=null ? PATHS[p.job][p.build.path][1] : JOB_NOTES[p.job]}<br>${trait}${RACE_PASSIVES[p.race]}<br>衝刺・${DASH_TRAITS[p.race]?.slice(0,2).join('　') || ''}<br>大招・${ULTS[p.race] ? ULTS[p.race].name+'　'+ULTS[p.race].desc+'（詠唱 '+ULTS[p.race].chant+' 秒，冷卻 '+ULTS[p.race].cd+' 秒）' : ''}${p.lg ? '<br>'+skillIcon(p.lg.id)+'傳承・'+SKILLS[p.lg.id].name+' Lv.'+p.lg.lv+'（'+(SKILLS[p.lg.id].active?MOVES[SKILLS[p.lg.id].move]+'，冷卻 '+SKILLS[p.lg.id].cd+' 秒':'被動')+'）　'+esc(SKILLS[p.lg.id].text[p.lg.lv-1]) : ''}</p>
       <div class="bar"><i></i><i class="sh"></i></div><div class="cd"><i></i></div><div class="cd ult"><i></i></div>${p.lg ? '<div class="cd lg"><i></i></div>' : ''}
       <div class="xp"><b></b><div><i></i></div></div><div class="ups"></div><div class="tags"></div></div>`}).join('')
     const pips = Array.from({ length: state.stages }, (_, i) => `<i class="${i < state.stage ? 'done' : i === state.stage ? 'now' : ''} ${i === state.stages - 1 ? 'boss' : i === 3 ? 'elite' : ''}"></i>`).join('')
     document.title = `燼之旅　｜　${state.realm}`
-    $('stage').innerHTML = `<b>${state.realm}</b>${stageLabel(state, state.stages)}　${esc(state.stageName)}${state.difficulty ? `　難度 ${state.difficulty}` : ''}<span id="pips">${pips}</span><small id="wave"></small>`
+    $('stage').innerHTML = `<b>${state.realm}</b>${stageLabel(state, state.stages)}　${esc(state.stageName)}${state.difficulty ? `　難度 ${state.difficulty}` : ''}${state.partyFactor>1?`　敵人血量與攻擊 ×${state.partyFactor}`:""}<span id="pips">${pips}</span><small id="wave"></small>`
     $('help').innerHTML = mode === 'duo'
       ? '一號 <kbd>WASD</kbd> 移動 <kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身 <kbd>L</kbd> 按住詠唱 <kbd>I</kbd> 傳承<br>二號 方向鍵 移動 <kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身 <kbd>,</kbd> 按住詠唱 <kbd>M</kbd> 傳承<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活'
       : `<kbd>WASD</kbd>／方向鍵 移動　<kbd>J</kbd> 攻擊　<kbd>K</kbd>／<kbd>空白</kbd> 閃身　<kbd>L</kbd> 按住詠唱大招　<kbd>I</kbd> 傳承技能${mode === 'net' ? '<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活' : ''}`
@@ -734,6 +738,8 @@ function updateHud(now) {
     const tags = []
     if (p.rescue) tags.push(p.chant ? '救援中 '+Math.ceil((1-p.chant)*RESCUE_SECONDS)+' 秒' : '搖晃或按住詠唱 10 秒救援')
     else if (p.race >= 0 && p.state !== 'down') tags.push(p.chant ? `詠唱 ${ULTS[p.race].name} ${Math.round(p.chant*100)}%` : '大招・'+ULTS[p.race].name + (p.ultCd ? (p.ultBroken?' 中斷 ':' ')+Math.ceil(p.ultCd)+'秒' : ' 就緒'))
+    if (p.lotus!=null) tags.push('千瓣輪 '+p.lotus+'/5')
+    if (p.drum!=null) tags.push('同心鼓 '+p.drum+'/6')
     if (p.rally) tags.push('號令 傷害 +30%')
     if (p.race >= 0) tags.push(DASH_TRAITS[p.race][0] + (p.dashCd ? ' '+Math.ceil(p.dashCd)+'秒' : '就緒'))
     if (p.valor) tags.push('下一擊 +45%')
@@ -820,6 +826,7 @@ function drawWorld(dt, t) {
   ultArt.draw(state.players,dt)
   setCourt(state.realmIndex, state.stage)
   env.update?.(t)
+  drawRelics(scene,relicViews,state.artifacts||[],state.time)
   drawField(scene,fieldViews,state.field||[],t,dt)
   const age = mode === 'net' ? min(0.1, (performance.now() - stateAt) / 1000) : 0
   // 旅人

@@ -160,7 +160,7 @@ for (const event of road.encounters)
     p.state = 'idle'
   }
 }
-console.log('九條岔路、多人表決、二十件遺物、十八個奇遇、換裝與重連通過')
+console.log('九條岔路、多人表決、二十八件遺物、十八個奇遇、換裝與重連通過')
 {
   const [s, p] = find('battle')
   p.job = 8

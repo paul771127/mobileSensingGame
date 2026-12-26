@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>燼之旅 ｜ 傳說裝備圖鑑</title>
+  <link rel="icon" href="data:," />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 18% 4%, #243958, transparent 40em), #0c1123;
+      color: #fff1d0;
+      font:
+        16px/1.55 system-ui,
+        sans-serif;
+    }
+    main {
+      max-width: 1280px;
+      margin: auto;
+      padding: 36px 4%;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    h1,
+    h2 {
+      font-family: serif;
+      letter-spacing: 0.12em;
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(26px, 4vw, 43px);
+    }
+    h2 {
+      font-size: 21px;
+      margin: 32px 0 16px;
+      color: #ffe1a3;
+    }
+    p {
+      color: #c7d3e7;
+      margin: 10px 0;
+    }
+    small {
+      color: #ffce81;
+      letter-spacing: 0.14em;
+      font-size: 13px;
+    }
+    section {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+      gap: 12px;
+    }
+    button {
+      cursor: pointer;
+      font: inherit;
+      color: inherit;
+      text-align: left;
+      border-radius: 13px;
+      background: linear-gradient(140deg, #243449, #151b2f);
+      border: 1px solid #45516a;
+      padding: 16px;
+      transition: border-color 0.2s;
+    }
+    button:hover,
+    button:focus-visible {
+      border-color: #ffda8f;
+    }
+    button[aria-pressed='true'] {
+      border-color: #ffd17a;
+      background: linear-gradient(125deg, #534132, #281d31);
+      box-shadow: 0 0 16px #ffc1551f;
+    }
+    button b {
+      display: block;
+      font-size: 22px;
+      font-family: serif;
+      letter-spacing: 0.09em;
+    }
+    button svg {
+      float: left;
+      width: 65px;
+      margin-right: 14px;
+      filter: drop-shadow(0 3px 5px #0006);
+    }
+    button p {
+      clear: both;
+      padding-top: 11px;
+      font-size: 15px;
+      margin: 0;
+    }
+    aside {
+      position: sticky;
+      top: 6px;
+      z-index: 1;
+      border: 1px solid #bd975950;
+      border-radius: 13px;
+      background: #11182af5;
+      padding: 11px 16px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    aside b {
+      color: #ffda87;
+    }
+    aside button {
+      padding: 5px 14px;
+      font-size: 14px;
+      margin-left: auto;
+    }
+    #slots {
+      display: flex;
+      gap: 6px;
+    }
+    #slots svg,
+    #slots i {
+      width: 37px;
+      height: 37px;
+    }
+    #slots i {
+      border-radius: 10px;
+      border: 1px dashed #8190ab;
+    }
+    @media (max-width: 520px) {
+      main {
+        padding-top: 18px;
+      }
+      header {
+        gap: 2px;
+      }
+      aside {
+        gap: 6px;
+      }
+      aside b {
+        font-size: 14px;
+      }
+      #slots svg,
+      #slots i {
+        width: 28px;
+        height: 28px;
+      }
+      #summary {
+        order: 4;
+        width: 100%;
+        font-size: 14px;
+      }
+      button svg {
+        width: 52px;
+      }
+      button b {
+        font-size: 19px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <small>燼 之 旅　／　旅人手札</small>
+        <h1>傳說裝備圖鑑</h1>
+      </div>
+      <div>
+        <small>二十八件藏品　・　三個欄位</small>
+        <p>裝備直接增傷合計上限 30%，副作用仍會生效。</p>
+      </div>
+    </header>
+    <p>點選裝備試配，再點一次卸下。此處不消耗旅金，也不改變旅途存檔。</p>
+    <aside>
+      <b>試配</b>
+      <div id="slots"></div>
+      <span id="summary" aria-live="polite"></span><button id="clear">清空</button>
+    </aside>
+    <h2>戰場奇物　✧　新登場</h2>
+    <section id="new"></section>
+    <h2>旅途珍藏</h2>
+    <section id="old"></section>
+  </main>
+  <script type="module">
+    import { relics } from './journey.js'
+    import { wonders } from './relics.js'
+    import { relicIcon } from './relic-icons.js'
+    const tags = [
+      '定時 ・ 追蹤',
+      '出手 ・ 散射',
+      '拾取 ・ 雷擊',
+      '拾取 ・ 冷卻',
+      '出手 ・ 援護',
+      '自動 ・ 攔截',
+      '閃避 ・ 反擊',
+      '定時 ・ 聚怪',
+    ]
+    const selected = new Set(),
+      $ = (id) => document.getElementById(id)
+    function draw() {
+      $('slots').innerHTML = [...selected].map(relicIcon).join('') + '<i></i>'.repeat(3 - selected.size)
+      $('summary').textContent =
+        [...selected].map((k) => relics[k][0]).join('　＋　') || '選三件裝備，規劃下一趟旅途'
+      for (const b of document.querySelectorAll('[data-key]'))
+        b.setAttribute('aria-pressed', selected.has(b.dataset.key))
+    }
+    for (const [k, [name, desc]] of Object.entries(relics)) {
+      const btn = document.createElement('button')
+      btn.innerHTML =
+        relicIcon(k) +
+        '<small>' +
+        (tags[Object.keys(wonders).indexOf(k)] || '傳說裝備') +
+        '</small><b>' +
+        name +
+        '</b><p>' +
+        desc +
+        '</p>'
+      btn.dataset.key = k
+      btn.onclick = () => {
+        if (selected.has(k)) selected.delete(k)
+        else if (selected.size < 3) selected.add(k)
+        else {
+          $('summary').textContent = '已選滿三件，請先點選金框裝備卸下。'
+          return
+        }
+        draw()
+      }
+      $(k in wonders ? 'new' : 'old').append(btn)
+    }
+    $('clear').onclick = () => {
+      selected.clear()
+      draw()
+    }
+    draw()
+  </script>
+</html>

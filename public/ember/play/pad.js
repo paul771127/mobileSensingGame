@@ -1,3 +1,4 @@
+import {relicIcon} from './relic-icons.js'
 import {crest,paintRing} from './ultimate-ui.js'
 import { HOLD_NAME, cleanHold, nextHold, gravity, toHold, settleHold, stageBox, toStage, shaker, vertical, gesturer, sameGesture } from './pad-hold.js'
 import { MOVES } from './legacy/skills.js'
@@ -155,6 +156,7 @@ function show(m) {
       const name = document.createElement('b'),
         text = document.createElement('span')
       name.textContent = c.name
+      if(c.gear)name.insertAdjacentHTML('afterbegin',relicIcon(c.gear))
       text.textContent = c.desc + (c.locked ? ' · ' + c.locked : '')
       button.append(name, text)
       cards.append(button)
