@@ -101,7 +101,8 @@ class Room {
   constructor(code, kind = 'tennis') {
     this.code = code;
     this.kind = kind; // tennis | island | gun
-    this.game = kind === 'island' ? new IslandGame() : kind === 'gun' ? new GunGame() : new Game();
+    this.game = kind === 'island' ? new IslandGame() : kind === 'gun' ? new GunGame({ parts: Number(process.env.GUN_TEST_PARTS) || 0 }) :   // GUN_TEST_PARTS：只給本機測試整備車庫用的起始零件
+       new Game();
     this.displays = new Set();
     this.controllers = { A: null, B: null };
     this.lastActivity = Date.now();
@@ -150,7 +151,7 @@ function getOrCreateRoom(code, kind) {
 }
 
 function slimGunState(s) {
-  const pl = (p) => ({ connected: p.connected, name: p.name, ammo: p.ammo, weapon: p.weapon, special: p.special, score: p.score, combo: p.combo, onBeat: p.onBeat, kb: p.kb });
+  const pl = (p) => ({ connected: p.connected, name: p.name, mag: p.mag, quick: p.quick, parts: p.parts, ammo: p.ammo, weapon: p.weapon, special: p.special, score: p.score, combo: p.combo, onBeat: p.onBeat, kb: p.kb });
   return { game: s.game, phase: s.phase, mode: s.mode, mag: s.mag, wave: s.wave, score: s.score, result: s.result, level: s.level, story: s.story, album: s.album, expressOpen: s.expressOpen, players: { A: pl(s.players.A), B: pl(s.players.B) }, surge: s.surge ? { draft: s.surge.draft || null } : null };
 }
 function safeSend(ws, data) {
@@ -369,6 +370,7 @@ function handleGunMessage(ws, room, msg) {
       room.broadcast({ type: 'state', state: game.snapshot() }); // 開槍結果馬上送，不等 30Hz
       return true;
     }
+    case 'calib': { if (isCtrl && side) game.setElev(side, msg.elev); return true; }   // 手機校正仰角：算快速換彈的抬槍門檻
     case 'reload': { // { stage:'up'|'done'|'cancel' } 槍口朝上 → 再朝前
       if (!side || (isDisplay && !game.players[side].kb)) return true;
       room.lastActivity = Date.now();
@@ -415,7 +417,7 @@ function handleGunMessage(ws, room, msg) {
       }
       if (isDisplay && ws !== room.writer && !['open', 'close', 'nav'].includes(msg.op)) return true;   // 第二螢幕只讀
       const from = isCtrl ? ws.meta.side : side;
-      const r = game.albumOp(msg, isCtrl ? ws.meta.side : null);
+      const r = game.albumOp(msg, isCtrl ? ws.meta.side : msg.by === 'A' || msg.by === 'B' ? msg.by : null);   // 主畫面代轉準星射中的按鈕時帶 by
       const out = JSON.stringify({ type: 'albumRes', op: msg.op, tx: msg.tx, from, ok: r.ok, why: r.why, res: r.res, replay: !!r.replay, rev: A.save.rev });
       for (const d of room.displays) safeSend(d, out);
       if (isCtrl) safeSend(ws, out);

@@ -30,6 +30,7 @@ const SHOT_MODEL = { torpedo: 'skyway/fx/torpedo', rivet: 'foundry/fx/rivet', da
 const PROP_FX = { buoy: 'skyway/fx/discharge', jammer: 'skyway/fx/discharge', anchor: 'skyway/fx/foam', valve: 'foundry/fx/steam', boiler: 'foundry/fx/slag', coupler: 'foundry/fx/grind' };
 const SHOT_FX = { pulse: 'surge/fx/tracer', twin: 'surge/fx/bolt', rail: 'surge/fx/beam', scatter: 'surge/fx/fan', fork: 'surge/fx/tracer', breaker: 'surge/fx/bolt' };
 const FALLBACK = { 'enemy/grunt': [1.6, 2.1, 0.9, 0x3fbf9f], 'enemy/runner': [1.6, 1.7, 0.9, 0xf2c230], 'enemy/tank': [2.6, 2.5, 1.2, 0xd9534a], 'enemy/drone': [1.8, 0.6, 0.8, 0x9b6cf0], 'player/blue': [0.9, 2, 0.9, 0x3aa0ff], 'player/orange': [0.9, 2, 0.9, 0xff9f2e], 'fx/plasma': [0.4, 0.4, 0.9, 0xff5364], 'fx/shell': [0.5, 0.5, 1, 0xffb435] };
+import { RELOAD_ANIM } from '/gun/mods-shared.js';
 const SIDES = ['A', 'B'];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -203,9 +204,10 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     // 換彈：抬槍階段停在一半，回正才播尾段
     const rl = p.actions.Reload;
     if (rl) {
-      if (sp.reloading && !p.reloading) { rl.reset().setEffectiveWeight(1).play(); rl.paused = false; rl.timeScale = 1; }
+      const rs = 1 / (RELOAD_ANIM[sp.quick || 0] || 1);                        // 快速換彈：動作縮成 90 / 80 / 70%（補彈時間仍由伺服器決定）
+      if (sp.reloading && !p.reloading) { rl.reset().setEffectiveWeight(1).play(); rl.paused = false; rl.timeScale = rs; }
       if (sp.reloading && rl.time >= 0.32) { rl.time = 0.32; rl.paused = true; }
-      if (!sp.reloading && p.reloading) { rl.paused = false; rl.timeScale = 1; }
+      if (!sp.reloading && p.reloading) { rl.paused = false; rl.timeScale = rs; }
     }
     p.reloading = sp.reloading;
     p.box.position.set(wx, PLAYER_Y, 0);

@@ -1,8 +1,11 @@
-// 《末班車》我的車票：乘客簿、衣櫃、支援站（主畫面上的一層頁面）。
+// 《末班車》整備車庫：強化改裝、換裝、抽卡與支援、乘客簿（首頁上的一層頁面；只在首頁開）。
+// 強化（零件、等級）是本房間有效、各人各自的；票、支援卡、衣櫃是這台螢幕的永久收藏。
+// 會花東西的操作都要先選、再在確認框按一次；伺服器回成功才更新畫面。
 // 存檔：伺服器記帳，這裡把整份存檔落盤在這台顯示器（localStorage）。同房間的第二個螢幕只讀。
 // 操作：滑鼠直接點；手機 / 體感的每一槍由伺服器轉成 ashot 事件，這裡對到準星底下的按鈕。
 // 抽卡、升級的結果一定是「存檔已寫入」之後才播動畫；低動態或模型沒到就直接顯示結果。
 import { createShowcase } from '/gun/album-3d.js';
+import { MODS, MOD_KEYS, modCost, liftAt, liftBase, RECOVER_EVERY } from '/gun/mods-shared.js';
 
 const ALB = '/assets/gun/market3d/album/';
 const KEY = 'gunAlbum', KEY_PREV = 'gunAlbumPrev', KEY_BAD = 'gunAlbumBad';
@@ -22,7 +25,9 @@ const CARD = {
 };
 const ROMAN = ['', 'I', 'II', 'III'];
 const COST = { redeem: 80, up: [0, 40, 80] };
-const WHY = { pass: '回程券不夠', dust: '星砂不夠', rev: '餘額剛剛變了，請再按一次', closed: '通過雨棚夜市才會開支援站', full: '六張都有了', card: '這張現在不能這樣做', slot: '收藏滿 10 位才開第二槽', locked: '還沒開放', busy: '現在不能開', notfull: '還沒集滿' };
+const ROUTES = [['續航', ['mag', 'quick']], ['火力', ['rate', 'dmg']], ['生存', ['armor', 'recover']]];
+const SIDE_NAME = { A: '藍槍手 A', B: '橘槍手 B' };
+const WHY = { parts: '零件不夠', max: '已經滿級', turn: '現在不是你在操作（可以請求接手）', nolift: '沒有這支手機的校正角度', noeffect: '校正角度太高，升級不會更快：請重新校正', tx: '請再按一次', pass: '回程券不夠', dust: '星砂不夠', rev: '餘額剛剛變了，請再按一次', closed: '通過雨棚夜市才會開支援站', full: '六張都有了', card: '這張現在不能這樣做', slot: '收藏滿 10 位才開第二槽', locked: '還沒開放', busy: '現在不能開', notfull: '還沒集滿' };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const CSS = `
@@ -33,11 +38,11 @@ const CSS = `
 #album button.on, #album button.go { background: #d8ff3e; color: #10131f; border-color: #d8ff3e; font-weight: 900; }
 #album button.warn { border-color: #ffb454; color: #ffd9a0; }
 #album .top { position: absolute; left: 0; right: 0; top: 0; height: 84px; display: flex; align-items: center; gap: 12px; padding: 0 24px; background: rgba(4,6,16,.6); border-bottom: 2px solid #232c58; }
-#album .top h1 { font-size: 34px; margin: 0 14px 0 0; font-weight: 900; }
-#album .top .tab { font-size: 24px; padding: 10px 22px; }
-#album .res { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 26px; font-weight: 900; }
-#album .res img { width: 40px; height: 40px; }
-#album .badge { font-size: 16px; color: #aab4e6; max-width: 250px; line-height: 1.25; }
+#album .top h1 { font-size: 30px; margin: 0 6px 0 0; font-weight: 900; white-space: nowrap; }
+#album .top .tab { font-size: 21px; padding: 9px 13px; white-space: nowrap; }
+#album .res { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 24px; font-weight: 900; }
+#album .res img { width: 34px; height: 34px; }
+#album .badge { font-size: 14px; color: #aab4e6; max-width: 150px; line-height: 1.2; }
 #album .badge.warn { color: #ffb454; }
 #album .body { position: absolute; left: 20px; right: 20px; top: 96px; bottom: 14px; }
 #album .rows { position: absolute; left: 0; top: 0; width: 1130px; bottom: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -87,6 +92,25 @@ const CSS = `
 #album .modal h2 { margin: 0; font-size: 40px; color: #ffe5ae; } #album .modal p { margin: 0; font-size: 22px; max-width: 900px; line-height: 1.4; }
 #album .modal .flat { position: absolute; left: 50%; top: 40px; width: 360px; height: 540px; margin-left: -180px; }
 #album .modal .acts { display: flex; gap: 12px; } #album .modal button { font-size: 24px; padding: 12px 26px; }
+#album .who { display: flex; gap: 8px; align-items: center; font-size: 18px; font-weight: 800; }
+#album .who span { padding: 6px 10px; border-radius: 10px; border: 2px solid #33407a; white-space: nowrap; }
+#album .who span.op { border-color: #d8ff3e; color: #d8ff3e; }
+#album .who span.off { opacity: .35; }
+#album .who button { padding: 6px 12px; font-size: 16px; }
+#album .mods { position: absolute; left: 550px; top: 0; width: 500px; bottom: 0; display: flex; flex-direction: column; gap: 8px; }
+#album .mods h3 { margin: 0; font-size: 24px; color: #ffe5ae; display: flex; justify-content: space-between; } #album .mods h3 small { color: #aab4e6; font-size: 16px; font-weight: 600; }
+#album .mod { flex: 1; display: flex; align-items: center; gap: 14px; text-align: left; padding: 8px 18px; font-size: 17px; }
+#album .mod b { font-size: 24px; display: block; } #album .mod .lv { margin-left: auto; font-size: 22px; font-weight: 900; color: #d8ff3e; white-space: nowrap; }
+#album .mod.sel { border-color: #d8ff3e; box-shadow: 0 0 0 3px rgba(216,255,62,.35); } #album .mod small { color: #aab4e6; font-size: 15px; }
+#album .panel .bigval { font-size: 40px; font-weight: 900; color: #d8ff3e; line-height: 1.2; }
+#album .panel .route { font-size: 15px; color: #aab4e6; } #album .panel .route b { color: #ffe5ae; }
+#album .panel .warn { color: #ffb454; }
+#album .bayname { position: absolute; left: 0; bottom: 0; width: 520px; text-align: center; font-size: 18px; color: #cfd6ff; line-height: 1.35; }
+#album .confirm { position: absolute; inset: 84px 0 0 0; background: rgba(3,5,14,.82); display: none; z-index: 7; align-items: center; justify-content: center; }
+#album .confirm.on { display: flex; }
+#album .confirm .box { width: 620px; background: #0c1230; border: 3px solid #d8ff3e; border-radius: 22px; padding: 26px 30px; text-align: center; display: flex; flex-direction: column; gap: 12px; }
+#album .confirm h2 { margin: 0; font-size: 34px; color: #ffe5ae; } #album .confirm .v { font-size: 44px; font-weight: 900; color: #d8ff3e; } #album .confirm p { margin: 0; font-size: 22px; color: #cfd6ff; }
+#album .confirm .acts { display: flex; gap: 14px; justify-content: center; margin-top: 8px; } #album .confirm button { font-size: 26px; padding: 14px 34px; }
 #album .ch { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 4px solid #37a0ff; box-shadow: 0 0 0 2px rgba(0,0,0,.6); pointer-events: none; z-index: 9; display: none; }
 #album .ch.b { border-color: #ff9a3a; }
 #album .toast { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); background: #1b2450; border: 2px solid #ffb454; border-radius: 12px; padding: 10px 20px; font-size: 20px; z-index: 8; display: none; }
@@ -94,11 +118,12 @@ const CSS = `
 #album .sysbox.on { display: flex; }
 `;
 
-export function createAlbumView({ stage, send, calm = () => false, onOutfit = () => {} }) {
+export function createAlbumView({ stage, send: send0, calm = () => false, onOutfit = () => {} }) {
   const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
   const el = document.createElement('div'); el.id = 'album';
-  el.innerHTML = '<div class="top"></div><div class="body"></div><canvas id="albGl" width="520" height="680"></canvas><div class="sysbox"></div><div class="modal"></div><div class="ch a"></div><div class="ch b"></div><div class="toast"></div><input type="file" accept="application/json,.json" style="display:none">';
+  el.innerHTML = '<div class="top"></div><div class="body"></div><canvas id="albGl" width="520" height="680"></canvas><div class="sysbox"></div><div class="modal"></div><div class="confirm"></div><div class="ch a"></div><div class="ch b"></div><div class="toast"></div><input type="file" accept="application/json,.json" style="display:none">';
   stage.appendChild(el);
+  let send = send0;
   const $ = (q) => el.querySelector(q);
   const gl = $('#albGl'), fileIn = $('input[type=file]');
   let show = null, showTried = false;
@@ -108,7 +133,7 @@ export function createAlbumView({ stage, send, calm = () => false, onOutfit = ()
   fetch(`${ALB}passengers.json`).then((r) => r.json()).then((d) => { passengers = Object.fromEntries(d.map((p) => [p.id, p])); render(); }).catch(() => { passengers = {}; });
 
   let save = null, writer = false, guest = false, memOnly = false, lastWritten = -1, open = false;
-  let tab = 'book', sel = '01', flipped = false, wside = 'A', tryOn = { rider: null, weapon: null, board: null }, gun = 'pulse', sys = false;
+  let tab = 'mods', modSel = 'mag', ask = null, busy = false, actor = null, sel = '01', flipped = false, wside = 'A', tryOn = { rider: null, weapon: null, board: null }, gun = 'pulse', sys = false;
   let modal = null, queue = [], plan = null, state = null, txN = 0;
   const pending = new Map();   // tx → 要在結果回來（且已落盤）之後做的事
 
@@ -141,13 +166,46 @@ export function createAlbumView({ stage, send, calm = () => false, onOutfit = ()
       toast(`存檔無法使用（${msg.why}）：原件已另外保留`); send({ type: 'album', load: null });
     } else if (msg.type === 'albumRes') {
       const f = pending.get(msg.tx); pending.delete(msg.tx);
+      if (msg.op === 'mod') busy = false;
       if (!msg.ok) { if (WHY[msg.why]) toast(WHY[msg.why]); return render(); }
+      if (msg.res?.op === 'mod' && !msg.replay) toast(`${MODS[msg.res.key].name} 升到 Lv ${msg.res.lv}`);
       if (f) f(msg.res); else if (msg.res?.op === 'draw' || msg.res?.op === 'redeem' || msg.res?.op === 'upgrade' || msg.res?.op === 'convert') result(msg.res);   // 手機送的操作：主畫面一樣播結果
       if (msg.op === 'growRoll') plan = msg.res;
       render();
     }
   }
+  const rawSend = send;
+  send = (m) => rawSend(m.type === 'album' && actor ? { ...m, by: actor } : m);   // 準星射中的按鈕：帶上是誰射的（伺服器只收目前操作的人）
   const money = (op, extra = {}) => { const tx = `${Date.now().toString(36)}-${++txN}`; pending.set(tx, result); send({ type: 'album', op, tx, rev: save.rev, ...extra }); };
+  // 確認框：先看花費與結果，再按一次才送出；取消、切頁、換人操作、斷線都清掉，不扣東西
+  function confirmBox(c) { ask = c; renderAsk(); }
+  function renderAsk() {
+    const C = $('.confirm'); C.classList.toggle('on', !!ask);
+    if (ask) C.innerHTML = `<div class="box"><h2>${esc(ask.title)}</h2>${ask.val ? `<div class="v">${esc(ask.val)}</div>` : ''}<p>${esc(ask.text)}</p><div class="acts"><button data-act="no">取消</button><button class="go" data-act="yes">${esc(ask.yes || '確認')}</button></div></div>`;
+  }
+  const opSide = () => state?.album?.op || 'A';
+  const me = () => state?.players?.[opSide()];
+  // 六個強化方向：目前數值 → 下一級
+  function modInfo(key, p) {
+    const lv = p?.mods?.[key] || 0, max = lv >= MODS[key].max, cost = max ? 0 : modCost(lv), n = lv + 1;
+    const pct = (l) => (l ? `−${l * 10}%` : '原間隔'), every = (t, l) => (l ? `每 ${t[l]} 次` : '無');
+    let now, next, note, block = null;
+    if (key === 'mag') { now = `${8 + lv} 發`; next = `${8 + n} 發`; note = '每級多 1 發，滿級可裝 11 發。只加手槍，不改特殊武器；用在五關主線與成長快線。'; }
+    else if (key === 'quick') {
+      const e = p?.elev;
+      if (e == null) { now = lv ? `Lv ${lv}` : '原抬槍角度'; next = `少抬 ${4 * n}°`; note = '沒有收到這支手機的校正角度（滑鼠 / 鍵盤換彈本來就是立即完成）。用手機加入並校正後才能升級。'; block = 'nolift'; }
+      else {
+        const U = liftBase(e), a = liftAt(e, lv), b = liftAt(e, n);
+        now = `抬到 ${a.toFixed(0)}°`; next = `抬到 ${b.toFixed(0)}°`;
+        note = `依你的校正角度計算（校正仰角 ${e.toFixed(0)}°，放回線 ${(U - 26).toFixed(0)}°）。縮短抬槍的行程，不是固定秒數；手動換彈本來就立即完成。用在五關主線與成長快線。`;
+        if (!max && b >= a) { block = 'noeffect'; note = `校正時槍口太高（仰角 ${e.toFixed(0)}°），再升級也不會更快。請把手機拿平一點、按「校正」之後再來。`; }
+      }
+    } else if (key === 'rate') { now = pct(lv); next = pct(n); note = '縮短武器冷卻，最低間隔 0.07 秒。'; }
+    else if (key === 'dmg') { const t = [0, 4, 3, 2]; now = every(t, lv); next = every(t, n); note = '有效直擊累積達標，額外造成 1 點傷害。'; }
+    else if (key === 'armor') { now = `${5 + lv} 格`; next = `${5 + n} 格`; note = '隊伍保險絲上限。雙人取較高等級，全隊共享。'; }
+    else { now = lv ? `每 ${RECOVER_EVERY[lv]} 次回 1 發` : '無'; next = `每 ${RECOVER_EVERY[Math.min(3, n)]} 次回 1 發`; note = '完美側閃累積達標回 1 發，滿匣不溢出。僅限成長快線，與餘電存摺擇優（取次數少的那個）。'; }
+    return { lv, max, cost, now, next, note, block };
+  }
 
   // ---------- 動畫 / 結果 ----------
   function toast(text) { const t = $('.toast'); t.textContent = text; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => { t.style.display = 'none'; }, 3200); }
@@ -169,7 +227,7 @@ export function createAlbumView({ stage, send, calm = () => false, onOutfit = ()
   function renderModal() {
     const M = $('.modal'); lastModal = modal;
     M.classList.toggle('on', !!modal);
-    if (!modal) { if (tab === 'wardrobe' && open) preview(); else { gl.style.display = 'none'; show?.stop(); } return; }
+    if (!modal) { if ((tab === 'wardrobe' || tab === 'mods') && open) preview(); else { gl.style.display = 'none'; show?.stop(); } return; }
     const more = queue.length ? `<button data-act="next">下一張（還有 ${queue.length} 張）</button><button data-act="takeall">全部收下</button>` : '';
     M.innerHTML = `${modal.flat ? `<div class="flat flip ${modal.side === 'back' ? 'back' : ''}"><div class="in"><img src="${modal.front}"><img class="b" src="${modal.back}"></div></div>` : ''}
       <h2>${esc(modal.title)}</h2><p>${esc(modal.side === 'back' && modal.backText ? modal.backText : modal.sub || '')}</p>
@@ -187,10 +245,11 @@ export function createAlbumView({ stage, send, calm = () => false, onOutfit = ()
   }
   function place(where) {                                                       // 展示用的畫布：衣櫃在右邊，出票在正中間
     gl.style.display = 'block'; gl.style.zIndex = where === 'modal' ? 6 : 1;
-    if (where === 'modal') { gl.style.left = '540px'; gl.style.top = '6px'; gl.style.right = ''; } else { gl.style.left = ''; gl.style.right = '20px'; gl.style.top = '100px'; }
+    if (where === 'modal') { gl.style.left = '540px'; gl.style.top = '6px'; gl.style.right = ''; } else if (where === 'left') { gl.style.left = '20px'; gl.style.right = ''; gl.style.top = '86px'; } else { gl.style.left = ''; gl.style.right = '20px'; gl.style.top = '100px'; }
   }
   function preview() {
     const sc = showcase(); if (!sc) return;
+    if (tab === 'mods') { place('left'); sc.rider({ side: opSide(), ...(save.outfit[opSide()] || {}), gun: 'pulse' }); return; }   // 強化頁：左邊展示操作者現在的裝備
     place('wardrobe');
     sc.rider({ side: wside, ...tryOn, gun });
   }
@@ -209,11 +268,15 @@ export function createAlbumView({ stage, send, calm = () => false, onOutfit = ()
     el.classList.toggle('calm', calm());
     const ro = !writer;
     const badge = guest ? ['訪客模式：這一次不會存檔', 1] : ro ? ['唯讀：由另一個螢幕負責存檔', 1] : memOnly ? ['這個瀏覽器不能儲存：本次只存在記憶體', 1] : ['此螢幕共用存檔（兩位玩家一起收集）', 0];
-    $('.top').innerHTML = `<h1>我的車票</h1>
-      ${[['book', '乘客簿'], ['wardrobe', '衣櫃'], ['station', '支援站']].map(([k, n]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="tab:${k}">${n}${k === 'book' && save.unread.length ? ` ●${save.unread.length}` : ''}</button>`).join('')}
+    const A = state?.album || {}, P = state?.players || {};
+    const who = ['A', 'B'].map((s) => `<span class="${A.op === s ? 'op' : ''} ${P[s]?.connected ? '' : 'off'}">${A.op === s ? '▶ ' : ''}${s}　零件 ${P[s]?.parts ?? 0}</span>`).join('')
+      + (A.ask ? `<button class="warn" data-act="give">${A.ask} 想接手：交給 ${A.ask}</button><button data-act="keep">不換</button>` : (P.A?.connected && P.B?.connected ? `<button data-act="take" data-any="1">換 ${A.op === 'A' ? 'B' : 'A'} 操作</button>` : ''));
+    $('.top').innerHTML = `<h1>整備車庫</h1>
+      ${[['mods', '強化改裝'], ['wardrobe', '換裝'], ['station', '抽卡與支援'], ['book', '乘客簿']].map(([k, n]) => `<button class="tab ${tab === k ? 'on' : ''}" data-act="tab:${k}">${n}${k === 'book' && save.unread.length ? ` ●${save.unread.length}` : ''}</button>`).join('')}
+      <div class="who">${who}</div>
       <div class="res"><img src="${ALB}ui/pass.svg" alt="回程券">${save.pass}<img src="${ALB}ui/dust.svg" alt="星砂" style="margin-left:10px">${save.dust}</div>
       <div class="badge ${badge[1] ? 'warn' : ''}">${badge[0]}</div>
-      <button data-act="sys">存檔</button><button class="go" data-act="close">✕ 關閉</button>`;
+      <button data-act="sys">存檔</button><button class="go" data-act="close">‹ 首頁</button>`;
     $('.sysbox').classList.toggle('on', sys);
     if (sys) $('.sysbox').innerHTML = `<b>存檔在這台螢幕的瀏覽器裡</b><span>收集 ${save.tickets.length}／27　·　修訂 ${save.rev}</span>
       <button data-act="export">匯出備份檔</button><button data-act="import" ${ro ? 'disabled' : ''}>匯入備份檔</button>
@@ -221,10 +284,31 @@ export function createAlbumView({ stage, send, calm = () => false, onOutfit = ()
       <button data-act="guest" class="warn">${guest ? '離開訪客模式（重新整理）' : '訪客模式（公用螢幕：不存檔）'}</button>
       <span style="color:#aab4e6">跨裝置同步要等有帳號的版本；換螢幕請用匯出 / 匯入。</span>`;
     const body = $('.body');
-    if (tab === 'book') body.innerHTML = bookHtml();
+    if (tab === 'mods') body.innerHTML = modsHtml();
+    else if (tab === 'book') body.innerHTML = bookHtml();
     else if (tab === 'wardrobe') body.innerHTML = wardrobeHtml();
     else body.innerHTML = stationHtml();
-    if (!modal) { if (tab === 'wardrobe') preview(); else { gl.style.display = 'none'; show?.stop(); } }
+    renderAsk();
+    if (!modal) { if (tab === 'wardrobe' || tab === 'mods') preview(); else { gl.style.display = 'none'; show?.stop(); } }
+  }
+  function modsHtml() {
+    const s = opSide(), p = me() || {}, parts = p.parts || 0, I = modInfo(modSel, p), fit = save.outfit[s] || {};
+    const rows = MOD_KEYS.map((k) => { const i = modInfo(k, p); return `<button class="mod ${modSel === k ? 'sel' : ''}" data-act="mod:${k}"><span><b>${MODS[k].name}</b><small>${MODS[k].sub}　·　${i.now}</small></span><span class="lv">Lv ${i.lv} / 3</span></button>`; }).join('');
+    const short = !I.max && parts < I.cost;
+    const routes = ROUTES.map(([n, ks]) => `<b>${n}</b> ${ks.map((k) => MODS[k].name).join('＋')}`).join('　');
+    const btn = I.max ? '<button class="big" disabled>已經滿級</button>'
+      : `<button class="big go" data-act="buy:${modSel}" ${short || I.block ? 'disabled' : ''}>升級　−${I.cost} 零件</button>`;
+    return `<div class="bayname"><b style="font-size:22px;color:#fff">${SIDE_NAME[s]}${p.name ? `　${esc(p.name)}` : ''}</b><br>角色 ${fit.rider ? SUIT[fit.rider] : '原裝'} ／ 武器 ${fit.weapon ? SUIT[fit.weapon] : '原裝'} ／ 磁浮板 ${fit.board ? SUIT[fit.board] : '原裝'}</div>
+      <div class="mods"><h3>機甲改裝<small>本房間有效 · 各人各自升級</small></h3>${rows}</div>
+      <div class="panel"><h3>${I.max ? '已滿級' : '下一級'} / ${MODS[modSel].name}</h3>
+        <div class="bigval">${I.max ? I.now : `${I.now} → ${I.next}`}</div><span>${I.note}</span>
+        <span class="muted">目前 Lv ${I.lv} / 3　·　每級花 1、2、3 個零件</span>
+        <h3>可用零件　${parts}</h3>
+        ${I.max ? '' : `<span>升級後剩餘　<b>${Math.max(0, parts - I.cost)}</b> 零件</span>`}
+        ${short ? `<span class="warn">零件不夠（還差 ${I.cost - parts}）。每局結束依成績發零件。</span>` : ''}${I.block && !I.max ? '<span class="warn">這一項現在升了沒有效果，先不賣。</span>' : ''}
+        ${btn}
+        <span class="route" style="margin-top:auto">建議路線（只是建議，不會自動花）<br>${routes}</span>
+        <span class="muted">零件與改裝等級只在這個房間有效；回主選單會保留，新房間重新開始。票、支援卡、衣櫃是永久收藏。</span></div>`;
   }
   function bookHtml() {
     const has = new Set(save.tickets), w = W(), ro = !writer;
@@ -294,8 +378,22 @@ export function createAlbumView({ stage, send, calm = () => false, onOutfit = ()
     if (!save) return;
     const [k, v, v2] = a.split(':');
     if (modal && !['mflip', 'mclose', 'next', 'takeall'].includes(k)) return;
+    if (ask && !['yes', 'no', 'tab', 'close'].includes(k)) return;              // 確認框開著：只收確認 / 取消；切頁、回首頁會清掉它
     switch (k) {
-      case 'tab': tab = v; sys = false; break;
+      case 'tab': tab = v; sys = false; ask = null; break;                       // 切頁清空確認框
+      case 'no': ask = null; break;
+      case 'yes': { const go = ask.go; ask = null; renderAsk(); go(); return; }
+      case 'mod': modSel = v; break;
+      case 'buy': {
+        const p = me(), I = modInfo(v, p);
+        if (busy || I.max || I.block || (p?.parts || 0) < I.cost) { toast(I.max ? WHY.max : I.block ? WHY[I.block] : WHY.parts); break; }
+        confirmBox({ title: `升級確認　${MODS[v].name} Lv ${I.lv + 1}`, val: `${I.now} → ${I.next}`, text: `${SIDE_NAME[opSide()]} 花費 ${I.cost} 零件，剩餘 ${p.parts - I.cost}。`, yes: '確認升級',
+          go: () => { busy = true; send({ type: 'album', op: 'mod', key: v, lv: I.lv, tx: `m${Date.now().toString(36)}-${++txN}` }); setTimeout(() => { busy = false; }, 3000); } });
+        return;
+      }
+      case 'take': send({ type: 'album', op: 'take', by: actor || (opSide() === 'A' ? 'B' : 'A') }); return;
+      case 'give': send({ type: 'album', op: 'give' }); return;
+      case 'keep': send({ type: 'album', op: 'keep' }); return;
       case 'close': send({ type: 'album', op: 'close' }); return;
       case 'sys': sys = !sys; break;
       case 'sel': sel = v; flipped = false; if (save.unread.includes(v)) { revealTicket(v); return; } break;
@@ -315,10 +413,10 @@ export function createAlbumView({ stage, send, calm = () => false, onOutfit = ()
         break;
       }
       case 'miss': { const w = W()[v], id = (v === 'dawn' ? IDS : w.ids).find((x) => !save.tickets.includes(x)); if (id) { tab = 'book'; sel = id; flipped = false; } break; }
-      case 'draw': money('draw'); return;
-      case 'convert': money('convert'); return;
-      case 'redeem': money('redeem', { card: v }); return;
-      case 'up': money('upgrade', { card: v }); return;
+      case 'draw': confirmBox({ title: '抽一張支援卡', val: '−1 回程券', text: `剩餘 ${save.pass - 1} 張回程券。${save.pity >= 2 ? '這一抽必出新卡。' : '重複卡會換成 20 星砂。'}`, yes: '確認抽卡', go: () => money('draw') }); return;
+      case 'convert': confirmBox({ title: '回程券換星砂', val: '1 券 → 20 星砂', text: `剩餘 ${save.pass - 1} 張回程券。`, yes: '確認兌換', go: () => money('convert') }); return;
+      case 'redeem': confirmBox({ title: `指定兌換　${CARD[v].name}`, val: `−${COST.redeem} 星砂`, text: `剩餘 ${save.dust - COST.redeem} 星砂。${CARD[v].lv[0]}`, yes: '確認兌換', go: () => money('redeem', { card: v }) }); return;
+      case 'up': { const lv = save.cards[v] || 0; confirmBox({ title: `${CARD[v].name}　升到 ${ROMAN[lv + 1]} 級`, val: `−${COST.up[lv]} 星砂`, text: `剩餘 ${save.dust - COST.up[lv]} 星砂。${CARD[v].lv[lv]}`, yes: '確認升級', go: () => money('upgrade', { card: v }) }); return; }
       case 'slot': { const n = save.tickets.length >= 10 ? 2 : 1, i = save.slots.slice(0, n).indexOf(null); send({ type: 'album', op: 'slot', i: i < 0 ? 0 : i, card: v }); return; }
       case 'unslot': send({ type: 'album', op: 'slot', i: Number(v), card: null }); return;
       case 'groll': send({ type: 'album', op: 'growRoll' }); return;
@@ -346,25 +444,26 @@ export function createAlbumView({ stage, send, calm = () => false, onOutfit = ()
   function setOpen(on, s) {
     if (on === open) return;
     open = on; el.classList.toggle('on', on);
-    if (!on) { modal = null; queue = []; sys = false; $('.modal').classList.remove('on'); gl.style.display = 'none'; show?.stop(); return; }
+    if (!on) { modal = null; queue = []; sys = false; ask = null; busy = false; $('.confirm').classList.remove('on'); $('.modal').classList.remove('on'); gl.style.display = 'none'; show?.stop(); return; }
+    tab = 'mods'; wside = s?.album?.op || 'A';                                   // 每次進來先到強化改裝；換裝預設替操作的人換
     if (save) tryOn = { ...save.outfit[wside] };
     plan = s?.album?.grow || null;
-    render();
-    // 有新票：打開就先翻這一局拿到的第一張
-    const fresh = (s?.album?.fresh || []).filter((id) => save?.unread.includes(id));
-    const list = fresh.length ? fresh : [];
-    if (list.length && passengers) { tab = 'book'; queue = list.slice(1); revealTicket(list[0]); }
+    render();                                                                    // 新票不自動翻：乘客簿分頁上有未讀數，點紅點那張才出票
   }
   return {
     onJoined, onMessage,
-    sync(s) { state = s; if (s.album) { if (open && s.album.grow !== undefined && JSON.stringify(s.album.grow) !== JSON.stringify(plan)) { plan = s.album.grow; render(); } setOpen(!!s.album.open, s); } },
-    nav(cmd) { if (!open) return; if (cmd.startsWith('tab:')) act(cmd); else if (['close', 'draw', 'mclose', 'mflip', 'next', 'takeall', 'readall', 'groll', 'ggo'].includes(cmd)) { const b = el.querySelector(`[data-act="${cmd}"]`); if (b && !b.disabled) act(cmd); } },
+    sync(s) { const was = state; state = s; if (s.album) {
+      if (open && was && (was.album?.op !== s.album.op || was.album?.ask !== s.album.ask || ['A', 'B'].some((k) => was.players[k].parts !== s.players[k].parts || was.players[k].connected !== s.players[k].connected || was.players[k].elev !== s.players[k].elev || JSON.stringify(was.players[k].mods) !== JSON.stringify(s.players[k].mods)))) { if (was.album?.op !== s.album.op) ask = null; render(); } if (open && s.album.grow !== undefined && JSON.stringify(s.album.grow) !== JSON.stringify(plan)) { plan = s.album.grow; render(); } setOpen(!!s.album.open, s); } },
+    nav(cmd) { if (!open) return; if (cmd === 'cancel') { ask = null; busy = false; render(); return; } if (cmd.startsWith('tab:')) act(cmd); else if (['close', 'mclose', 'mflip', 'next', 'takeall', 'no'].includes(cmd)) { const b = el.querySelector(`[data-act="${cmd}"]`); if (b && !b.disabled) act(cmd); } },
     // 體感 / 手機的一槍：x、y 是舞台座標（1600×900）
-    shot(x, y) {
+    shot(x, y, side) {
       if (!open) return;
       const r = stage.getBoundingClientRect(), k = r.width / 1600;
       const hit = document.elementFromPoint(r.left + x * k, r.top + y * k)?.closest?.('#album [data-act]');
-      if (hit && !hit.disabled) act(hit.dataset.act);
+      if (!hit || hit.disabled) return;
+      if (side && side !== opSide() && !hit.dataset.any) { toast(`現在由 ${opSide()} 操作：射右上的「換 ${side} 操作」請求接手`); return; }   // 另一位的準星只能請求接手
+      actor = side || null;
+      try { act(hit.dataset.act); } finally { actor = null; }
     },
     aim(side, x, y, on) { const c = $(side === 'A' ? '.ch.a' : '.ch.b'); c.style.display = open && on ? 'block' : 'none'; c.style.left = `${x}px`; c.style.top = `${y}px`; },
     get open() { return open; }, get save() { return save; }, get guest() { return guest; },

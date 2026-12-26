@@ -8,7 +8,7 @@ import { ev, addShot, pickTarget, quiet, bossDown, counterBonus, modBonus, targe
 
 const SIDES = ['A', 'B'];
 const SGN = { L: -1, R: 1 };
-const MAG = 8;
+import { magOf } from '../public/gun/mods-shared.js';
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -208,7 +208,7 @@ function updateManta(g) {
 function addCell(g, side) {
   const R = g.rail;
   if (R.cells < 3) { R.cells++; ev(g, { k: 'cell', cells: R.cells, up: true }); return { pts: 100, note: '冷卻 +1' }; }
-  const p = g.players[side]; p.ammo = Math.min(MAG, p.ammo + 2); ev(g, { k: 'refill', side, n: 2 });   // 滿格改補兩發
+  const p = g.players[side]; p.ammo = Math.min(magOf(g, p), p.ammo + 2); ev(g, { k: 'refill', side, n: 2 });   // 滿格改補兩發
   return { pts: 100, note: '手槍 +2' };
 }
 // 冷卻生效：盾牆全開 3 秒、關掉一條已預警但還沒噴發的蒸汽帶，並通知首領

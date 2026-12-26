@@ -8,11 +8,11 @@ import { ev, addShot, pickTarget, quiet, bossDown, spawnEnemy, cancelAttack, res
 import { STAGES, enterBoss, bossPos, snapBase, spawnProp, tier } from './gun-rail-stages.js';
 
 const SIDES = ['A', 'B'];
-const MAG = 8;
+import { magOf } from '../public/gun/mods-shared.js';
 const SGN = { L: -1, R: 1 };
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const live = (g) => SIDES.filter((s) => g.players[s].connected);
-const refillAll = (g) => { for (const s of live(g)) g.players[s].ammo = MAG; ev(g, { k: 'refill', n: MAG }); };
+const refillAll = (g) => { for (const s of live(g)) g.players[s].ammo = magOf(g, g.players[s]); ev(g, { k: 'refill', n: 8 }); };   // 各自補到自己的容量
 // 清場：選牌 / 解碼開始時收掉場上的來彈與還沒出膛的攻擊
 function clearShots(g) {
   const R = g.rail;

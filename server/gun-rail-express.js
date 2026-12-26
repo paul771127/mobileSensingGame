@@ -8,7 +8,8 @@ import { STAGES } from './gun-rail-stages.js';
 import { payZone } from './gun-album.js';
 
 const SIDES = ['A', 'B'];
-const MAG = 8, Z = EXPRESS.zoneSec;
+import { magOf, RECOVER_EVERY } from '../public/gun/mods-shared.js';
+const Z = EXPRESS.zoneSec;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const rng = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 const emit = (g, e) => g.emit({ lt: r3(g.lt), ...e });
@@ -77,7 +78,7 @@ function clearZone(g, at) {
     if (p.ex) Object.assign(p.ex, { impact: false, pierce: false, guard: 0, focus: 0 });   // 充能跨區清除
   }
 }
-const refill = (g) => { for (const s of SIDES) if (g.players[s].connected) g.players[s].ammo = MAG; emit(g, { k: 'refill', n: MAG }); };
+const refill = (g) => { for (const s of SIDES) if (g.players[s].connected) g.players[s].ammo = magOf(g, g.players[s]); emit(g, { k: 'refill', n: 8 }); };
 function startDraft(g, n) {
   const R = g.rail, E = R.ex, on = SIDES.filter((s) => g.players[s].connected);
   const opts = {};
@@ -150,9 +151,12 @@ export function expressOn(g, what, side) {
   const p = g.players[side];
   if (!p.ex) return;
   if (what === 'perfect') {
+    const MAG = magOf(g, p);
     if (exHas(p, 'recover') && p.ammo < MAG) { const n = Math.min(EXPRESS.recover, MAG - p.ammo); p.ammo += n; fx(g, side, 'recover', { n }); }
     const G = g.rail.grow, lv = G?.cards.ember;                                // 餘電存摺：先算局內的餘電回收，再補這一發；各人各自累積，可跨區
-    if (lv && ++G.ember[side] >= GROW.ember[lv]) { G.ember[side] = 0; if (p.ammo < MAG) { p.ammo++; emit(g, { k: 'grow', card: 'ember', side, n: 1 }); } }
+    // 餘電存摺與車庫的反擊回收共用一個計數：取比較少的那個次數，一次只補一發，滿匣不溢出
+    const every = Math.min(lv ? GROW.ember[lv] : 99, RECOVER_EVERY[p.mods?.recover || 0] || 99);
+    if (G && every < 99 && ++G.ember[side] >= every) { G.ember[side] = 0; if (p.ammo < MAG) { p.ammo++; emit(g, { k: 'grow', card: lv && GROW.ember[lv] <= every ? 'ember' : 'recover', side, n: 1 }); } }
   }
   else if (what === 'jump' && exHas(p, 'impact') && !p.ex.impact) { p.ex.impact = true; fx(g, side, 'impact', { charge: true }); }
   else if (what === 'duck' && exHas(p, 'pierce') && !p.ex.pierce) { p.ex.pierce = true; fx(g, side, 'pierce', { charge: true }); }
@@ -162,7 +166,7 @@ export function expressEmpty(g, side) {
   const p = g.players[side], zone = g.rail.ex.zone;
   if (exHas(p, 'reserve') && p.ammo <= 0 && p.ex.reserveZone !== zone) { p.ex.reserveZone = zone; p.ammo = EXPRESS.reserve; fx(g, side, 'reserve', { n: EXPRESS.reserve }); }
   const G = g.rail.grow;                                                       // 備用彈匣：局內緊急供電之後仍是空的才載入；超過匣容的留到下一次
-  if (G && G.kiln[side] > 0 && p.ammo <= 0 && zone >= EXPRESS.zones) { const n = Math.min(MAG, G.kiln[side]); G.kiln[side] -= n; p.ammo = n; emit(g, { k: 'grow', card: 'kiln', side, n, left: G.kiln[side] }); }
+  if (G && G.kiln[side] > 0 && p.ammo <= 0 && zone >= EXPRESS.zones) { const n = Math.min(magOf(g, p), G.kiln[side]); G.kiln[side] -= n; p.ammo = n; emit(g, { k: 'grow', card: 'kiln', side, n, left: G.kiln[side] }); }
 }
 // 拆解專家：打壞計分的場景物件，連擊保護 +1 秒（最多存 3 秒；同一個物件只算一次）
 export function expressSalvage(g, side, pr) {

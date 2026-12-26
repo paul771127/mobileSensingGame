@@ -18,16 +18,12 @@ import './gun-rail-stages45.js';                                               /
 
 const SIDES = ['A', 'B'];
 // 機甲改造（房間內有效）：零件在每局結束時依成績發；在大廳 / 結算畫面射改造靶升級
-export const MODS = {
-  rate:  { name: '攻速', sub: '射擊間隔 −10%', max: 3 },
-  dmg:   { name: '傷害', sub: '每幾發有效命中 +1', max: 3 },
-  armor: { name: '裝甲', sub: '保險絲上限 +1', max: 3 },
-};
-export const modCost = (lv) => lv + 1;
+import { MODS, modCost, magOf } from '../public/gun/mods-shared.js';
+export { MODS, modCost };
 const DMG_EVERY = [0, 4, 3, 2];              // 傷害改造：每幾次有效命中多 1 點
 const teamHp = (g) => MAX_HP + Math.max(...SIDES.map((s) => (g.players[s].connected ? g.players[s].mods?.armor || 0 : 0)));
 const SGN = { L: -1, R: 1 };
-const MAG = 8, MAX_HP = 5, TAP_CD = 0.11, HOLD_TIMEOUT = 0.6, HIST_SEC = 1.3;
+const MAX_HP = 5, TAP_CD = 0.11, HOLD_TIMEOUT = 0.6, HIST_SEC = 1.3;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const r1 = (v) => Math.round(v * 10) / 10;
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -387,7 +383,7 @@ function updateDrops(g) {
   for (const d of R.drops) {
     if (d.done || lt < d.at) continue;
     d.done = true;
-    if (d.refill) { for (const s of SIDES) if (g.players[s].connected) g.players[s].ammo = MAG; ev(g, { k: 'refill', n: MAG }); }
+    if (d.refill) { for (const s of SIDES) if (g.players[s].connected) g.players[s].ammo = magOf(g, g.players[s]); ev(g, { k: 'refill', n: 8 }); }
     if (!d.choice && !d.weapon) continue;
     const list = d.choice || [d.weapon], key = d.unless || `d${d.id}`;
     for (const s of SIDES) {
@@ -548,7 +544,7 @@ export function counterBonus(g, ctx) {
   const p = ctx.p;
   if (ctx.env || ctx.countered || !(p.counter > 0)) return 0;
   ctx.countered = true; p.counter = 0; p.counterLeft = null;
-  p.ammo = Math.min(MAG, p.ammo + 2);
+  p.ammo = Math.min(magOf(g, p), p.ammo + 2);
   ev(g, { k: 'counter', side: ctx.side });
   return 2;
 }
@@ -574,7 +570,7 @@ function damageEnemy(g, ctx, e, dmg, head, hw) {
   g.enemies.splice(g.enemies.indexOf(e), 1);                                   // 出膛前擊破就不會發射；已經飛出去的子彈照飛
   if (e.target === 'skiff' && !e.fired) track(g, 'lockkill', { eid: e.id });    // 鎖著艇、還沒出膛就被打掉
   if (e.target && !e.fired) ev(g, { k: 'unlock', eid: e.id });
-  if (e.bonus) { p.ammo = Math.min(MAG, p.ammo + 2); ev(g, { k: 'refill', side: ctx.side, n: 2 }); }
+  if (e.bonus) { p.ammo = Math.min(magOf(g, p), p.ammo + 2); ev(g, { k: 'refill', side: ctx.side, n: 2 }); }
   const c = enemyCenter(e.type, e.pos), sc = worldToScreen(c);
   STAGE(g).onKill?.(g, e);
   ctx.kills.push({ k: 'kill', side: ctx.side, eid: e.id, x: r1(sc.x), y: r1(sc.y), h: r1(ENEMY_HEIGHT[e.type] * sc.ppm), sx: ctx.a?.x ?? r1(sc.x), sy: ctx.a?.y ?? r1(sc.y), w: r3v(c), hw: r3v(hw), head, pts, etype: e.type, beat: ctx.beat && !ctx.env, env: !!ctx.env });

@@ -122,9 +122,9 @@ function handleEvents(events) {
     lastEventId = ev.id;
     const col = COLOR[ev.side] || '#fff';
     if (ev.k === 'start') { trainMode = ev.mode !== 'endless'; railMode = ev.mode === 'rail'; }
-    if (ev.k === 'mod') { const b = state.buttons.find((x) => x.mod === ev.mod); if (b) fx.push({ k: 'text', x: b.x, y: b.y - 70, t: 0, life: 1.2, text: `${b.label} Lv${ev.lv}`, col, size: 36 }); sfx.play('reload'); continue; }
-    if (ev.k === 'deny') { const b = state.buttons.find((x) => x.mod === ev.mod); if (b) fx.push({ k: 'text', x: b.x, y: b.y - 70, t: 0, life: 1, text: '零件不夠或已滿級', col: '#ff9aa5', size: 26 }); sfx.play('empty'); continue; }
-    if (ev.k === 'ashot') { album.shot(ev.x, ev.y); sfx.play('shot'); continue; }
+    if (ev.k === 'mod') { sfx.play('reload'); continue; }                       // 升級成功 / 被拒：畫面由整備車庫自己更新
+    if (ev.k === 'deny') { sfx.play('empty'); continue; }
+    if (ev.k === 'ashot') { album.shot(ev.x, ev.y, ev.side); sfx.play('shot'); continue; }
     if (ev.k === 'anav') { album.nav(ev.cmd); continue; }
     if (ev.k === 'ticket') { ticketPops.push({ id: ev.tid, t: 0 }); sfx.play('head'); continue; }
     if (ev.k === 'grow') { fx.push({ k: 'text', x: ev.side ? (ev.side === 'A' ? W / 2 - 300 : W / 2 + 300) : W / 2, y: 640, t: 0, life: 1.6, text: ({ ember: '餘電存摺　+1 發', ray: '晨光補給　保險絲 +1', kiln: `備用彈匣　+${ev.n} 發`, dawn: `返程保單　+${ev.n} 星砂` })[ev.card] || '', col: '#ffe5ae', size: 30 }); continue; }
@@ -353,30 +353,15 @@ function drawSurge(lt, wx, now) {
     const p = state.players[s]; if (!p.connected) continue;
     const x = s === 'A' ? 40 : W - 40, align = s === 'A' ? 'left' : 'right', W9 = WEAPONS[p.weapon || 'pulse'];
     text(`${W9.name}${p.hold ? ' · 連射中' : ''}`, x, H - 86, { size: 22, col: W9.col, align });
-    text(p.weapon === 'pulse' ? `${p.ammo}/${state.mag}` : String(p.special), x, H - 42, { size: 46, weight: 900, col: W9.col, align });
+    text(p.weapon === 'pulse' ? `${p.ammo}/${p.mag || state.mag}` : String(p.special), x, H - 42, { size: 46, weight: 900, col: W9.col, align });
     ctx.fillStyle = W9.col; for (let i = 0; i < W9.bars; i++) ctx.fillRect(s === 'A' ? x + 120 + i * 16 : x - 132 - i * 16, H - 74, 12, 30);
     if (p.counter > 0 && playing) { const h = worldToScreen([wx[s], PLAYER_Y + 2.45, 0]); text(p.counterOn ? `反擊 +2　${p.counter.toFixed(1)}` : '反擊 +2 待命', h.x, h.y, { size: 24, weight: 900, col: '#7df6ff' }); }
   }
 }
-// 大廳 / 結算：每位槍手的零件與改造等級
-// 結算：這一局新入冊的乘客（射右下的「我的車票」翻票）
+// 結算：這一局新入冊的乘客只報數量；回首頁進整備車庫的乘客簿再翻（未讀會留著）
 function drawFresh() {
   const ids = state.album?.fresh || []; if (!ids.length) return;
-  const n = Math.min(ids.length, 8), x0 = W / 2 - (n * 92) / 2, y = 336;
-  ctx.fillStyle = 'rgba(4,6,16,.6)'; ctx.fillRect(x0 - 16, y - 40, n * 92 + 32, 150);
-  text(`新車票 ${ids.length} 張　射「我的車票」翻開`, W / 2, y - 12, { size: 24, weight: 900, col: '#ffcf4a' });
-  ids.slice(0, n).forEach((id, i) => { const im = pic(`${ALBR}portrait/${id}.svg`); if (im) ctx.drawImage(im, x0 + i * 92 + 6, y + 6, 80, 80); else text(id, x0 + i * 92 + 46, y + 56, { size: 28 }); });
-}
-function drawMods() {
-  if (!state.buttons.some((b) => b.mod)) return;
-  for (const s of SIDES) {
-    const p = state.players[s]; if (!p.connected || !p.mods) continue;
-    const x = s === 'A' ? 40 : W - 40, align = s === 'A' ? 'left' : 'right';
-    const y = state.phase === 'lobby' ? 52 : 0;                                // 大廳的靶排成一排，零件資訊往下讓
-    text(`${p.name}　零件 ${p.parts}`, x, 730 + y, { size: 26, weight: 900, col: COLOR[s], align });
-    text(`攻速 Lv${p.mods.rate}　傷害 Lv${p.mods.dmg}　裝甲 Lv${p.mods.armor}`, x, 764 + y, { size: 22, col: '#fff', align });
-    text(s === 'A' ? '射中間的靶改造機甲' : '升級花 等級+1 個零件', x, 792 + y, { size: 16, col: 'rgba(255,255,255,.6)', align });
-  }
+  text(`新乘客 ${ids.length} 位　回主選單到「整備車庫」的乘客簿翻開`, W / 2, 716, { size: 26, weight: 900, col: '#ffcf4a' });
 }
 function handleTrainEvent(ev, col) {
   tv.onEvent(ev, aims);
@@ -610,7 +595,7 @@ function drawCrosshair(side, p, dt) {
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, 7); ctx.fill();
   // 彈匣：準星下方一排小點
   ctx.globalAlpha = 1;
-  const n = state.mag, gap = 11, x0 = -(n - 1) * gap / 2;
+  const n = p.mag || state.mag, gap = 11, x0 = -(n - 1) * gap / 2;
   for (let i = 0; i < n; i++) { ctx.fillStyle = i < p.ammo ? '#ffe27a' : 'rgba(255,255,255,.2)'; ctx.fillRect(x0 + i * gap - 3.5, r + 24, 7, 13); }
   ctx.font = '800 22px system-ui'; ctx.textAlign = 'center';
   const label = p.reloading ? '換彈中…槍口朝前' : empty ? '槍口朝上再朝前換彈！' : p.name;
@@ -626,6 +611,16 @@ function text(str, x, y, { size = 30, col = '#fff', align = 'center', weight = 8
   ctx.fillStyle = col; ctx.fillText(str, x, y);
 }
 function drawButton(b) {
+  if (b.bay) {                                                                  // 首頁下排唯一的大靶：整備車庫（字放在靶的兩側，不擠到上排的關卡名）
+    const t = performance.now() / 1000;
+    ctx.save(); ctx.fillStyle = 'rgba(8,12,30,.78)'; ctx.strokeStyle = `rgba(216,255,62,${0.55 + 0.35 * Math.sin(t * 3)})`; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.roundRect(b.x - 520, b.y - b.r - 12, 1040, b.r * 2 + 24, 26); ctx.fill(); ctx.stroke(); ctx.restore();
+    text('出發前整備', b.x - b.r - 36, b.y - 6, { size: 40, weight: 900, col: '#d8ff3e', align: 'right' });
+    text('免費進入 · 不耗子彈', b.x - b.r - 36, b.y + 30, { size: 20, col: 'rgba(255,255,255,.7)', align: 'right' });
+    text(`${b.label}${b.dot ? ' ●' : ''}`, b.x + b.r + 36, b.y - 6, { size: 40, weight: 900, col: '#fff', align: 'left' });
+    text(b.sub, b.x + b.r + 36, b.y + 30, { size: 20, col: b.dot ? '#ffcf4a' : 'rgba(255,255,255,.7)', align: 'left' });
+    b = { ...b, label: '', sub: '' };
+  }
   const t = performance.now() / 1000, pulse = 1 + Math.sin(t * 4) * 0.04;
   ctx.save(); ctx.translate(b.x, b.y); ctx.scale(pulse, pulse);
   ctx.globalAlpha = b.locked ? 0.35 : 1;
@@ -633,7 +628,7 @@ function drawButton(b) {
   rings.forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(0, 0, b.r * (1 - i / rings.length), 0, 7); ctx.fill(); });
   ctx.restore();
   const small = b.r < 60;   // 改造靶比較小，字也跟著縮
-  text(b.done ? `${b.label} ✓` : b.label, b.x, b.y + b.r + (small ? 30 : 52), { size: small ? 26 : b.r < 75 ? 32 : 40, col: b.locked ? 'rgba(255,255,255,.4)' : b.done ? '#7dff8a' : '#fff' });
+  if (b.label) text(b.done ? `${b.label} ✓` : b.label, b.x, b.y + b.r + (small ? 30 : 52), { size: small ? 26 : b.r < 75 ? 32 : 40, col: b.locked ? 'rgba(255,255,255,.4)' : b.done ? '#7dff8a' : '#fff' });
   if (b.sub) text(b.sub, b.x, b.y + b.r + (small ? 52 : 86), { size: small ? 15 : 20, col: 'rgba(255,255,255,.7)' });
 }
 function drawHud() {
@@ -709,7 +704,6 @@ function frame(now) {
       const n = SIDES.filter((s) => state.players[s].connected).length;
       text(n ? '把準星移到靶子上，點手機螢幕開槍就開始' : '等待槍手加入…（掃左邊的 QR code）', W / 2, 190, { size: 30, col: '#d9ff4a' });
       if (n) for (const b of state.buttons) drawButton(b);
-      if (n) drawMods();
       if (rv?.missing.length) text(`末班車 3D 缺 ${rv.missing.length} 個模型，用方塊代替（路徑見 console）`, W / 2, H - 106, { size: 18, col: '#ff9f2e' });
       else if (rvTried && !rv) text('這台裝置跑不動 3D，末班車使用 2D 版', W / 2, H - 106, { size: 18, col: '#ff9f2e' });
       if (tv.missing.length) text(`末班車缺 ${tv.missing.length} 個素材，改用原版繪製（路徑見 console）`, W / 2, H - 80, { size: 18, col: '#ff9f2e' });
@@ -845,7 +839,7 @@ function frameRail(now, dt) {
   drawFx(dt);
   if (state.phase === 'over') {
     tv.drawResult(state, drawButton);
-    drawMods(); drawFresh();
+    drawFresh();
     for (const s of SIDES) if (state.players[s].connected) drawCrosshair(s, state.players[s], dt);
   }
   if (showDev) drawDev(wx);
@@ -952,7 +946,7 @@ addEventListener('keydown', (e) => {
   else if ((k === 'enter' || k === 'escape') && state?.story) { if (mouseSide) ws.send({ type: 'skip', side: mouseSide }); }   // 滑鼠試玩：Enter 略過劇情
   else if ((k === '1' || k === '2') && state?.surge?.draft && mouseSide) ws.send({ type: 'draft', side: mouseSide, pick: k === '1' ? 0 : 1 });   // 滑鼠試玩：雙人時用 1 / 2 選改裝
   else if (k === 'x' && state?.surge?.draft?.reroll && mouseSide) ws.send({ type: 'draft', side: mouseSide, reroll: true });   // 滑鼠試玩：重抽改裝
-  else if (k === 'b' && state && state.phase !== 'playing' && !state.story) ws.send({ type: 'album', op: album.open ? 'close' : 'open' });   // 我的車票
+  else if (k === 'b' && state && state.phase === 'lobby' && !state.story) ws.send({ type: 'album', op: album.open ? 'close' : 'open', by: mouseSide || undefined });   // 整備車庫：只在首頁
   else if (k === 'escape' && album.open) ws.send({ type: 'album', op: 'close' });
   else if (k === 'm') toggleMouse();
   else if (k === 'r' && mouseSide) ws.send({ type: 'reload', side: mouseSide, stage: 'done' });

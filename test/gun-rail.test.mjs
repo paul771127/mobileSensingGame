@@ -433,10 +433,11 @@ let soloLog;
   assert.ok(Array.isArray(u.tokens) && Array.isArray(u.cancelled));
   // 改造：零件不夠不能升；升級後攻速、傷害、血量生效
   const m = newGame(); m.phase = 'lobby'; const p = m.players.A;
-  assert.equal(m.upgrade('A', 'rate'), false);
-  p.parts = 6; assert.ok(m.upgrade('A', 'rate') && m.upgrade('A', 'dmg') && m.upgrade('A', 'armor')); assert.equal(p.parts, 3);
-  const btn = m.snapshot().buttons.find((b) => b.mod === 'armor'); p.cd = 0; m.fire('A', ...toAim(btn.x, btn.y)); assert.equal(p.mods.armor, 2); assert.equal(p.parts, 1);
-  m.start('rail'); assert.equal(m.hp, MAX_HP + 2); assert.equal(m.snapshot().maxHp, 7); assert.deepEqual(p.mods, { rate: 1, dmg: 1, armor: 2 }, '重開保留改造');
+  let txn = 0; const up = (k) => m.upgrade('A', k, { tx: `t${++txn}` }).ok;         // 升級只從整備車庫的確認框進來（細節在 gun-bay 測試）
+  assert.equal(up('rate'), false);
+  p.parts = 6; assert.ok(up('rate') && up('dmg') && up('armor')); assert.equal(p.parts, 3);
+  assert.ok(!m.snapshot().buttons.some((b) => b.mod), '首頁沒有改造靶'); assert.ok(up('armor')); assert.equal(p.mods.armor, 2); assert.equal(p.parts, 1);
+  m.start('rail'); assert.equal(m.hp, MAX_HP + 2); assert.equal(m.snapshot().maxHp, 7); assert.deepEqual(p.mods, { mag: 0, quick: 0, rate: 1, dmg: 1, armor: 2, recover: 0 }, '重開保留改造');
   run(m, 3.2); shoot(m, 'A', [0, 8, -9]); assert.ok(near(p.cd, (0.14 - 0.004) * 0.9, 0.002), '攻速 −10%');
   m.playing = 0; run(m, 26.2); const tank = m.enemies.find((e) => e.type === 'tank'); p.dmgN = 3; reloadNow(m, 'A');
   shoot(m, 'A', [tank.pos[0] + 0.6, 0.8, tank.pos[2]]); assert.equal(tank.hp, 2, '傷害改造：第 4 次有效命中 +1');

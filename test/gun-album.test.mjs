@@ -286,16 +286,16 @@ const ALB = 'public/assets/gun/market3d/album/';
 
 // ---------- H. 我的車票：開關、射擊轉交、選關鎖住 ----------
 {
-  const g = mk(0); const tk = g.buttons.find((b) => b.album); assert.ok(tk && tk.label === '我的車票');
+  const g = mk(0); const tk = g.buttons.find((b) => b.album); assert.ok(tk && tk.label === '整備車庫');
   for (const o of g.buttons) if (!o.album) assert.ok(Math.hypot(o.x - tk.x, o.y - tk.y) > o.r + tk.r + 12, '不和別的靶重疊');
   g.players.A.cd = 0; g.fire('A', ...toAim(tk.x, tk.y)); assert.equal(g.albumOpen, true); assert.deepEqual(g.buttons, [], '開著的時候沒有選關靶');
   tick(g, 0.3); const lv1 = 131 + 223; g.fire('A', ...toAim(lv1, 545)); assert.equal(g.phase, 'lobby', '射到原本第一關的位置也不會開始'); assert.ok(g.events.some((e) => e.k === 'ashot' && Math.abs(e.x - lv1) < 1));
   g.albumOp({ op: 'close' }); assert.equal(g.albumOpen, false); assert.ok(g.buttons.length >= 7);
   g.albumOp({ op: 'open' }); g.start('rail', { level: 1 }); assert.equal(g.albumOpen, false, '開始遊戲就收起來'); assert.equal(g.albumOp({ op: 'open' }).ok, false, '戰鬥中不能開');
-  play(g, { hazard: false, dodge: false, shoot: false }); tick(g, 2.2); assert.ok(g.buttons.find((b) => b.album), '結算畫面也有入口'); assert.ok(g.buttons.find((b) => b.lobby));
-  g.album.unlock('01'); assert.ok(g.buttons.find((b) => b.album).dot, '有未讀：亮小圓點');
+  play(g, { hazard: false, dodge: false, shoot: false }); tick(g, 2.2); assert.ok(!g.buttons.find((b) => b.album), '結算畫面沒有入口：回首頁才整備'); assert.ok(g.buttons.find((b) => b.lobby)); assert.equal(g.albumOp({ op: 'open' }).ok, false);
+  g.resetMatch(); g.album.unlock('01'); assert.ok(g.buttons.find((b) => b.album).dot, '有未讀：亮小圓點');
   // 手機只能換自己那一側的外觀
-  g.album.unlock('03'); g.albumOp({ op: 'outfit', side: 'A', part: 'board', suit: 'ember' }, 'B'); assert.deepEqual([g.album.save.outfit.A.board, g.album.save.outfit.B.board], [null, 'ember']);
+  g.album.unlock('03'); g.players.B.connected = true; g.albumOp({ op: 'open' }, 'B'); g.albumOp({ op: 'outfit', side: 'A', part: 'board', suit: 'ember' }, 'B'); g.albumOp({ op: 'close' }); assert.deepEqual([g.album.save.outfit.A.board, g.album.save.outfit.B.board], [null, 'ember']);
   // 關掉乘客簿的房間（opts.album === false）照常運作
   const off = mk(1, false, { album: false }); play(off, {}, 20); assert.equal(off.album, null);
   ok('我的車票：大廳與結算的入口、開著時射擊轉交頁面、手機只換自己的外觀');
