@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="icon" href="data:,"><title>燼之旅</title>
-<base href="/ember/play/">
+
 <style>
 @font-face{font-family:brush;src:url(../brush.ttf)}*{box-sizing:border-box}
 html,body{height:100%}
@@ -128,7 +128,7 @@ addEventListener('unhandledrejection', (e) => window.emberReport(e.reason))
   單人：<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵移動（八方向）　<kbd>J</kbd>／<kbd>Z</kbd>／滑鼠左鍵 攻擊　<kbd>K</kbd>／<kbd>X</kbd>／<kbd>空白</kbd> 閃身　<kbd>L</kbd> 按住詠唱大招　<kbd>I</kbd>／<kbd>V</kbd> 傳承技能<br>
   同機鍵盤：一號 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>＋<kbd>J</kbd> 攻擊 <kbd>K</kbd> 閃身　二號 方向鍵＋<kbd>.</kbd> 攻擊 <kbd>/</kbd> 閃身（或數字鍵盤 <kbd>1</kbd> <kbd>2</kbd>）　傳承技能：一號 <kbd>I</kbd>、二號 <kbd>M</kbd>　另接手把或配對手機可再加入，最多四人<br>
   手把：左搖桿或十字鍵移動　<kbd>A</kbd>／<kbd>X</kbd> 攻擊　<kbd>B</kbd>／<kbd>RB</kbd> 閃身　<kbd>Y</kbd>／<kbd>LB</kbd> 詠唱　<kbd>LT</kbd> 傳承技能　　觸控裝置會顯示虛擬搖桿</p>
-  <p class="note"><a href="/ember/play/realms.html">七境巡覽</a>　·　<a href="/ember/play/studio.html">夕楓演練</a>　·　<a href="/ember">旅人畫廊</a>　·　<a href="/">回首頁</a></p>
+  <p class="note"><a href="realms.html">七境巡覽</a>　·　<a href="studio.html">夕楓演練</a>　·　<a href="../">旅人畫廊</a>　·　<a href="../../">回首頁</a></p>
 </div>
 <div class="panel" id="lobby">
   <h2>等待旅伴</h2>
@@ -173,5 +173,5 @@ addEventListener('unhandledrejection', (e) => window.emberReport(e.reason))
   <div id="altarList"></div>
   <p class="note">每個種族與職業的組合只能裝一招，主動與被動共用這一格；沒有指定的組合會自動裝上該職業品質最高的一招。主動招按傳承鍵，或用手機做出該招的手勢；被動招條件成立就自動發動。機率：普通 50%、稀有 30%、史詩 15%、傳說 5%；十抽內至少史詩，四十抽內至少傳說。重複取得會升級，滿級後轉成燼砂。配裝從下一趟旅途開始生效。</p>
 </div>
-<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.min.js","three/addons/":"../../vendor/three/examples/jsm/"}}</script>
 <script type="module" src="play.js"></script></body></html>

@@ -1,4 +1,4 @@
-import { connect, qs, loadAssets } from '/common.js';
+import { connect, qs, loadAssets } from './common.js';
 
 const $ = (id) => document.getElementById(id);
 const joinScreen = $('join'), playScreen = $('play'), calibScreen = $('calibScreen');
@@ -125,7 +125,7 @@ $('calibDone').onclick = () => {
   joined = true;
   ws.send({ type: 'join', role: 'controller', room, side, name: $('name').value, cid });
 };
-$('leave').onclick = () => { joined = false; mySide = null; location.href = '/controller'; };
+$('leave').onclick = () => { joined = false; mySide = null; location.href = location.pathname; };
 
 // ---------- 感測器 ----------
 async function enableMotion() {

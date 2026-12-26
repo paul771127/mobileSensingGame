@@ -1,6 +1,5 @@
 // 共用：WebSocket 自動重連
 export function connect(onMessage, onOpen) {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   let ws, closed = false, timer;
   const api = {
     send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); },
@@ -8,7 +7,7 @@ export function connect(onMessage, onOpen) {
     get open() { return ws?.readyState === 1; },
   };
   function open() {
-    ws = new WebSocket(`${proto}://${location.host}`);
+    ws = new WebSocket(new URL('./ws', import.meta.url).href.replace(/^http/, 'ws')) // 相對於網站根目錄，放在子路徑（例如 /game/）下也能連;
     ws.onopen = () => onOpen?.(api);
     ws.onmessage = (e) => { try { onMessage(JSON.parse(e.data), api); } catch (err) { console.error(err); } };
     ws.onclose = () => { if (!closed) timer = setTimeout(open, 1000); };
@@ -23,7 +22,7 @@ export function qs(name, def = null) {
 }
 
 // 載入美術資源；缺檔時回傳 null，由程式畫佔位圖
-export async function loadAssets(manifestUrl = '/assets/manifest.json') {
+export async function loadAssets(manifestUrl = new URL('./assets/manifest.json', import.meta.url).href) {
   const out = {};
   let manifest = {};
   try { manifest = await (await fetch(manifestUrl)).json(); } catch { return out; }
@@ -31,7 +30,7 @@ export async function loadAssets(manifestUrl = '/assets/manifest.json') {
     const img = new Image();
     img.onload = () => { out[key] = img; res(); };
     img.onerror = () => { out[key] = null; res(); };
-    img.src = `/assets/${file}`;
+    img.src = new URL(`./assets/${file}`, import.meta.url).href;
   })));
   out.__manifest = manifest;
   return out;

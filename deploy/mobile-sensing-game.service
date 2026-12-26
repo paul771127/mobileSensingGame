@@ -1,0 +1,17 @@
+[Unit]
+Description=Mobile Sensing Game (燼之旅等) Node server
+After=network.target
+
+[Service]
+Type=simple
+User=game
+WorkingDirectory=/opt/mobile-sensing-game
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8443
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

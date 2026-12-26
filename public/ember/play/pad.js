@@ -170,7 +170,7 @@ function show(m) {
   el('stage').scrollTop = 0
 }
 function connect() {
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host)
+  ws = new WebSocket(new URL('../../ws', import.meta.url).href.replace(/^http/, 'ws'))
   ws.onopen = () => ws.send(JSON.stringify({ type: 'pad_join', key }))
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data)

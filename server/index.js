@@ -17,6 +17,9 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const CERT_DIR = path.join(__dirname, '..', 'certs');
 const THREE_DIR = path.join(__dirname, '..', 'node_modules', 'three');
 const PORT = Number(process.env.PORT || 8443);
+const HOST = process.env.HOST || undefined; // 例如 127.0.0.1：只給本機的反向代理連；不設＝所有網卡（區網手機可連）
+// 掛在子路徑（例如 https://example.com/game/）時：反向代理沒有去掉前綴的話，設 BASE_PATH=/game 由這裡去掉。網頁內全部用相對路徑
+const BASE_PATH = (process.env.BASE_PATH || '').replace(/\/+$/, '');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -34,6 +37,10 @@ const MIME = {
 async function handleHttp(req, res) {
   const url = new URL(req.url, 'http://localhost');
   let pathname = decodeURIComponent(url.pathname);
+  if (BASE_PATH && (pathname === BASE_PATH || pathname.startsWith(BASE_PATH + '/'))) pathname = pathname.slice(BASE_PATH.length) || '/';
+  // 目錄頁一律帶結尾斜線（相對路徑才解析得對）；用相對轉址，掛在子路徑下也正確
+  const dir = { '/ember': 'ember/', '/ember/play': 'play/', '/island': 'island/' }[pathname];
+  if (dir) { res.writeHead(302, { Location: dir + url.search }); return res.end(); }
 
   if (pathname === '/qr') {
     const text = url.searchParams.get('text') || '';
@@ -46,13 +53,13 @@ async function handleHttp(req, res) {
     return res.end(JSON.stringify({ hosts: lanAddresses(), port: PORT, secure: isSecure }));
   }
 
-  if (pathname === '/ember' || pathname === '/ember/') pathname = '/ember/index.html';
-  if (pathname === '/ember/play' || pathname === '/ember/play/') pathname = '/ember/play/index.html';
+  if (pathname === '/ember/') pathname = '/ember/index.html';
+  if (pathname === '/ember/play/') pathname = '/ember/play/index.html';
   if (pathname === '/') pathname = '/index.html';
   if (pathname === '/display') pathname = '/display.html';
   if (pathname === '/controller' || pathname === '/c') pathname = '/controller.html';
   // 《島口大開》
-  if (pathname === '/island' || pathname === '/island/') pathname = '/island/display.html';
+  if (pathname === '/island/') pathname = '/island/display.html';
   if (pathname === '/island/controller' || pathname === '/island/c') pathname = '/island/controller.html';
 
   // Three.js 由 node_modules 直接提供（/vendor/three/… → node_modules/three/…）
@@ -374,7 +381,7 @@ function scoreInterface(name, ip) {
 process.on('uncaughtException', (e) => console.error('uncaughtException', e));
 process.on('unhandledRejection', (e) => console.error('unhandledRejection', e));
 
-server.listen(PORT, () => {
+server.listen(PORT, HOST, () => {
   const proto = isSecure ? 'https' : 'http';
   console.log(`\n🎾 Mobile Sensing Game server`);
   console.log(`   球拍對戰顯示端:      ${proto}://localhost:${PORT}/display`);

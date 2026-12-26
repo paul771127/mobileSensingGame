@@ -1,4 +1,4 @@
-import { connect, qs, loadAssets } from '/common.js';
+import { connect, qs, loadAssets } from './common.js';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -41,17 +41,16 @@ function onMessage(msg) {
 let qrImg = null, qrUrl = '';
 let hostIdx = 0;
 function controllerUrl() {
-  const proto = location.protocol;
   let host = qs('host') || location.hostname;
   if ((host === 'localhost' || host === '127.0.0.1') && joined?.hosts?.length) host = joined.hosts[hostIdx % joined.hosts.length];
-  const port = location.port ? `:${location.port}` : '';
-  return `${proto}//${host}${port}/controller?room=${roomCode}`;
+  const u = new URL('controller', location.href); u.hostname = host; u.search = `?room=${roomCode}`; u.hash = '';
+  return u.href;
 }
 function loadQr() {
   qrUrl = controllerUrl();
   const img = new Image();
   img.onload = () => { qrImg = img; };
-  img.src = `/qr?text=${encodeURIComponent(qrUrl)}`;
+  img.src = `qr?text=${encodeURIComponent(qrUrl)}`;
 }
 
 // 大廳 IP 選擇（電腦有多張網卡時，讓 QR code 用手機連得到的那個 IP）
@@ -106,7 +105,7 @@ function playSound(name) {
   const file = assets.__manifest?.sounds?.[name];
   if (!file) return;
   try {
-    if (!sounds[name]) { sounds[name] = new Audio(`/assets/${file}`); sounds[name].onerror = () => { sounds[name] = { play() {} }; }; }
+    if (!sounds[name]) { sounds[name] = new Audio(`assets/${file}`); sounds[name].onerror = () => { sounds[name] = { play() {} }; }; }
     const a = sounds[name].cloneNode ? sounds[name].cloneNode() : sounds[name];
     a.volume = 0.7; a.play?.().catch(() => {});
   } catch { /* ignore */ }

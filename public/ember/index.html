@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,"><title>燼之旅　｜　八境動作畫廊</title>
-<base href="/ember/">
+
 <style>
 @font-face{font-family:brush;src:url(brush.ttf)}*{box-sizing:border-box}
 body{margin:0;overflow:hidden;background:#283939;color:#fffdf4;font:bold clamp(12px,1.25vw,18px) system-ui,sans-serif}
@@ -24,5 +24,5 @@ button:hover,select:hover{background:#ffffff30}button[aria-pressed=true]{color:#
 <header><div><h1>燼之旅</h1><small>3D 動作畫廊</small></div><nav><button id="prev" aria-label="上一境">❮</button><select id="place" aria-label="場景"></select><button id="next" aria-label="下一境">❯</button></nav></header>
 <nav id="roster" aria-label="角色組合"><span id="trait"></span><select id="race" aria-label="種族"></select><select id="job" aria-label="職業"></select><button id="roll">⤨　重新抽選</button></nav>
 <footer><nav id="actions"></nav><nav><button id="view">角色近景</button><button id="slow">0.5×</button><button id="pause" aria-label="暫停或播放">Ⅱ</button></nav></footer>
-<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.min.js","three/addons/":"../vendor/three/examples/jsm/"}}</script>
 <script type="module" src="art.js"></script></body></html>

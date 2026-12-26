@@ -2,7 +2,7 @@
 // 模型從 /assets/island/*.glb 載入，缺檔時用程式建立同名節點的替代模型。
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { connect, qs } from '/common.js';
+import { connect, qs } from '../common.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = { A: 0x3aa0ff, B: 0xff9f2e };
@@ -33,12 +33,12 @@ let hostIdx = 0;
 function controllerUrl() {
   let host = qs('host') || location.hostname;
   if ((host === 'localhost' || host === '127.0.0.1') && joinedMsg?.hosts?.length) host = joinedMsg.hosts[hostIdx % joinedMsg.hosts.length];
-  const port = location.port ? `:${location.port}` : '';
-  return `${location.protocol}//${host}${port}/island/controller?room=${roomCode}`;
+  const u = new URL('controller', location.href); u.hostname = host; u.search = `?room=${roomCode}`; u.hash = '';
+  return u.href;
 }
 function loadQr() {
   const url = controllerUrl();
-  const src = `/qr?text=${encodeURIComponent(url)}`;
+  const src = `../qr?text=${encodeURIComponent(url)}`;
   $('qrBig').src = src; $('qrSmall').src = src; $('qrUrl').textContent = url;
 }
 function buildHostPicker() {
@@ -120,7 +120,7 @@ const loader = new GLTFLoader();
 const models = {}; // name -> Object3D 範本
 async function loadGlb(name) {
   try {
-    const gltf = await loader.loadAsync(`/assets/island/${name}.glb`);
+    const gltf = await loader.loadAsync(`../assets/island/${name}.glb`);
     const obj = gltf.scene;
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     return obj;

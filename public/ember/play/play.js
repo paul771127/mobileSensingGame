@@ -363,7 +363,7 @@ function connect(room) {
   mode = 'net'
   let cid = null
   try { cid = localStorage.getItem('ember-cid') || (localStorage.setItem('ember-cid', Math.random().toString(36).slice(2) + Date.now().toString(36)), localStorage.getItem('ember-cid')) } catch { /* 無痕模式 */ }
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`)
+  ws = new WebSocket(new URL('../../ws', import.meta.url).href.replace(/^http/, 'ws')) // 相對於網站根目錄，放在子路徑（例如 /game/）下也能連
   ws.onopen = () => ws.send(JSON.stringify({ type: 'ember_join', room, name: $('name').value, cid, perks: carry(profile) }))
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data)
@@ -372,10 +372,11 @@ function connect(room) {
       if (!room && wantDiff) ws.send(JSON.stringify({ type: 'ember_cmd', cmd: 'diff', level: wantDiff })) // 開房的人帶入自己選的難度
       show('menu', false)
       const host = location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? (msg.hosts && msg.hosts[0]) || location.hostname : location.hostname
-      const url = `${location.protocol}//${host}${location.port ? ':' + location.port : ''}/ember/play?room=${msg.room}`
+      const link = new URL(location.href); link.hostname = host; link.search = '?room=' + msg.room; link.hash = ''
+      const url = link.href
       $('code').textContent = msg.room
       $('link').textContent = url
-      $('qr').src = '/qr?text=' + encodeURIComponent(url)
+      $('qr').src = '../../qr?text=' + encodeURIComponent(url)
       $('net').innerHTML = `房號 <b>${msg.room}</b>`
       history.replaceState(null, '', '?room=' + msg.room)
     } else if (msg.type === 'ember_roster') {

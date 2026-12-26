@@ -30,7 +30,7 @@ export function pairPad(press, choose, retry, pause) {
     link.hidden = qr.hidden = !seat.url
     if (seat.url && link.href !== seat.url) {
       link.href = seat.url
-      qr.src = '/qr?text=' + encodeURIComponent(seat.url)
+      qr.src = '../../qr?text=' + encodeURIComponent(seat.url)
     }
     if (!seat.url) link.removeAttribute('href')
     el('padStatus').textContent = seat.online
@@ -53,9 +53,7 @@ export function pairPad(press, choose, retry, pause) {
     const index = +selector.value,
       s = seats[index]
     if (s.ws) return draw()
-    const socket = (s.ws = new WebSocket(
-      (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host,
-    ))
+    const socket = (s.ws = new WebSocket(new URL('../../ws', import.meta.url).href.replace(/^http/, 'ws')))
     draw()
     socket.onopen = () => socket.send(JSON.stringify({ type: 'pad_open' }))
     socket.onclose = () => {
@@ -72,7 +70,7 @@ export function pairPad(press, choose, retry, pause) {
         const url = new URL('pad.html', document.baseURI)
         if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
           try {
-            const info = await (await fetch('/info')).json()
+            const info = await (await fetch(new URL('../../info', import.meta.url))).json()
             url.hostname = info.hosts[0] || url.hostname
           } catch {}
         }

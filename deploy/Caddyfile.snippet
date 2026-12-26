@@ -1,0 +1,6 @@
+# 放進 forgelab.stream 的站台區塊裡。handle_path 會去掉 /game 前綴再轉給 Node；
+# reverse_proxy 會自動處理 WebSocket 升級（連線路徑是 /game/ws）。
+redir /game /game/
+handle_path /game/* {
+	reverse_proxy 127.0.0.1:8443
+}

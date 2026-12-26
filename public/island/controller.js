@@ -1,6 +1,6 @@
 // 《島口大開》手機控制器：配對 → 持握校正 → 傾斜走位 / 上抬跳躍 / 前推敲擊。
 // 配對完成後玩家只看電腦螢幕，手機畫面只留狀態與備援按鈕。
-import { connect, qs } from '/common.js';
+import { connect, qs } from '../common.js';
 
 const $ = (id) => document.getElementById(id);
 const joinScreen = $('join'), playScreen = $('play'), calibScreen = $('calibScreen');
@@ -119,7 +119,7 @@ $('calibDone').onclick = () => {
   sendJoin();
 };
 $('calib').onclick = () => { captureBase(); flashGesture('已重新校正', 'hit'); };
-$('leave').onclick = () => { joined = false; mySide = null; ws.send({ type: 'leave' }); location.href = '/island/controller'; };
+$('leave').onclick = () => { joined = false; mySide = null; ws.send({ type: 'leave' }); location.href = location.pathname; };
 
 async function enableMotion() {
   try {
