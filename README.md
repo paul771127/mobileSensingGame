@@ -492,3 +492,14 @@ npm start
 - 支援站依系列分頁（一頁 5 張），顯示總持有、各系列進度、實際機率與保底倒數；抽好班次後，用不到的卡（例如這一班沒有潮汐機廠）會標出提醒，但仍可裝備。
 
 測試：`node test/gun-support.test.mjs`（已併入 `npm test`）。
+
+## 部署在反向代理後面（子路徑）
+
+伺服器多了兩個環境變數，預設值都維持原本的行為：
+
+- `HOST`：只監聽這個位址，例如 `HOST=127.0.0.1`（不設 = 所有介面）。
+- `BASE_PATH`：掛在子路徑底下，例如 `BASE_PATH=/game` → `https://example.com/game/`。頁面、程式、素材、QR 與 WebSocket（`/game/ws`）都會跟著走；反向代理有沒有先把 `/game` 去掉都可以。
+
+```bash
+HOST=127.0.0.1 PORT=8443 BASE_PATH=/game node server/index.js
+```

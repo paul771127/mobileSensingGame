@@ -8,7 +8,7 @@ export function connect(onMessage, onOpen) {
     get open() { return ws?.readyState === 1; },
   };
   function open() {
-    ws = new WebSocket(`${proto}://${location.host}`);
+    ws = new WebSocket(`${proto}://${location.host}${new URL('ws', import.meta.url).pathname}`);   // 跟著這支程式所在的路徑走：/ws，或掛在子路徑時的 /game/ws
     ws.onopen = () => onOpen?.(api);
     ws.onmessage = (e) => { try { onMessage(JSON.parse(e.data), api); } catch (err) { console.error(err); } };
     ws.onclose = () => { if (!closed) timer = setTimeout(open, 1000); };
