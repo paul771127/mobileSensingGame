@@ -130,6 +130,9 @@ function show(m) {
   el('paused').hidden = !m.paused
   el('pause').hidden = !m.canPause
   el('battle').hidden = picking || !!m.paused
+  // 沒按過「校正」的人：一進戰鬥就以當下握姿自動校正一次，不然會站著不能動
+  if (!el('battle').hidden && FIGHTING.includes(m.phase) && !manual && !autoZeroed) { autoZeroed = true; origin = null }
+  if (['menu', 'lobby', 'defeat', 'victory'].includes(m.phase)) autoZeroed = false // 下一趟旅途再自動校正一次
   el('pick').hidden = !picking || !!m.paused
   el('seat').textContent = '旅人 ' + m.seat
   el('ult').innerHTML = m.ult ? crest(m.race,m.color)+'<span></span>' : ''
@@ -138,7 +141,7 @@ function show(m) {
   el('ultBar').classList.remove('on')
   if (m.ult) showGauge(m)
   const over = { defeat: '全隊倒下 · 稍候按攻擊開新旅途', victory: '通關 · 稍候按攻擊再走一趟' }[m.phase]
-  if (over || el('hint').dataset.over) el('hint').textContent = over || (enabled ? '傾斜移動，長按連攻' : '按校正啟用傾斜操控')
+  if (over || el('hint').dataset.over) el('hint').textContent = over || (enabled ? '傾斜移動，長按連攻' : '傾斜移動；握姿變了請按校正')
   el('hint').dataset.over = over ? 1 : ''
   const cards = el('cards'),
     pass = el('pass')
@@ -248,6 +251,20 @@ el('chant').onlostpointercapture = () => {
 document.addEventListener('visibilitychange', neutral)
 window.addEventListener('blur', neutral)
 const hint = (t) => (el('hint').textContent = t)
+// 自動啟用體感：不必先按「校正」。Android 一載入就啟用；iPhone 的感測器授權一定要由觸控觸發，所以掛在第一次碰到畫面時
+const FIGHTING = ['intro', 'fight', 'clear']
+let manual = false, autoZeroed = false, asking = false
+async function autoStart() {
+  if (enabled || asking || !isSecureContext || !window.DeviceOrientationEvent) return
+  asking = true
+  try {
+    if (DeviceOrientationEvent.requestPermission && (await DeviceOrientationEvent.requestPermission()) !== 'granted') return
+    await window.DeviceMotionEvent?.requestPermission?.().catch(() => {})
+    if (!enabled) { enabled = true; origin = null } // 下一筆感測資料當作原點
+  } catch {} finally { asking = false }
+}
+if (!window.DeviceOrientationEvent?.requestPermission) autoStart()
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('#zero')) autoStart() }, true)
 function calibrate() {
   neutral()
   // 橫拿時用重力確認機頂朝哪一邊，方向才不會左右相反。
@@ -265,6 +282,7 @@ el('hold').onclick = () => {
   lock()
 }
 el('zero').onclick = async () => {
+  manual = true
   lock()
   try {
     if (!isSecureContext || !window.DeviceOrientationEvent) throw Error()
@@ -296,7 +314,7 @@ window.addEventListener('deviceorientation', (e) => {
   const now = toHold(latest, grip)
   if (!origin) {
     origin = now
-    hint('已校正（' + HOLD_NAME[grip] + '）· 傾斜移動，長按連攻')
+    hint((manual ? '已校正（' : '已自動校正（') + HOLD_NAME[grip] + '）· 傾斜移動，握姿變了請按校正')
   }
   if (!drag && !el('battle').hidden) move((now[0] - origin[0]) / 0.29, (now[1] - origin[1]) / 0.29)
 })
