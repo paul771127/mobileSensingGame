@@ -5,7 +5,7 @@ import {legacyArt} from './legacy/bridge.js'
 import {SKILLS, MOVES} from './legacy/skills.js'
 import {altarUi, skillIcon} from './altar-ui.js'
 import {theater, shotOf} from './story/theater.js'
-import {gravity, toHold, cleanHold} from './pad-hold.js'
+import {gravity, toHold, cleanHold, shaker, vertical, gesturer, sameGesture} from './pad-hold.js'
 import {smoother, predictor} from './net-smooth.js'
 import {resolve as simResolve, useWorld as simWorld, PLAYER_R} from './sim.js'
 import * as tale from './story/rules.js'
@@ -240,10 +240,10 @@ renderer.domElement.addEventListener('mousedown', (e) => { if (e.button === 0) k
 addEventListener('mouseup', (e) => { if (e.button === 0) held.delete('Mouse0') })
 addEventListener('contextmenu', (e) => e.preventDefault())
 // 觸控：虛擬搖桿與兩顆按鈕，對應一號座位
-const touch = { x: 0, z: 0, atk: false, ult: false }
+const touch = { x: 0, z: 0, atk: false, ult: false, shake: false }
 // 手機版＝觸控裝置：用這支手機自己的傾斜操作。電腦版一律要配對手機手把，鍵盤與實體手把不能操作旅人（使用者指定）
 const MOBILE = matchMedia('(pointer:coarse)').matches
-if (MOBILE) $('touch').classList.add('on')
+if (MOBILE) { $('touch').classList.add('on'); document.body.classList.add('mobile') }
 // 手機版的傾斜：握法跟著畫面方向（直拿、橫拿），按「校正」以當下握姿為原點
 const tilt = { on: false, origin: null, latest: null, x: 0, z: 0, zero: 0 }
 const gripNow = () => cleanHold(((screen.orientation?.angle ?? window.orientation ?? 0) + 360) % 360)
@@ -257,6 +257,19 @@ addEventListener('deviceorientation', (e) => {
   tilt.x = clampAxis((now[0] - tilt.origin[0]) / 0.29); tilt.z = clampAxis((now[1] - tilt.origin[1]) / 0.29)
   if (hypot(tilt.x, tilt.z) < 0.12) tilt.x = tilt.z = 0
 })
+// 手機版的搖晃與手勢，和手機手把相同：上下搖晃＝詠唱（也用來救援），做出傳承技能的手勢＝出招
+const ownShake = shaker(), ownFlick = gesturer()
+let ownGrav = null
+addEventListener('devicemotion', (e) => {
+  const g = e.accelerationIncludingGravity
+  if (!MOBILE || !tilt.on || document.hidden || !g || !Number.isFinite(g.x)) return
+  const v = vertical(ownGrav, [g.x, g.y, g.z]), now = performance.now()
+  ownGrav = v.grav
+  touch.shake = ownShake(v.a, now)
+  const me = state?.players.find((p) => p.id === (mode === 'net' ? myId : 'k0')), sk = me?.lg && SKILLS[me.lg.id]
+  if (!sk?.active || touch.shake || me.rescue || !playing() || state.paused) return
+  if (sameGesture(ownFlick([g.x - ownGrav[0], g.y - ownGrav[1], g.z - ownGrav[2]], ownGrav, e.rotationRate?.alpha || 0, gripNow(), now), sk.move)) press[0].s++
+})
 for (const ev of ['orientationchange', 'resize']) addEventListener(ev, () => { tilt.origin = null; tilt.x = tilt.z = 0 }) // 轉了畫面：以新的握姿重新歸零
 $('tZero').addEventListener('click', async () => {
   try {
@@ -267,6 +280,7 @@ $('tZero').addEventListener('click', async () => {
   tilt.origin = null; tilt.x = tilt.z = 0
   tilt.zero++ // 送進模擬：進關卡的手把確認
   $('tZero').textContent = tilt.on ? '校正' : '校正（無感測器，用搖桿）'
+  $('touch').classList.toggle('nosensor', !tilt.on) // 沒有感測器才顯示虛擬搖桿
 })
 {
   const stick = $('stick'), knob = stick.firstElementChild
@@ -281,7 +295,7 @@ $('tZero').addEventListener('click', async () => {
   const up = () => { touch.x = touch.z = 0; knob.style.transform = '' }
   stick.addEventListener('pointerup', up); stick.addEventListener('pointercancel', up)
   $('tAtk').addEventListener('pointerdown', () => { press[0].a++; touch.atk = true })
-  $('tAtk').addEventListener('pointerup', () => { touch.atk = false })
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('tAtk').addEventListener(ev, () => { touch.atk = false })
   $('tDodge').addEventListener('pointerdown', () => { press[0].d++ })
   $('tSkill').addEventListener('pointerdown', () => { press[0].s++ })
   $('tUlt').addEventListener('pointerdown', (e) => { $('tUlt').setPointerCapture(e.pointerId); touch.ult = true })
@@ -317,9 +331,9 @@ function localInputs(seats, pads) {
       const on = (list) => list.some((c) => held.has(c))
       mx = (on(k.right) ? 1 : 0) - (on(k.left) ? 1 : 0); mz = (on(k.down) ? 1 : 0) - (on(k.up) ? 1 : 0); ah = on(k.atk); c = on(k.ult)
     }
-    if (i === 0 && touch.ult) c = true
+    if (i === 0 && (touch.ult || touch.shake)) c = true
     if (i === 0 && (touch.x || touch.z || touch.atk)) { mx = mx || touch.x; mz = mz || touch.z; ah = ah || touch.atk }
-    const own = i === 0 && MOBILE && tilt.on && !mx && !mz && (tilt.x || tilt.z) // 手機版：這支手機自己的傾斜
+    const own = i === 0 && MOBILE && tilt.on && !touch.shake && !mx && !mz && (tilt.x || tilt.z) // 搖晃期間不移動 // 手機版：這支手機自己的傾斜
     if (own) { mx = tilt.x; mz = tilt.z }
     // 單人與連線：第一支手把併入一號；同機合作：手把依序當第三、四位
     const pad = null // 實體手把同樣停用
@@ -805,7 +819,7 @@ function updateHud(now) {
     document.title = `燼之旅　｜　${state.realm}`
     $('stage').innerHTML = `<b>${state.realm}</b>${stageLabel(state, state.stages)}　${esc(state.stageName)}${state.difficulty ? `　難度 ${state.difficulty}` : ''}${state.partyFactor>1?`　敵人血量與攻擊 ×${state.partyFactor}`:""}<span id="pips">${pips}</span><small id="wave"></small>`
     $('help').innerHTML = MOBILE
-      ? '傾斜手機移動（先按上方「校正」）　右下按鈕攻擊、閃身、詠唱、傳承'
+      ? '傾斜移動　搖晃詠唱　底部按鈕攻擊、衝刺'
       : '用手機手把操作：傾斜移動，按鈕攻擊與閃身　<kbd>P</kbd> 暫停（可重新配對手把）' + (mode !== 'solo' ? '<br>倒地的同伴：站進隊友圈內，持續搖晃手機或按住詠唱鍵 10 秒復活' : '')
   }
   const w = $('wave')

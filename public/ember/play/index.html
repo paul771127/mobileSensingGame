@@ -83,13 +83,18 @@ kbd{font:inherit;font-weight:bold;background:#ffffff26;border-radius:.4em;paddin
 table.stats{border-collapse:collapse;font-weight:normal}table.stats td,table.stats th{padding:.3em 1.1em;border-bottom:1px solid #ffffff22}
 #touch{position:absolute;inset:0;display:none;pointer-events:none}
 #touch.on{display:block}
-#touch #tZero{left:50%;top:2vmin;transform:translateX(-50%);width:auto;height:auto;border-radius:1.2em;padding:.35em 1em;font-size:1em}#touch #tZero.ask{background:#ffd36a;color:#231400}
+#touch #tZero{left:50%;top:2vmin;bottom:auto;transform:translateX(-50%);width:auto;height:auto;border-radius:1.2em;padding:.35em 1em;font-size:1em}#touch #tZero.ask{background:#ffd36a;color:#231400}
 #ready{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;padding:.8em 1.6em;border-radius:.8em;background:#120a1cd9;border:1px solid #ffd36a88;display:none;pointer-events:none;z-index:4}#ready.on{display:block}#ready b{display:block;font-size:3em;color:#ffd36a;line-height:1.1}#ready span{display:block;margin-top:.3em}#ready .wait{color:#ff9a7a}#ready .ok{color:#8fe08a}
 #pausePads{display:block;margin-top:.3em;opacity:.8}
-#stick{position:absolute;left:4vw;bottom:22vh;width:30vmin;height:30vmin;border-radius:50%;background:#ffffff1a;border:2px solid #ffffff44;pointer-events:auto}
+#stick{position:absolute;left:4vw;bottom:18vmin;width:30vmin;height:30vmin;border-radius:50%;background:#ffffff1a;border:2px solid #ffffff44;pointer-events:auto}
 #stick i{position:absolute;left:50%;top:50%;width:42%;height:42%;margin:-21%;border-radius:50%;background:#ffffff66}
 #touch button{position:absolute;pointer-events:auto;width:19vmin;height:19vmin;border-radius:50%;padding:0;font-size:1.3em;background:#ffffff33;border:2px solid #ffffff66}
-#tSkill{right:26vmin;bottom:44vh;width:14vmin!important;height:14vmin!important}#tUlt{right:8vmin;bottom:50vh;width:14vmin!important;height:14vmin!important}#tAtk{right:5vw;bottom:24vh}#tDodge{right:27vmin;bottom:16vh;width:15vmin!important;height:15vmin!important}
+/* 手機版：按鈕縮小排在螢幕底部（使用者指定），左手衝刺、右手攻擊；詠唱與傳承可用搖晃與手勢，旁邊留小鈕備用 */
+#touch button{width:24vmin;height:11vmin;border-radius:5.5vmin;font-size:1em;bottom:2vmin}
+#tDodge{left:2vw}#tSkill{left:calc(2vw + 26vmin);width:17vmin!important;font-size:.85em!important}#tAtk{right:2vw}#tUlt{right:calc(2vw + 26vmin);width:17vmin!important;font-size:.85em!important}
+#touch button:active{background:#ffffff77}
+#stick{display:none}#touch.nosensor #stick{display:block}
+body.mobile #cards{padding-bottom:15vmin}body.mobile #help{display:none}
 @media(max-width:820px){.card p,.ups,#help{display:none}.opts{flex-direction:column}.pickrow h3 small{float:none;display:block}.card{min-width:0;flex:1}}
 </style><link rel="stylesheet" href="maple.css"><link rel="stylesheet" href="story/ritual.css"></head><body>
 <div id="oops" hidden style="position:fixed;left:0;right:0;top:0;z-index:99;padding:.6em 1em;background:#7a1f1fee;color:#fff;font:600 13px system-ui;white-space:pre-wrap;pointer-events:none"></div>
@@ -119,7 +124,7 @@ addEventListener('unhandledrejection', (e) => window.emberReport(e.reason))
 <div id="storyBrief" hidden><b></b><span></span></div>
 <div id="story" hidden><small class="title"></small><b class="who"></b><p class="line"></p><div class="bar"><i></i></div><div class="row"><button id="storyFast">快轉 ▸▸</button><button id="storySkip">略過 ▸|</button><span class="note"></span></div></div>
 <div class="hud" id="ready"></div>
-<div id="touch"><button id="tZero">校正</button><div id="stick"><i></i></div><button id="tSkill">傳</button><button id="tUlt">詠</button><button id="tDodge">閃</button><button id="tAtk">攻</button></div>
+<div id="touch"><button id="tZero">校正</button><div id="stick"><i></i></div><button id="tSkill">傳承</button><button id="tUlt">詠唱</button><button id="tDodge">衝刺</button><button id="tAtk">攻擊</button></div>
 
 <div class="panel on" id="menu">
   <h1>燼之旅<small>夕楓城至蝕日殿　·　八境</small></h1>
@@ -131,7 +136,7 @@ addEventListener('unhandledrejection', (e) => window.emberReport(e.reason))
   擊倒敵人得經驗，依各人造成的傷害分配，等級每人各自計算；升級後在過關時三選一強化。<br>
   每過一小關、擊敗境主都有餘燼點數，落敗只要有交戰也能帶走一些；打倒最後一位首領另有通關獎勵。點數可到餘燼商店換永久物品或解鎖職業（起始可抽劍士與重錘衛），並開放更高難度；等級與強化每趟歸零，商店物品跨旅途保留。<br>
   <b>電腦版一律用手機當手把</b>（不能用鍵盤或實體手把操作）：先按「手機手把」掃碼配對，同機合作每位旅人各配一支。傾斜移動，按鈕攻擊、閃身、詠唱與傳承技能；暫停畫面也能重新配對。<br>
-  手機版：直接在手機上開這一頁，傾斜手機移動（先按畫面上方的「校正」），右下按鈕攻擊與閃身；沒有感測器時可用左下的虛擬搖桿。<br>
+  手機版：直接在手機上開這一頁，操作和手機手把相同——傾斜移動（先按畫面上方的「校正」）、上下搖晃詠唱、做手勢放傳承技能；「衝刺」與「攻擊」縮小放在螢幕底部兩側。沒有感測器時才會出現虛擬搖桿。<br>
   每一關開始前倒數 3 秒，這趟旅途第一次要每位旅人按一下「校正」確認手把正常才開打。鍵盤只剩 <kbd>P</kbd> 暫停、<kbd>Enter</kbd>／<kbd>Esc</kbd> 快轉或略過劇情。</p>
   <p class="note"><a href="realms.html">七境巡覽</a>　·　<a href="studio.html">夕楓演練</a>　·　<a href="../">旅人畫廊</a>　·　<a href="../../">回首頁</a></p>
 </div>
