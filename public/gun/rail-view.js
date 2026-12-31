@@ -31,6 +31,7 @@ const PROP_FX = { buoy: 'skyway/fx/discharge', jammer: 'skyway/fx/discharge', an
 const SHOT_FX = { pulse: 'surge/fx/tracer', twin: 'surge/fx/bolt', rail: 'surge/fx/beam', scatter: 'surge/fx/fan', fork: 'surge/fx/tracer', breaker: 'surge/fx/bolt' };
 const FALLBACK = { 'enemy/grunt': [1.6, 2.1, 0.9, 0x3fbf9f], 'enemy/runner': [1.6, 1.7, 0.9, 0xf2c230], 'enemy/tank': [2.6, 2.5, 1.2, 0xd9534a], 'enemy/drone': [1.8, 0.6, 0.8, 0x9b6cf0], 'player/blue': [0.9, 2, 0.9, 0x3aa0ff], 'player/orange': [0.9, 2, 0.9, 0xff9f2e], 'fx/plasma': [0.4, 0.4, 0.9, 0xff5364], 'fx/shell': [0.5, 0.5, 1, 0xffb435] };
 import { RELOAD_ANIM } from '/gun/mods-shared.js';
+import { createLighting } from '/gun/rail-light.js';
 const SIDES = ['A', 'B'];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -47,9 +48,12 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   scene.fog = new THREE.Fog(scene.background.getHex(), 45, 118);
   const camera = new THREE.PerspectiveCamera(CAM.fov, CAM.aspect, CAM.near, CAM.far);
   camera.position.set(...CAM.pos); camera.rotation.x = CAM.rx;
-  const hemi = new THREE.HemisphereLight(0xbfd0ff, 0x30284a, 1.5), sun = new THREE.DirectionalLight(0xfff0d8, 1.7), amb = new THREE.AmbientLight(0x8090c0, 0.7);
-  sun.position.set(3, 9, 6);
-  scene.add(hemi, sun, amb);
+  // 光影與後製都在 rail-light.js（主光投影、環境反射、濕路面、泛光、火光）。?gfx=0|1|2 指定畫質，不指定就依幀率自動調
+  const gq = new URLSearchParams(location.search).get('gfx');
+  const LT = createLighting(renderer, scene, camera, { W, H, quality: gq != null && /^[012]$/.test(gq) ? Number(gq) : null });
+  const MUZZLE_OFF = new THREE.Vector3(0, 1.4, -0.8);
+  const WET = { 1: 1, 2: 0.7, 3: 0.25, 4: 0.5, 5: 0.3 };                       // 各關路面濕度：夜市下雨、高架靠海、機廠乾熱
+  const FLASH = { 'fx/flash': [0xffb060, 0.5], 'fx/burst': [0xffc890, 0.8], 'fx/impact': [0x7fe8ff, 0.3], 'surge/fx/detonate': [0xff9a40, 1.8], 'surge/fx/spark': [0xfff0b0, 0.5], 'surge/fx/shock': [0x9fd8ff, 0.9] };
 
   // ---------- 載入 ----------
   const assets = {}, missing = [];
@@ -59,7 +63,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     for (const f of files) {
       if (asked.has(f)) continue;
       asked.add(f); if (!FILES.includes(f)) pending++;
-      loader.load(`${ROOT}${f}.glb`, (g) => { assets[f] = g; pending--; }, undefined, () => { missing.push(`${ROOT}${f}.glb`); bad.add(f); pending--; console.warn(`[gun/rail] 缺模型，用方塊代替：${ROOT}${f}.glb`); });
+      loader.load(`${ROOT}${f}.glb`, (g) => { LT.prep(f, g.scene); assets[f] = g; pending--; }, undefined, () => { missing.push(`${ROOT}${f}.glb`); bad.add(f); pending--; console.warn(`[gun/rail] 缺模型，用方塊代替：${ROOT}${f}.glb`); });
     }
   }
   load(FILES);
@@ -333,6 +337,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     const anims = assets[name]?.animations || [];
     const m = make(name), clip = (clipName && anims.find((c) => c.name === clipName)) || anims[0]; // 指定名稱就按名稱播，不是只拿第一段
     m.obj.position.copy(pos);
+    if (FLASH[name] && !calm) LT.flash(pos, FLASH[name][0], FLASH[name][1] * Math.min(1.6, scale / 1.6));   // 火光照亮周圍（減少動態時不閃）
     if (lookAt) m.obj.lookAt(lookAt);
     m.obj.scale.set((mirror ? -scale : scale) * (wide || 1), scale, stretch || scale);
     if (rotX) m.obj.rotation.x = rotX;
@@ -371,7 +376,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
   let shake = 0, calm = false;
   function onEvent(ev) {
     switch (ev.k) {
-      case 'shot': tracers.push({ side: ev.side, x: ev.x, y: ev.y, to: ev.to ? V(ev.to) : null, weapon: ev.weapon, impact: false, aimed: !!ev.to }); if (players[ev.side]) { playOnce(players[ev.side], 'Fire', 0.02); players[ev.side].wm?.actions.Fire?.reset().play(); } break;
+      case 'shot': tracers.push({ side: ev.side, x: ev.x, y: ev.y, to: ev.to ? V(ev.to) : null, weapon: ev.weapon, impact: false, aimed: !!ev.to }); if (players[ev.side]) { playOnce(players[ev.side], 'Fire', 0.02); players[ev.side].wm?.actions.Fire?.reset().play(); if (!calm) LT.flash(players[ev.side].obj.position.clone().add(MUZZLE_OFF), 0x9fe8ff, 0.35); } break;
       case 'hit': case 'kill': case 'intercept': {
         const t = [...tracers].reverse().find((x) => x.side === ev.side && (!x.to || x.aimed));
         const hw = ev.hw || ev.w;
@@ -714,7 +719,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     if (backdrop) { backdrop.mixer.update(calm || deadAt != null ? 0 : dt); const bf = VW.backdropFrom; backdrop.obj.visible = bf == null || (lt >= bf && deadAt == null); if (bf != null) backdrop.obj.position.z = VW.backdrop[1][2] - Math.max(0, bf + 4 - lt) * SPEED; }
     // 隧道：熄掉環境主光，只留輪廓；66 秒場內短暫亮起
     const dim = curSky === 'tunnel' ? (lt >= 66 && lt < 66.7 ? 1.1 : 0.22) : curSky === 'arrival' ? 1.25 : 1;
-    hemi.intensity += (1.5 * dim - hemi.intensity) * Math.min(1, dt * 4); sun.intensity += (1.7 * dim - sun.intensity) * Math.min(1, dt * 4);
+    LT.mood({ fog: scene.fog.color.getHex(), dim, wet: curSky === 'tunnel' ? 0.2 : WET[VW.id] ?? 0.5 }, dt);
     // 遠景保留世界方位：放在玩家前方世界 −Z 的固定距離，相對鏡頭反轉累計朝向（轉彎時地標會換到視野另一邊）
     const hd = poseAt(pathOf(LV.id), dist).h, far = (obj, d, y = 0) => { obj.position.set(-d * Math.sin(hd), y, -d * Math.cos(hd)); obj.rotation.y = hd; };
     far(skyline, 78);
@@ -748,7 +753,7 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     for (let i = fx.length - 1; i >= 0; i--) { const m = fx[i]; m.life -= dt; m.mixer.update(dt); if (m.life <= 0) { scene.remove(m.obj); fx.splice(i, 1); } }
     camera.position.set(...CAM.pos); camera.rotation.z = bank;
     if (shake > 0) { shake = Math.max(0, shake - dt * 3.5); camera.position.x += (Math.random() - 0.5) * 0.14 * shake; camera.position.y += (Math.random() - 0.5) * 0.14 * shake; }
-    renderer.render(scene, camera);
+    LT.render(dt);
     return true;
   }
 
@@ -756,7 +761,8 @@ export function createRailView({ canvas, W = 1600, H = 900 }) {
     ok: true, frame, onEvent, missing, reset, setOutfit,
     // 算出這一槍在目前畫面上會打到哪（開發用：H 顯示命中範圍時核對）
     probe(x, y) { const ray = screenRay(x, y); for (const m of enemies.values()) { const h = hitEnemy(ray, m.type, m.pos); if (h) return h.part; } return null; },
-    resize(pr) { renderer.setSize(Math.round(W * pr), Math.round(H * pr), false); },
+    resize(pr) { renderer.setSize(Math.round(W * pr), Math.round(H * pr), false); LT.resize(Math.round(W * pr), Math.round(H * pr)); },
+    get quality() { return LT.quality; },
     get loading() { return pending > 0; },
     get calm() { return calm; }, set calm(v) { calm = !!v; },
   };
